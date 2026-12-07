@@ -201,10 +201,10 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - uses: android-actions/setup-android@v3
+      # The runner image ships the Android SDK; only the NDK version is pinned here.
       - name: Android NDK
         run: |
-          sdkmanager --install "ndk;29.0.13846066"
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.13846066" > /dev/null
           echo "NDK_HOME=$ANDROID_HOME/ndk/29.0.13846066" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
