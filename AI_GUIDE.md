@@ -129,12 +129,38 @@ widget-*.html      optional widget pages
   "author": "Name",
   "license": "GPL-2.0-only",
   "minAppVersion": "1.0.0",           // oldest BloodFlow version that can run it
-  "permissions": [],                  // reserved for future use; keep []
+  "permissions": [],                  // see below
   "platforms": ["all"],               // must stay "all" (rule 6)
   "widgets": [ /* see §6 */ ],
-  "settings": [ /* see §7 */ ]
+  "settings": [ /* see §7 */ ],
+  "fileTypes": [ /* app 1.2.0+, see below */ ],
+  "opens": { /* app 1.2.0+, see below */ }
 }
 ```
+
+`permissions` (shown to users; some unlock features):
+- `camera`, `microphone`: the module frame may use `getUserMedia` (the OS still asks the user once).
+- `screen`: `BloodFlow.screen.*` and `getDisplayMedia` in the frame.
+- `media`: `BloodFlow.files.knownFolders()` (Pictures, Videos ... on desktops) and `BloodFlow.media.query()` (the phone's photo library).
+- `files`, `network`, `location`: informational.
+
+`fileTypes` (*app 1.2.0+*): document types the module owns. BloodFlow opens them when the user double-clicks them,
+registers them with Windows and Linux when the module is installed, and declares them in the macOS/iOS/Android
+builds (those need an app release to add a new type: add it to `src-tauri/tauri.macos.conf.json`,
+`tauri.ios.conf.json` and `scripts/prepare-android.mjs`).
+
+```jsonc
+"fileTypes": [{
+  "id": "bgsi", "name": "BloodGraphics Scalable Image", "extensions": ["bgsi"],
+  "mime": "image/x-bgsi", "icon": "filetype-bgsi.svg",   // SVG shown by file managers
+  "role": "editor",                                       // or "viewer" (preferred for plain opening)
+  "preview": "png"                                        // the file is a PNG with the document inside (§5b): free thumbnails
+}]
+```
+
+`opens` (*app 1.2.0+*): other files the module can open, e.g. `{ "role": "viewer", "mime": ["image/*", "video/*"], "extensions": ["blend"] }`.
+On Windows and Linux BloodFlow then appears under "Open with" for those types (it never takes over existing defaults;
+the user can choose in Settings › Files). Settings › Files also picks which module opens a type when several can.
 
 Unknown fields are kept and ignored, so you may add your own metadata.
 
@@ -153,7 +179,9 @@ Use **relative URLs** for your own files and **absolute `/_sdk/...`** for the SD
 <script src="app.js" defer></script>
 ```
 
-The module runs in a sandboxed iframe (`allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock`) on a different origin than the app. It has **no** access to Tauri APIs; everything goes through the SDK message bridge. Clipboard, fullscreen, autoplay, microphone, camera and geolocation are delegated with `allow=`, and the OS may still ask the user.
+The module runs in a sandboxed iframe (`allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock`) on a different origin than the app. It has **no** access to Tauri APIs; everything goes through the SDK message bridge. Clipboard, fullscreen, autoplay, geolocation and screen wake lock are delegated with `allow=`; camera, microphone and display capture only when the manifest lists those permissions. The OS may still ask the user.
+
+Documents the user opens are served at `<base>/_doc/<token>/<name>` (byte ranges supported, so `<video>` seeks); a folder token serves the files inside it at `<base>/_doc/<token>/<relative path>`. Tokens are unguessable and last until the app quits.
 
 ## 5. The SDK (`/_sdk/bloodflow.js`)
 
@@ -179,10 +207,36 @@ All functions return promises unless noted. Call `await BloodFlow.ready()` first
 | `BloodFlow.files.onProgress(fn)` | *(1.1.0+)* `fn({ name, received, total })` while `files.download` runs. |
 | `BloodFlow.net.fetch(url, { method, body, headers })` | *(1.1.0+)* Small web request made by the app (max 16 MB, no CORS limits, BloodFlow user agent). Returns `{ status, contentType, body, json() }`. |
 | `BloodFlow.location.available()` / `.get(opts)` / `.watch(fn, opts)` | *(1.1.0+)* GPS on Android/iOS (native), system location on desktop. `opts = { highAccuracy, timeout, maximumAge }`; `watch` resolves to a `stop()` function and calls `fn(position, error)`; position = `{ lat, lon, accuracy, altitude, altitudeAccuracy, heading, speed, timestamp }`. Watches stop automatically when the module or widget closes. |
+| `BloodFlow.files.pick({ accept, multiple, folder, title })` | *(1.2.0+)* The system file picker. `accept`: `['image/*', '.bgsi', 'model/*', ...]`. Resolves to documents `{ token, name, mime, kind, size, modified, url, writable, folder, path }` (`path` only on desktops). `folder: true` (desktop) shares a whole folder. |
+| `BloodFlow.files.saveAs(data, { name, types: [{ name, extensions }] })` | *(1.2.0+)* Save dialog (Android: system "create document"; iOS: BloodFlow's folder in the Files app). `data` = Blob, ArrayBuffer, typed array or string. Resolves to a document, or `null` if cancelled. |
+| `BloodFlow.files.saveTo(doc, data)` | *(1.2.0+)* Overwrite a document opened or saved before (written safely: new file first, then swapped in; Android writes back to the original document). |
+| `BloodFlow.files.onOpen(fn)` | *(1.2.0+)* `fn([doc])` for files opened with BloodFlow (double-click, Open with, Android share/view, macOS/iOS open) or handed over by another module. Files that arrived before the module started are delivered once `fn` is registered. |
+| `BloodFlow.files.openWith(doc, { module, role })` / `.handlers(doc)` | *(1.2.0+)* Hand a document to another module (or the best one for its type); list the modules that can open it. |
+| `BloodFlow.files.keep(doc, name)` / `.share(name)` | *(1.2.0+)* Copy a document into the module's files; turn one of the module's files into a document (to hand it to another module). |
+| `BloodFlow.files.folder.list(doc, path)` / `.scan(doc, kinds, limit)` / `BloodFlow.files.knownFolders()` | *(1.2.0+)* Browse a shared folder; find all images/videos/audio/models in it; the user's standard folders (needs `media`). |
+| `BloodFlow.media.query({ kinds, offset, limit })` / `.thumbnail(doc, size)` | *(1.2.0+, needs `media`)* Android photo/video library (newest first) and system thumbnails. Rejects with `unsupported` on other platforms (use folders there). |
+| `BloodFlow.media.canDecode()` / `.decodeImage(doc)` | *(1.2.0+)* Decode a picture with the OS codecs (WIC, ImageIO, gdk-pixbuf, Android) into a PNG document: HEIC, camera RAW, JPEG XR on Windows, ... |
+| `BloodFlow.screen.capabilities()` | *(1.2.0+, needs `screen`)* `{ screenshot, recordWebview, recordNative, audio, note }`. |
+| `BloodFlow.screen.screenshot()` | *(1.2.0+)* PNG document of the whole screen (Windows GDI, macOS `screencapture`, Linux X11/portal, Android MediaProjection). |
+| `BloodFlow.screen.getStream({ audio })` | *(1.2.0+)* `getDisplayMedia` in the module frame (Windows, Linux portal); record it yourself (WebCodecs/MediaRecorder). |
+| `BloodFlow.screen.startRecording({ audio })` / `.stopRecording()` | *(1.2.0+)* The app's own recorder (macOS `screencapture`, Linux `ffmpeg` on X11, Android MediaProjection). `stopRecording()` resolves to the video document. |
 | `BloodFlow.close()` | Back to the module list. |
 | `BloodFlow.app()` | `{ version, platform, arch, mobile, portable }` |
 
-Use of the APIs marked *1.1.0+* requires `"minAppVersion": "1.1.0"` in the manifest.
+Use of the APIs marked *1.1.0+* or *1.2.0+* requires that `minAppVersion` in the manifest.
+
+## 5b. Document files (`.bgsi`, `.bgmm`, `.bsproj` and new module formats)
+
+Module documents are **PNG files with the document inside**, written by `lib/bfdoc.js` (on the `bloodgraphics`
+branch; copy it into your module). The PNG picture is the document's preview, so Windows Explorer, macOS Finder,
+Linux file managers and image viewers show thumbnails without any extra software. Layout:
+
+- `IHDR`, then `bfHd` (private chunk: container version byte + packed header `{ format, version, minReader, app, module, created, modified, codec, size, crc }`), then the preview's `IDAT`, then one or more `bfDt` (the packed document, `lzma` or `deflate`), then `IEND`.
+- Files saved without a preview are `BFDC` + container version + header + data.
+- The data is BFON (`BFDoc.pack`): JSON-like values plus typed number streams (delta/zig-zag varints, floats, bytes). Store similar numbers together in streams.
+- Versioning: register the format with `BFDoc.register(name, { current, minReader, encode, decoders: {1: ...}, upgrades: {1: doc => doc} })`. **Never change what an existing version number means.** To change the layout, add decoder `n+1`, an upgrade from `n`, and raise `current`; keep the old decoders forever so old files still open. Set `minReader` to the oldest version that can still read the new files (readers that are older refuse with a clear message).
+- `BFDoc.sniff(bytes)` tells documents, plain PNG, SVG, JPEG, `.blend`, `.glb` ... apart without trusting the extension.
+- Previews: `BFDoc.makePreview(draw, { width, height, size, style: 'film' | 'plain' })` draws the film-strip frame and the BloodFlow star (VLC-style) and writes a compact palette PNG.
 
 **CSS variables** set by the SDK (always use these): `--bf-bg`, `--bf-surface`, `--bf-surface-2`, `--bf-text`, `--bf-muted`, `--bf-border`, `--bf-accent`, `--bf-accent-text` (accent that is readable as text), `--bf-on-accent` (text on accent fills), `--bf-accent-2` (highlight/focus), `--bf-danger`, `--bf-success`, `--bf-font`, `--bf-radius`, and the layout insets `--bf-inset-top/-bottom/-left/-right`.
 
@@ -338,10 +392,14 @@ bash tests/e2e/run-linux.sh         # 24 end-to-end checks of the real app (Linu
   1. Bump the version in **all three** places: `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`.
   2. Push to `main`. `.github/workflows/release.yml` builds every platform and publishes `v<version>` as the latest GitHub release.
   3. The release includes installers, portable packages, the Android APK/AAB, the iOS IPA, and `latest.json` for the desktop auto-updater.
-- **Updates**:
-  - Windows, macOS and AppImage install updates in-app; the Tauri updater checks signatures with the public key in `tauri.conf.json`.
-  - Android downloads the new APK. It installs over the old one because every release is signed with the same keystore.
-  - Portable copies and `.deb`/`.rpm` installs link to the matching download.
+- **Updates** (Settings › Updates, `src-tauri/src/update.rs`), all downloaded and installed inside the app:
+  - Windows setup.exe/.msi, macOS app, Linux AppImage, `.deb` and `.rpm`: the signed Tauri updater feed (`latest.json`); signatures are checked with the public key in `tauri.conf.json`.
+  - If the feed has nothing for a build, the matching file of the newest release is downloaded with progress, checked against its `.sig` with the same key when there is one, and installed: setup.exe runs quietly (`/P /UPDATE` plus `/AllUsers` or `/CurrentUser`), `.msi` via `msiexec /passive`, `.deb`/`.rpm` via `pkexec`, AppImage and macOS `.app` are swapped in place.
+  - Android: the APK goes through Android's package installer (`installApk` in NativePlugin.kt; the user confirms, and allows "install unknown apps" once). It installs over the old one because every release is signed with the same keystore.
+  - Portable copies download the new portable package and replace themselves (`.bloodflow-old` leftovers are deleted at the next start).
+  - iOS only gets a link (apps cannot install apps).
+- **Windows installers**: setup.exe offers "Anyone who uses this computer" (Program Files, admin) or "Only for me" (`installMode: both`); "Only for me" is the default because versions before 1.2.0 installed per user. `src-tauri/windows/installer-hooks.nsh` marks all-users installs so updates and the uninstaller find them, and removes BloodFlow's per-user file type entries on uninstall. The `.msi` always installs for everyone.
+- **Platform check**: `.github/workflows/platform-check.yml` builds Android, iOS, macOS and Windows (including the NSIS installer) on every `claude/**` push that touches `src-tauri/`, without publishing. Use it before releasing native changes.
 - **Secrets** (repo Settings → Secrets → Actions), already configured:
   - `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
   - `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
@@ -352,7 +410,7 @@ bash tests/e2e/run-linux.sh         # 24 end-to-end checks of the real app (Linu
   - Linux: `~/.local/share/com.gmwester.bloodflow/`
   - Windows: `%APPDATA%\com.gmwester.bloodflow\`
   - macOS: `~/Library/Application Support/com.gmwester.bloodflow/`
-  - Folder contents: `modules/`, `module-data/` (SDK storage), `module-files/<id>/` (SDK files), `settings.json`, `shortcuts.json`, `desktop-widgets.json` and `cache/`.
+  - Folder contents: `modules/`, `module-data/` (SDK storage), `module-files/<id>/` (SDK files), `captures/` (screenshots and recordings), `documents/`, `settings.json`, `shortcuts.json`, `desktop-widgets.json`, `filetypes.json` (what was registered with the system) and `cache/`.
 - **Network access for modules**: modules may fetch with normal web APIs, or ask the app to fetch through `BloodFlow.net.fetch` and `BloodFlow.files.download`, which can reach any http(s) URL. Respect the usage policies of public services: identify yourself (the app sends a BloodFlow user agent), keep requests small and serial, and back off on HTTP 429 or 503.
 - **Security model**: module iframes cannot reach Tauri IPC because the invoke key exists only in the main frame. The bridge in `src/js/bridge.js` takes the module id from the frame the app created, never from messages, so a module can only touch its own storage.
 - **Adding a backend command**:
@@ -473,6 +531,20 @@ Every module has one entry here. **AI agents: add your module's entry (copy the 
   - `tab`: `timers` or `stopwatch`
 - **Platform notes:** vibration only where `navigator.vibrate` exists (Android).
 - **Changelog:** 1.0.0: first release.
+
+### BloodGraphics (`bloodgraphics`)
+
+- **Version:** 0.9.0 (preview) · **Needs app:** 1.2.0 · **Permissions:** `files` · **Branch:** `bloodgraphics`
+- **What it does now:** converts pictures to vector shapes and opens/saves `.bgsi` documents (exports SVG). The full vector editor (layers, units and side rulers, perspective/straight/curve/ellipse/formula rulers, symmetry axes with joints, convergence points and splits, skeletons, shape keys) is 1.0.
+- **Files:**
+  - `lib/fflate.js` (MIT), `lib/lzma.js` (LZMA-JS, MIT): compression.
+  - `lib/bfdoc.js`: document container (§5b): PNG chunks, BFON packing, versions, previews, palette PNG encoder.
+  - `lib/geom.js`: matrices, Bézier maths, SVG path parsing, curve fitting (Schneider), simplification.
+  - `lib/bgsi.js`: the document model, format v1 (columnar item records, palette as RGBA deltas, coordinates on the coarsest exact 1/Q px grid, symmetric handles stored once), renderer (shape keys by channel, skeleton skinning; converted shapes get an underlay so anti-aliasing leaves no gaps), SVG import/export.
+  - `js/convert-core.js`: the converter (also a web worker). Similarity graph of same-coloured neighbours (8-connected), crossing diagonals resolved by curve length, sparseness and islands (Kopf & Lischinski 2011), cells reshaped on a 1/8 px grid, boundaries chained per colour, optional median-cut colour reduction and edge smoothing with a ¼ px limit. Exact-squares mode is lossless.
+  - `js/app.js`, `index.html`, `style.css`: the preview page.
+- **Files it owns:** `.bgsi` (`image/x-bgsi`, preview `png`). Opens PNG/JPEG/GIF/WebP/BMP/SVG as an editor.
+- **Tests:** converting real screenshots gives 98.8–99.9 % identical pixels at 1× (exact squares: 100 %); .bgsi is 13–27× smaller than the same SVG.
 
 ### BleedingMaps (`bleedingmaps`)
 - **Branch:** `bleedingmaps`; **version:** 1.0.0; **licence:** GPL-2.0-only; **author:** GMWester; **minAppVersion:** 1.1.0 (uses `files`, `net`, `location`)

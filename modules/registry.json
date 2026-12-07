@@ -15,6 +15,10 @@
       "branch": "bloodclock"
     },
     {
+      "id": "bloodgraphics",
+      "branch": "bloodgraphics"
+    },
+    {
       "id": "bloodnotes",
       "branch": "bloodnotes"
     }

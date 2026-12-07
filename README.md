@@ -45,6 +45,7 @@ Get the newest version from **[Releases](https://github.com/GMWester/TheBloodFlo
 | BloodNotes | Notes that save as you type, pinning, search, export. Widget: pinned note. |
 | BloodCalc | Scientific calculator and graphing: functions, variables, equations, calculus, statistics, bases; graphs with roots and extrema. Widget: quick calc. |
 | BloodClock | Timers and stopwatch. Widgets: clock, next timer. |
+| BloodGraphics | Vector images (preview): turns pictures into vector shapes by linking same-coloured pixels at their centres; opens and saves .bgsi documents (PNG previews for file managers), exports SVG. The full editor comes in 1.0. |
 | BleedingMaps | Offline OpenStreetMap maps: download only the areas and data you want, GPS location, search, saved places, offline walking/cycling/driving/wheelchair directions, map updates. Widget: around you. |
 
 ## For developers and AI agents
