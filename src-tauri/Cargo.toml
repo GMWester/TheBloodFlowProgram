@@ -1,6 +1,6 @@
 [package]
 name = "bloodflow"
-version = "1.0.0"
+version = "1.0.1"
 description = "The BloodFlow Program - a modular, cross-platform app hub"
 authors = ["GMWester"]
 license-file = "../LICENSE"

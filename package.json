@@ -1,7 +1,7 @@
 {
   "name": "bloodflow",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "The BloodFlow Program - modular cross-platform app hub",
   "license": "SEE LICENSE IN LICENSE",
   "scripts": {
