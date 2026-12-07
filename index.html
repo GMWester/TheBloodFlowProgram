@@ -8,41 +8,87 @@
   <link rel="stylesheet" href="style.css" />
   <script src="/_sdk/bloodflow.js"></script>
   <script src="calc.js" defer></script>
+  <script src="graph.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
-  <div class="calc">
-    <section class="pad" aria-label="Calculator">
-      <div class="display bf-header">
-        <input id="expr" class="expr" inputmode="none" autocomplete="off" spellcheck="false" aria-label="Expression" />
-        <output id="result" class="result" aria-live="polite"></output>
+  <div class="app">
+    <header class="top bf-header">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tab-calc" aria-selected="true" aria-controls="calc-view">Calculate</button>
+        <button role="tab" id="tab-graph" aria-selected="false" aria-controls="graph-view">Graph</button>
       </div>
-      <div class="keys" id="keys">
-        <button data-k="C" class="fn">C</button>
-        <button data-k="(" class="fn">(</button>
-        <button data-k=")" class="fn">)</button>
-        <button data-k="back" class="fn" aria-label="Delete">⌫</button>
-        <button data-k="^" class="op" aria-label="Power">xʸ</button>
-        <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
-        <button data-k="/" class="op" aria-label="Divide">÷</button>
-        <button data-k="sqrt(" class="op" aria-label="Square root">√</button>
-        <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
-        <button data-k="*" class="op" aria-label="Multiply">×</button>
-        <button data-k="%" class="op" aria-label="Percent">%</button>
-        <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
-        <button data-k="-" class="op" aria-label="Minus">−</button>
-        <button data-k="ans" class="op" aria-label="Last answer">ans</button>
-        <button data-k="0" class="wide">0</button><button data-k=".">.</button>
-        <button data-k="+" class="op" aria-label="Plus">+</button>
-        <button data-k="=" class="eq" aria-label="Equals">=</button>
+      <button class="bf-btn quiet angle" id="angle" title="Angle unit for sin, cos, tan" aria-label="Angle unit">RAD</button>
+    </header>
+
+    <!-- ===================================================== calculator -->
+    <section id="calc-view" class="calc" role="tabpanel" aria-labelledby="tab-calc">
+      <div class="pad">
+        <div class="display">
+          <div class="expr-row">
+            <input id="expr" class="expr" inputmode="none" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Expression" placeholder="Type or tap" />
+            <button class="kbd" id="kbd" title="Type with the keyboard" aria-label="Type with the keyboard" aria-pressed="false">⌨</button>
+          </div>
+          <output id="result" class="result" aria-live="polite">0</output>
+          <div class="bases" id="bases" hidden></div>
+        </div>
+        <div class="keys sci" id="sci" hidden>
+          <button data-k="sin(">sin</button><button data-k="cos(">cos</button><button data-k="tan(">tan</button><button data-k="ln(">ln</button><button data-k="log(">log</button>
+          <button data-k="asin(">sin⁻¹</button><button data-k="acos(">cos⁻¹</button><button data-k="atan(">tan⁻¹</button><button data-k="exp(">eˣ</button><button data-k="10^(">10ˣ</button>
+          <button data-k="^2" aria-label="Square">x²</button><button data-k="^" aria-label="Power">xʸ</button><button data-k="1/(" aria-label="Reciprocal">1/x</button><button data-k="!" aria-label="Factorial">n!</button><button data-k="abs(">|x|</button>
+          <button data-k="pi">π</button><button data-k="e">e</button><button data-k="x">x</button><button data-k=",">,</button><button data-k=" mod ">mod</button>
+          <button data-k="ncr(">nCr</button><button data-k="npr(">nPr</button><button data-k="integ(" title="integ(f, a, b)">∫</button><button data-k="diff(" title="diff(f, at)">d/dx</button><button data-k="solve(" title="solve(f, guess)">solve</button>
+        </div>
+        <div class="keys" id="keys">
+          <button data-k="C" class="fn">C</button>
+          <button data-k="(" class="fn">(</button>
+          <button data-k=")" class="fn">)</button>
+          <button data-k="back" class="fn" aria-label="Delete">⌫</button>
+          <button data-k="fx" class="fn" id="fx" aria-pressed="false" title="Scientific functions">fx</button>
+          <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+          <button data-k="/" class="op" aria-label="Divide">÷</button>
+          <button data-k="sqrt(" class="op" aria-label="Square root">√</button>
+          <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+          <button data-k="*" class="op" aria-label="Multiply">×</button>
+          <button data-k="%" class="op" aria-label="Percent">%</button>
+          <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+          <button data-k="-" class="op" aria-label="Minus">−</button>
+          <button data-k="ans" class="op" aria-label="Last answer">ans</button>
+          <button data-k="0" class="wide">0</button><button data-k=".">.</button>
+          <button data-k="+" class="op" aria-label="Plus">+</button>
+          <button data-k="=" class="eq" aria-label="Equals">=</button>
+        </div>
       </div>
+      <aside class="side">
+        <section>
+          <div class="side-head"><h2>History</h2><button class="bf-btn quiet" id="clear">Clear</button></div>
+          <ol id="history" class="history-list"></ol>
+        </section>
+        <section>
+          <div class="side-head"><h2>Variables and functions</h2></div>
+          <ul id="memory" class="memory"></ul>
+          <p class="bf-muted hint">Store a value with <code>a = 5</code> or a function with <code>f(x) = x^2 + 1</code>, then use them anywhere, including the graph. Type <code>x^2 = 2</code> to solve an equation.</p>
+        </section>
+      </aside>
     </section>
-    <section class="history">
-      <div class="history-head">
-        <h2>History</h2>
-        <button class="bf-btn quiet" id="clear">Clear</button>
+
+    <!-- ===================================================== graph -->
+    <section id="graph-view" class="graph" role="tabpanel" aria-labelledby="tab-graph" hidden>
+      <div class="plot">
+        <canvas id="plot" aria-label="Graph"></canvas>
+        <div class="plot-tools">
+          <button class="tool" id="zin" aria-label="Zoom in">+</button>
+          <button class="tool" id="zout" aria-label="Zoom out">−</button>
+          <button class="tool" id="home" aria-label="Reset view">⌂</button>
+          <button class="tool" id="kp" aria-label="Show roots, minima and maxima" aria-pressed="true">◉</button>
+        </div>
+        <div class="trace" id="trace" hidden></div>
       </div>
-      <ol id="history" class="history-list"></ol>
+      <div class="funcs">
+        <ul id="funcs" class="func-list"></ul>
+        <button class="bf-btn" id="add-func">Add a curve</button>
+        <p class="bf-muted hint">Examples: <code>y = x^2 - 2</code>, <code>sin(x)/x</code>, <code>r = 2sin(3θ)</code> (polar), <code>(cos(3t), sin(2t))</code> (parametric), <code>x = y^2</code>. Drag to move, pinch or scroll to zoom, tap a curve to read values.</p>
+      </div>
     </section>
   </div>
 </body>

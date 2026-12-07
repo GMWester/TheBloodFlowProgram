@@ -29,19 +29,23 @@
     (async function () {
       await BloodFlow.ready();
       let settings = await BloodFlow.settings.all();
+      // Same variables, functions and angle unit as the full calculator.
+      const env = { vars: await BloodFlow.storage.get('vars', {}), funcs: {}, angle: await BloodFlow.storage.get('angle', 'rad') };
+      for (const src of Object.values(await BloodFlow.storage.get('funcs', {}))) { try { BloodCalc.run(src, env); } catch {} }
+      BloodFlow.storage.onChange((c) => { if (c.key === 'vars') env.vars = c.value || {}; if (c.key === 'angle') env.angle = c.value || 'rad'; });
       BloodFlow.settings.onChange((s) => { settings = s; });
       const x = document.getElementById('x'), r = document.getElementById('r');
       const fmt = (v) => BloodCalc.format(v, { decimals: settings.decimals, separator: settings.separator });
       x.addEventListener('input', () => {
         r.classList.remove('err');
-        try { r.textContent = x.value.trim() ? fmt(BloodCalc.evaluate(x.value, 0)) : '0'; } catch { /* still typing */ }
+        try { r.textContent = x.value.trim() ? fmt(BloodCalc.evaluate(x.value, 0, env)) : '0'; } catch { /* still typing */ }
       });
       document.getElementById('f').addEventListener('submit', async (e) => {
         e.preventDefault();
         const src = x.value.trim();
         if (!src) return;
         try {
-          const v = BloodCalc.evaluate(src, await BloodFlow.storage.get('ans', 0));
+          const v = BloodCalc.evaluate(src, await BloodFlow.storage.get('ans', 0), env);
           r.textContent = fmt(v);
           x.value = BloodCalc.format(v, { decimals: settings.decimals });
           await BloodFlow.storage.set('ans', v);

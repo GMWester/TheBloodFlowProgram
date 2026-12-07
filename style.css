@@ -1,31 +1,78 @@
+[hidden] { display: none !important; }
 html, body { height: 100%; }
-.calc { display: grid; grid-template-columns: minmax(18rem, 26rem) minmax(14rem, 1fr); gap: 1.5rem; max-width: 60rem; margin: 0 auto; padding: 1.5rem 1rem; min-height: 100%; }
-.display { --bf-header-pad: 1.125rem; display: grid; gap: 0.25rem; padding: 1rem 1.125rem; border: 1px solid var(--bf-border); border-radius: 16px; background: var(--bf-surface); margin-bottom: 0.75rem; }
-.expr { width: 100%; border: 0; background: transparent; color: var(--bf-muted); font: inherit; font-size: 20px; text-align: right; outline: none; font-variant-numeric: tabular-nums; }
+body { overflow: hidden; }
+.app { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+.top { --bf-header-pad: 1rem; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.625rem 1rem; }
+.tabs { display: inline-flex; gap: 0.25rem; padding: 0.25rem; border: 1px solid var(--bf-border); border-radius: 12px; background: var(--bf-surface); }
+.tabs button { min-height: 2.25rem; padding: 0 1rem; border: 0; border-radius: 9px; background: transparent; font-weight: 650; cursor: pointer; color: var(--bf-muted); }
+.tabs button[aria-selected="true"] { background: var(--bf-accent); color: var(--bf-on-accent); }
+.angle { font-weight: 750; letter-spacing: 0.02em; min-width: 4rem; border: 1px solid var(--bf-border); }
+
+/* ---------------- calculator */
+.calc { display: grid; grid-template-columns: minmax(18rem, 27rem) minmax(14rem, 1fr); gap: 1.5rem; max-width: 64rem; width: 100%; margin: 0 auto; padding: 0 1rem 1.5rem; min-height: 0; overflow: auto; }
+.pad { display: grid; align-content: start; gap: 0.5rem; }
+.display { display: grid; gap: 0.25rem; padding: 0.875rem 1rem; border: 1px solid var(--bf-border); border-radius: 16px; background: var(--bf-surface); }
+.expr-row { display: flex; align-items: center; gap: 0.5rem; }
+.expr { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--bf-muted); font: inherit; font-size: 20px; text-align: right; outline: none; font-variant-numeric: tabular-nums; }
+.kbd { width: 2rem; height: 2rem; border: 1px solid var(--bf-border); border-radius: 8px; background: transparent; color: var(--bf-muted); cursor: pointer; }
+.kbd[aria-pressed="true"] { color: var(--bf-accent-text); border-color: var(--bf-accent); }
 .result { min-height: 3.25rem; font-size: 44px; font-weight: 700; font-stretch: 75%; text-align: right; overflow-wrap: anywhere; line-height: 1.15; font-variant-numeric: tabular-nums; }
-.result.error { color: var(--bf-danger); font-size: 20px; font-weight: 600; font-stretch: 100%; }
+.result.error { color: var(--bf-danger); font-size: 18px; font-weight: 600; font-stretch: 100%; }
+.result.note { font-size: 22px; }
+.bases { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.375rem; }
+.bases span { padding: 0.125rem 0.5rem; border-radius: 999px; background: var(--bf-surface-2); font-size: 12px; font-variant-numeric: tabular-nums; cursor: copy; }
+.bases b { color: var(--bf-muted); font-weight: 600; margin-right: 0.25rem; }
 .keys { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.5rem; }
-.keys button {
-  min-height: 3.5rem; border: 1px solid var(--bf-border); border-radius: 14px; background: var(--bf-surface);
-  font-size: 20px; font-weight: 600; cursor: pointer; touch-action: manipulation;
-}
+.keys button { min-height: 3.25rem; border: 1px solid var(--bf-border); border-radius: 14px; background: var(--bf-surface); font-size: 19px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
 .keys button:hover { background: var(--bf-surface-2); }
 .keys button:active { transform: scale(0.97); }
 .keys .op { color: var(--bf-accent-text); }
 .keys .fn { color: var(--bf-muted); }
+.keys .fn[aria-pressed="true"] { color: var(--bf-accent-text); border-color: var(--bf-accent); }
 .keys .eq { background: var(--bf-accent); border-color: var(--bf-accent); color: var(--bf-on-accent); }
 .keys .wide { grid-column: span 2; }
-.history { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
-.history-head { display: flex; align-items: center; justify-content: space-between; }
-.history-head h2 { margin: 0; font-size: 22px; }
-.history-list { list-style: none; margin: 0.5rem 0 0; padding: 0; overflow: auto; max-height: calc(100vh - 7rem); }
+.keys.sci button { min-height: 2.5rem; font-size: 15px; color: var(--bf-text); }
+.side { display: grid; align-content: start; gap: 1.25rem; min-width: 0; }
+.side-head { display: flex; align-items: center; justify-content: space-between; }
+.side h2 { margin: 0; font-size: 20px; }
+.history-list { list-style: none; margin: 0.25rem 0 0; padding: 0; max-height: 40vh; overflow: auto; }
 .history-list button { display: grid; width: 100%; padding: 0.5rem 0.75rem; border: 0; border-radius: 10px; background: transparent; text-align: right; cursor: pointer; font-variant-numeric: tabular-nums; }
 .history-list button:hover { background: var(--bf-surface-2); }
-.history-list .e { color: var(--bf-muted); font-size: 14px; }
-.history-list .r { font-size: 20px; font-weight: 650; }
-.history-list .none { color: var(--bf-muted); padding: 0.5rem 0.75rem; }
-@media (max-width: 720px) {
-  .calc { grid-template-columns: 1fr; padding: 1rem 0.75rem; }
-  .keys button { min-height: 3.75rem; }
+.history-list .e { color: var(--bf-muted); font-size: 14px; overflow-wrap: anywhere; }
+.history-list .r { font-size: 19px; font-weight: 650; overflow-wrap: anywhere; }
+.history-list .none, .memory .none { color: var(--bf-muted); padding: 0.5rem 0.75rem; }
+.memory { list-style: none; margin: 0.25rem 0 0; padding: 0; }
+.memory li { display: flex; align-items: center; gap: 0.5rem; padding: 0.375rem 0.25rem 0.375rem 0.75rem; border-radius: 10px; }
+.memory li:hover { background: var(--bf-surface-2); }
+.memory code { flex: 1; overflow-wrap: anywhere; font-size: 15px; }
+.memory button { border: 0; background: transparent; color: var(--bf-muted); cursor: pointer; font-size: 16px; padding: 0.25rem 0.5rem; }
+.hint { font-size: 13px; line-height: 1.5; margin: 0.5rem 0 0; }
+.hint code { padding: 0 0.25rem; border-radius: 4px; background: var(--bf-surface-2); color: var(--bf-text); white-space: nowrap; }
+
+/* ---------------- graph */
+.graph { display: grid; grid-template-columns: 1fr minmax(16rem, 22rem); min-height: 0; height: 100%; }
+.plot { position: relative; min-height: 0; border-top: 1px solid var(--bf-border); }
+.plot canvas { position: absolute; inset: 0; display: block; cursor: crosshair; }
+.plot-tools { position: absolute; right: 0.75rem; bottom: 0.75rem; display: grid; gap: 0.375rem; }
+.tool { width: 2.5rem; height: 2.5rem; border: 1px solid var(--bf-border); border-radius: 10px; background: var(--bf-surface); font-size: 18px; font-weight: 700; cursor: pointer; }
+.tool[aria-pressed="false"] { color: var(--bf-muted); }
+.tool[aria-pressed="true"] { color: var(--bf-accent-text); }
+.trace { position: absolute; left: 0.75rem; bottom: 0.75rem; max-width: calc(100% - 5rem); padding: 0.5rem 0.75rem; border: 1px solid var(--bf-border); border-radius: 10px; background: var(--bf-surface); font-size: 14px; font-variant-numeric: tabular-nums; }
+.trace b { color: var(--bf-muted); font-weight: 600; }
+.funcs { display: grid; align-content: start; gap: 0.75rem; padding: 0.75rem 1rem 1rem; border-top: 1px solid var(--bf-border); border-left: 1px solid var(--bf-border); background: var(--bf-surface); overflow: auto; }
+.func-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.func { display: grid; grid-template-columns: auto 1fr auto; gap: 0.5rem; align-items: center; }
+.func .dot { width: 1.75rem; height: 1.75rem; border-radius: 50%; border: 3px solid var(--c); background: var(--c); cursor: pointer; }
+.func .dot[aria-pressed="false"] { background: transparent; }
+.func input { min-width: 0; font-variant-numeric: tabular-nums; }
+.func input.bad { border-color: var(--bf-danger); }
+.func .del { border: 0; background: transparent; color: var(--bf-muted); font-size: 18px; cursor: pointer; padding: 0.25rem 0.5rem; }
+.func .err { grid-column: 2 / 4; color: var(--bf-danger); font-size: 12px; }
+
+@media (max-width: 760px) {
+  .calc { grid-template-columns: 1fr; padding: 0 0.75rem 1rem; }
+  .keys button { min-height: 3.4rem; }
   .history-list { max-height: none; }
+  .graph { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+  .funcs { border-left: 0; max-height: 42vh; }
 }
