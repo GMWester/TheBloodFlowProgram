@@ -539,7 +539,9 @@ pub fn thumbnail_cli(args: &[String]) -> Option<i32> {
     let input = input.strip_prefix("file://").unwrap_or(input);
     let result = (|| -> Result<(), String> {
         let bytes = std::fs::read(input).map_err(|e| e.to_string())?;
-        let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+        // palette previews (BloodFlow writes compact 8-bit palette PNGs) and 16-bit files
+        decoder.set_transformations(png::Transformations::normalize_to_color8());
         let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
         let mut buf = vec![0; reader.output_buffer_size()];
         let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
