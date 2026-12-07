@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- Keypad with plus, minus, times and equals -->
+  <rect x="10" y="10" width="80" height="80" rx="14" fill="#000"/>
+  <g fill="#ff6b00">
+    <rect x="20" y="31" width="22" height="7" rx="3.5"/>
+    <rect x="27.5" y="23.5" width="7" height="22" rx="3.5"/>
+    <rect x="58" y="31" width="22" height="7" rx="3.5"/>
+    <rect x="58" y="59" width="22" height="6" rx="3"/>
+    <rect x="58" y="69" width="22" height="6" rx="3"/>
+  </g>
+  <g fill="#ff2100" transform="rotate(45 31 67)">
+    <rect x="20" y="63.5" width="22" height="7" rx="3.5"/>
+    <rect x="27.5" y="56" width="7" height="22" rx="3.5"/>
+  </g>
+  <circle cx="50" cy="50" r="4" fill="#ff0000"/>
+</svg>

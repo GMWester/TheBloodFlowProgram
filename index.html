@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>BloodCalc</title>
+  <link rel="stylesheet" href="/_sdk/bloodflow.css" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="/_sdk/bloodflow.js"></script>
+  <script src="calc.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="calc">
+    <section class="pad" aria-label="Calculator">
+      <div class="display bf-header">
+        <input id="expr" class="expr" inputmode="none" autocomplete="off" spellcheck="false" aria-label="Expression" />
+        <output id="result" class="result" aria-live="polite"></output>
+      </div>
+      <div class="keys" id="keys">
+        <button data-k="C" class="fn">C</button>
+        <button data-k="(" class="fn">(</button>
+        <button data-k=")" class="fn">)</button>
+        <button data-k="back" class="fn" aria-label="Delete">⌫</button>
+        <button data-k="^" class="op" aria-label="Power">xʸ</button>
+        <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+        <button data-k="/" class="op" aria-label="Divide">÷</button>
+        <button data-k="sqrt(" class="op" aria-label="Square root">√</button>
+        <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+        <button data-k="*" class="op" aria-label="Multiply">×</button>
+        <button data-k="%" class="op" aria-label="Percent">%</button>
+        <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+        <button data-k="-" class="op" aria-label="Minus">−</button>
+        <button data-k="ans" class="op" aria-label="Last answer">ans</button>
+        <button data-k="0" class="wide">0</button><button data-k=".">.</button>
+        <button data-k="+" class="op" aria-label="Plus">+</button>
+        <button data-k="=" class="eq" aria-label="Equals">=</button>
+      </div>
+    </section>
+    <section class="history">
+      <div class="history-head">
+        <h2>History</h2>
+        <button class="bf-btn quiet" id="clear">Clear</button>
+      </div>
+      <ol id="history" class="history-list"></ol>
+    </section>
+  </div>
+</body>
+</html>

@@ -1,0 +1,31 @@
+html, body { height: 100%; }
+.calc { display: grid; grid-template-columns: minmax(18rem, 26rem) minmax(14rem, 1fr); gap: 1.5rem; max-width: 60rem; margin: 0 auto; padding: 1.5rem 1rem; min-height: 100%; }
+.display { --bf-header-pad: 1.125rem; display: grid; gap: 0.25rem; padding: 1rem 1.125rem; border: 1px solid var(--bf-border); border-radius: 16px; background: var(--bf-surface); margin-bottom: 0.75rem; }
+.expr { width: 100%; border: 0; background: transparent; color: var(--bf-muted); font: inherit; font-size: 20px; text-align: right; outline: none; font-variant-numeric: tabular-nums; }
+.result { min-height: 3.25rem; font-size: 44px; font-weight: 700; font-stretch: 75%; text-align: right; overflow-wrap: anywhere; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.result.error { color: var(--bf-danger); font-size: 20px; font-weight: 600; font-stretch: 100%; }
+.keys { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0.5rem; }
+.keys button {
+  min-height: 3.5rem; border: 1px solid var(--bf-border); border-radius: 14px; background: var(--bf-surface);
+  font-size: 20px; font-weight: 600; cursor: pointer; touch-action: manipulation;
+}
+.keys button:hover { background: var(--bf-surface-2); }
+.keys button:active { transform: scale(0.97); }
+.keys .op { color: var(--bf-accent-text); }
+.keys .fn { color: var(--bf-muted); }
+.keys .eq { background: var(--bf-accent); border-color: var(--bf-accent); color: var(--bf-on-accent); }
+.keys .wide { grid-column: span 2; }
+.history { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+.history-head { display: flex; align-items: center; justify-content: space-between; }
+.history-head h2 { margin: 0; font-size: 22px; }
+.history-list { list-style: none; margin: 0.5rem 0 0; padding: 0; overflow: auto; max-height: calc(100vh - 7rem); }
+.history-list button { display: grid; width: 100%; padding: 0.5rem 0.75rem; border: 0; border-radius: 10px; background: transparent; text-align: right; cursor: pointer; font-variant-numeric: tabular-nums; }
+.history-list button:hover { background: var(--bf-surface-2); }
+.history-list .e { color: var(--bf-muted); font-size: 14px; }
+.history-list .r { font-size: 20px; font-weight: 650; }
+.history-list .none { color: var(--bf-muted); padding: 0.5rem 0.75rem; }
+@media (max-width: 720px) {
+  .calc { grid-template-columns: 1fr; padding: 1rem 0.75rem; }
+  .keys button { min-height: 3.75rem; }
+  .history-list { max-height: none; }
+}
