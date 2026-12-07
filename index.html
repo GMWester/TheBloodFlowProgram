@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>BloodGraphics</title>
+  <link rel="stylesheet" href="/_sdk/bloodflow.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="/_sdk/bloodflow.js"></script>
+  <script src="lib/fflate.js"></script>
+  <script src="lib/lzma.js"></script>
+  <script src="lib/geom.js"></script>
+  <script src="lib/bfdoc.js"></script>
+  <script src="lib/bgsi.js"></script>
+</head>
+<body>
+  <header class="bf-header bar">
+    <strong class="name">BloodGraphics</strong>
+    <span class="tag">preview</span>
+    <span class="grow"></span>
+    <button class="bf-btn" id="open-pic">Convert a picture</button>
+    <button class="bf-btn" id="open-doc">Open .bgsi</button>
+    <button class="bf-btn bf-btn-primary" id="save" disabled>Save .bgsi</button>
+    <button class="bf-btn" id="svg" disabled>Export SVG</button>
+  </header>
+  <section class="opts">
+    <label>Mode
+      <select id="mode">
+        <option value="linked">Linked pixels (same colours linked at their centres)</option>
+        <option value="squares">Exact squares (lossless copy)</option>
+      </select>
+    </label>
+    <label>Colours
+      <select id="colors">
+        <option value="0">Exact</option><option value="256">256</option><option value="64">64</option><option value="16">16</option><option value="8">8</option>
+      </select>
+    </label>
+    <label>Smooth
+      <select id="smooth"><option value="0">Off</option><option value="1">Light</option><option value="2">Medium</option><option value="3">Strong</option></select>
+    </label>
+    <label>Pixel size
+      <select id="scale"><option value="1">1 px</option><option value="2">2 px</option><option value="4">4 px</option><option value="8">8 px</option></select>
+    </label>
+    <button class="bf-btn" id="again" disabled>Convert again</button>
+  </section>
+  <main id="stage">
+    <canvas id="view"></canvas>
+    <div id="empty" class="empty">
+      <p><strong>Turn any picture into vector shapes.</strong></p>
+      <p>Every pixel becomes a point at the centre of where it was, with its colour; pixels of exactly the same colour that touch are linked, and the shapes are saved as a .bgsi document you can scale to any size.</p>
+      <p>Pick a picture, drop one here, or open one with BloodFlow from your files.</p>
+      <p class="muted">The full editor (layers, perspective and formula rulers, symmetry, skeletons, shape keys) arrives with BloodGraphics 1.0.</p>
+    </div>
+    <div id="busy" class="busy" hidden><div class="bar-track"><i id="busy-bar"></i></div><span id="busy-text">Converting</span></div>
+  </main>
+  <footer class="bf-footer status" id="status">No picture yet</footer>
+  <script src="js/app.js"></script>
+</body>
+</html>

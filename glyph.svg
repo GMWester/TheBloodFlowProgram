@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- A vector curve with its anchor points and handle: drawing with vectors -->
+  <rect x="10" y="10" width="80" height="80" rx="14" fill="#000"/>
+  <path d="M22 74L34 30" stroke="#ff6b00" stroke-width="3" stroke-linecap="round" opacity=".75"/>
+  <path d="M22 74C34 30 52 36 78 28" fill="none" stroke="#ff2100" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="34" cy="30" r="5" fill="#ff6b00"/>
+  <rect x="15" y="67" width="14" height="14" rx="3" fill="#ff6b00"/>
+  <rect x="71" y="21" width="14" height="14" rx="3" fill="#ff6b00"/>
+</svg>
