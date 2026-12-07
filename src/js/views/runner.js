@@ -1,0 +1,89 @@
+// Runs one module. The iframe is created when the module opens and removed when
+// it closes, so a module uses no memory or CPU while it is not on screen.
+import { h, icon, showMenu, toast } from '../ui.js';
+import { state, moduleUrl, moduleIconUrl, installedById } from '../state.js';
+import { attach } from '../bridge.js';
+import { createShortcut, removeModule, shortcutLabel } from '../actions.js';
+import { setContextActions } from '../drawer.js';
+import { widgetPlacementItems } from './modules.js';
+
+let current = null; // { id, view, frame, detach }
+
+export function isRunning(id) {
+  return current?.id === id;
+}
+
+export function openModule(root, id, { palette }) {
+  const m = installedById(id);
+  if (!m) {
+    toast('That module is not installed. Install it from the library.', 'error');
+    location.replace('#/library');
+    return;
+  }
+  if (current?.id === id && current.view.isConnected) return; // already open
+  closeModule();
+  document.body.classList.add('in-module');
+
+  const title = h('span', { class: 'title' }, m.name);
+  const frame = h('iframe', {
+    class: 'module-frame',
+    title: m.name,
+    src: moduleUrl(m.id, m.entry || 'index.html'),
+    sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock',
+    allow: 'clipboard-read; clipboard-write; fullscreen; autoplay; microphone; camera; geolocation',
+  });
+  const back = () => (history.length > 1 ? history.back() : location.replace('#/modules'));
+  const reload = () => { frame.src = moduleUrl(m.id, m.entry || 'index.html'); };
+  const moreItems = () => [
+    ...(m.settings?.length ? [{ label: 'Settings', icon: 'i-gear', action: () => (location.hash = `#/settings/${m.id}`) }] : []),
+    ...(m.widgets || []).flatMap((w) => widgetPlacementItems(m, w)),
+    ...(state.shortcutSupport.supported ? [{ label: shortcutLabel(), icon: 'i-pin', action: () => createShortcut(m.id) }] : []),
+  ];
+  const view = h('div', { class: 'module-view' },
+    h('div', { class: 'module-bar' },
+      h('button', { class: 'icon-btn', 'aria-label': 'Back to modules', onclick: back }, icon('i-back')),
+      h('img', { src: moduleIconUrl(m), alt: '' }),
+      title,
+      h('button', { class: 'icon-btn', 'aria-label': 'Reload module', title: 'Reload', onclick: reload }, icon('i-reload')),
+      h('button', {
+        class: 'icon-btn', 'aria-label': 'Module options',
+        onclick: (e) => showMenu(e.currentTarget, [
+          ...moreItems(),
+          { label: `Version ${m.version}`, icon: 'i-check', action: () => toast(`${m.name} ${m.version}${m.author ? ' by ' + m.author : ''}`) },
+          'sep',
+          { label: 'Remove module', icon: 'i-trash', danger: true, action: async () => { if (await removeModule(m)) location.replace('#/modules'); } },
+        ]),
+      }, icon('i-more'))),
+    frame);
+  const detach = attach(frame, m, {
+    palette,
+    onClose: back,
+    onTitle: (t) => { title.textContent = t || m.name; },
+    openModule: () => null,
+    openSettings: (mid) => { location.hash = `#/settings/${mid}`; },
+  });
+  // In compact navigation the module bar is hidden; its actions move to the drawer.
+  const ctx = () => {
+    const list = [
+      { label: 'Back to modules', icon: 'i-back', action: () => (location.hash = '#/modules') },
+      { label: `Reload ${m.name}`, icon: 'i-reload', action: reload },
+      ...moreItems(),
+    ];
+    list.title = m.name;
+    return list;
+  };
+  setContextActions(ctx);
+  root.replaceChildren(view);
+  current = { id, view, frame, detach };
+}
+
+export function closeModule() {
+  if (!current) return;
+  current.detach();
+  setContextActions(null);
+  // Blank the frame first so the module's scripts, timers and media stop at once.
+  try { current.frame.src = 'about:blank'; } catch { /* ignore */ }
+  current.view.remove();
+  current = null;
+  document.body.classList.remove('in-module');
+}

@@ -1,2 +1,60 @@
-# TheBloodFlowProgram
-The BloodFlow Program is a collection of multi purpose apps and programs for all major platforms.
+<p align="center"><img src="src/assets/logo.svg" width="140" alt="The BloodFlow Program logo"></p>
+
+# The BloodFlow Program
+
+The BloodFlow Program is a collection of multi-purpose apps and programs for all major platforms, delivered as **one small app with optional modules**.
+
+Install the base app, then open **Library** inside it and add only the modules you want. Each module:
+- is stored on your device,
+- gets a shortcut on your desktop or home screen if you like,
+- and is only loaded while you have it open, so the app stays light.
+
+## Download
+
+Get the newest version from **[Releases](https://github.com/GMWester/TheBloodFlowProgram/releases/latest)**.
+
+| Device | Installer | Portable |
+| --- | --- | --- |
+| Windows x64 / arm64 | `*_x64-setup.exe`, `*_arm64-setup.exe` (or `.msi`) | `*_windows_x64_portable.zip`, `*_windows_arm64_portable.zip` |
+| macOS (Apple silicon + Intel) | `*_universal.dmg` | `*_macos_universal_portable.zip` |
+| Linux x86_64 / arm64 / armv7 | `.AppImage`, `.deb`, `.rpm` | `*_linux_<arch>_portable.tar.gz` |
+| Android phones, tablets, Android XR | `*_android_universal.apk` | — |
+| iPhone / iPad | `*_ios_unsigned.ipa` (sideload) | — |
+
+**Portable** copies keep all data in a `BloodFlowData` folder next to the app, so they run from a USB stick without installing.
+
+## Features
+
+- **Modules on demand**: install, update and remove modules from inside the app. Updates can be automatic.
+- **Shortcuts**: each module can get its own desktop and Start-menu/app-menu shortcut (Windows, macOS, Linux) or a home-screen shortcut (Android).
+- **Widgets**: modules can provide widgets for:
+  - the in-app widget board (all platforms),
+  - desktop widgets (Windows, macOS, Linux),
+  - Android home-screen widgets.
+- **Themes**: Light, Dark (neutral grey), OLED black, Match system, and **Custom**. In Custom you choose every colour, and modules and widgets can each get their own colours, or follow or match others.
+- **Module settings**: settings from your modules appear in the app's own Settings page.
+- **Compact navigation**: on phones and tablets one small menu button in a corner replaces the sidebar, so modules get the whole screen.
+- **Updates**: installed desktop apps update themselves; Android updates install over the existing app and keep your data.
+
+## Official modules
+
+| Module | What it does |
+| --- | --- |
+| BloodNotes | Notes that save as you type, pinning, search, export. Widget: pinned note. |
+| BloodCalc | Calculator with brackets, powers, percent and history. Widget: quick calc. |
+| BloodClock | Timers and stopwatch. Widgets: clock, next timer. |
+
+## For developers and AI agents
+
+Everything about the architecture, the module format, the SDK, widgets, settings, building and releasing is in **[AI_GUIDE.md](AI_GUIDE.md)**. Modules live on their own branches, one branch per module, named after the module.
+
+```bash
+npm ci
+npx tauri dev       # run from source
+```
+
+## Licence
+
+- The main app is covered by [LICENSE](LICENSE). That licence applies to the main app only.
+- **All modules are licensed under the GNU General Public License v2.0**. So are the module template (`module-template/`) and the module SDK (`src/sdk/`).
+- The bundled Archivo font is under the SIL Open Font License 1.1.

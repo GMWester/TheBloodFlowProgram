@@ -1,0 +1,246 @@
+/*!
+ * BloodFlow Module SDK v1
+ * Served by the app at /_sdk/bloodflow.js — load it with
+ *   <script src="/_sdk/bloodflow.js"></script>
+ * Licensed GPL-2.0-only so modules (GPL-2.0) can use it freely.
+ *
+ * API (all promise-based unless noted):
+ *   BloodFlow.ready()                 -> { module, app, theme }
+ *   BloodFlow.inApp                   (bool, sync) running inside the BloodFlow app
+ *   BloodFlow.storage.get(key, fallback)
+ *   BloodFlow.storage.set(key, value)  JSON-serialisable values only
+ *   BloodFlow.storage.remove(key)
+ *   BloodFlow.storage.keys()
+ *   BloodFlow.storage.clear()
+ *   BloodFlow.storage.onChange(fn)    fn({ key, value }) when another view of this module
+ *                                     (a widget or the module itself) changes storage;
+ *                                     key is null after clear(). Returns an unsubscribe fn.
+ *   BloodFlow.widget                  (sync, after ready) null in the full module, or
+ *                                     { id, name, size, surface: 'board' | 'desktop' } in a widget
+ *   BloodFlow.widgets.update(widgetId, { title, value, subtitle, endsAt, doneText })
+ *                                     data for the native Android home-screen widget
+ *                                     (no-op elsewhere). endsAt = ms since epoch (countdown).
+ *   BloodFlow.openModule()            from a widget: open the full module in the app
+ *   BloodFlow.settings.get(key)       value of a setting declared in manifest.json "settings"
+ *                                     (the user edits them in the app's Settings page)
+ *   BloodFlow.settings.all()          every declared setting with its current value
+ *   BloodFlow.settings.onChange(fn)   fn(allSettings) whenever the user changes one
+ *   BloodFlow.settings.open()         jump to this module's section in the app's Settings
+ * Layout: on phones/tablets the app shows one small menu button in a screen corner over
+ *   the module. Give your top bar the class "bf-header" (or bottom bar "bf-footer") and
+ *   bloodflow.css pads it so the button never covers it. The CSS variables
+ *   --bf-inset-top/-bottom/-left/-right hold the space the button needs (0 when absent).
+ *   BloodFlow.theme.current()         (sync) palette object or null
+ *   BloodFlow.theme.onChange(fn)      fn(palette); returns an unsubscribe function
+ *   BloodFlow.toast(message, { kind: 'info' | 'error' })
+ *   BloodFlow.setTitle(text)          changes the title shown in the module bar
+ *   BloodFlow.openUrl(url)            opens http(s)/mailto links in the system browser
+ *   BloodFlow.close()                 returns to the module list
+ *   BloodFlow.app()                   -> { version, platform, arch, mobile, portable }
+ * Outside the app (opened directly in a browser for development) storage falls back
+ * to localStorage and the default dark palette is used.
+ */
+(function () {
+  'use strict';
+  if (window.BloodFlow) return;
+
+  var inApp = window.parent !== window;
+  var seq = 0;
+  var pending = {};
+  var themeListeners = [];
+  var storageListeners = [];
+  var settingsListeners = [];
+  var SETTINGS_KEY = '__settings';
+  var cache = {};
+  var ctx = null;
+  var palette = null;
+  var DEV_PALETTE = {
+    bg: '#262626', surface: '#2f2f2f', surface2: '#3a3a3a', text: '#ececec', muted: '#a8a8a8', border: '#474747',
+    accent: '#9a0202', accentText: '#ff6a5c', onAccent: '#ffffff', accent2: '#ff6b00', danger: '#ff5a52', success: '#46c07a',
+    scheme: 'dark', mode: 'dark'
+  };
+
+  function call(method, params) {
+    if (!inApp) return Promise.reject(new Error('Not running inside BloodFlow'));
+    return new Promise(function (resolve, reject) {
+      var id = ++seq;
+      pending[id] = { resolve: resolve, reject: reject };
+      window.parent.postMessage({ bloodflow: 1, id: id, method: method, params: params || {} }, '*');
+      setTimeout(function () {
+        if (pending[id]) { delete pending[id]; reject(new Error('BloodFlow: ' + method + ' timed out')); }
+      }, 30000);
+    });
+  }
+
+  function applyTheme(p) {
+    if (!p) return;
+    palette = p;
+    var root = document.documentElement;
+    var map = {
+      '--bf-bg': p.bg, '--bf-surface': p.surface, '--bf-surface-2': p.surface2, '--bf-text': p.text,
+      '--bf-muted': p.muted, '--bf-border': p.border, '--bf-accent': p.accent, '--bf-accent-text': p.accentText,
+      '--bf-on-accent': p.onAccent, '--bf-accent-2': p.accent2, '--bf-danger': p.danger, '--bf-success': p.success
+    };
+    for (var k in map) if (map[k]) root.style.setProperty(k, map[k]);
+    root.style.colorScheme = p.scheme || 'dark';
+    root.setAttribute('data-bf-theme', p.mode || p.scheme || 'dark');
+    root.setAttribute('data-bf-scheme', p.scheme || 'dark');
+    themeListeners.slice().forEach(function (fn) { try { fn(p); } catch (e) { console.error(e); } });
+  }
+
+  function applyLayout(l) {
+    var root = document.documentElement;
+    var c = (l && l.compact && l.corner) || '';
+    var size = '3.5rem';
+    root.style.setProperty('--bf-inset-top', c.indexOf('top') === 0 ? size : '0px');
+    root.style.setProperty('--bf-inset-bottom', c.indexOf('bottom') === 0 ? size : '0px');
+    root.style.setProperty('--bf-inset-left', /left$/.test(c) ? size : '0px');
+    root.style.setProperty('--bf-inset-right', /right$/.test(c) ? size : '0px');
+    if (c) root.setAttribute('data-bf-corner', c); else root.removeAttribute('data-bf-corner');
+  }
+
+  window.addEventListener('message', function (e) {
+    if (e.source !== window.parent) return;
+    var msg = e.data;
+    if (!msg || msg.bloodflow !== 1) return;
+    if (msg.id && pending[msg.id]) {
+      var p = pending[msg.id];
+      delete pending[msg.id];
+      if (msg.error) p.reject(new Error(msg.error)); else p.resolve(msg.result);
+      return;
+    }
+    if (msg.event === 'theme') applyTheme(msg.data);
+    if (msg.event === 'layout') applyLayout(msg.data);
+    if (msg.event === 'storage' && msg.data) {
+      var d = msg.data;
+      if (d.key === null || d.key === undefined) cache = {};
+      else if (d.value === null || d.value === undefined) delete cache[d.key];
+      else cache[d.key] = d.value;
+      if (d.key === SETTINGS_KEY || d.key === null || d.key === undefined) {
+        var all = settingsAll();
+        settingsListeners.slice().forEach(function (fn) { try { fn(all); } catch (e) { console.error(e); } });
+        if (d.key === SETTINGS_KEY) return;
+      }
+      storageListeners.slice().forEach(function (fn) { try { fn({ key: d.key, value: clone(d.value) }); } catch (e) { console.error(e); } });
+    }
+  });
+
+  var LS = 'bloodflow-dev:' + location.pathname.split('/')[1] + ':';
+  function devStorage() {
+    var out = {};
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k.indexOf(LS) === 0) out[k.slice(LS.length)] = JSON.parse(localStorage.getItem(k));
+      }
+    } catch (e) { /* storage unavailable */ }
+    return out;
+  }
+
+  var devWidget = (location.search.match(/[?&]widget=([a-z0-9-]+)/) || [])[1];
+  var readyPromise = (inApp ? call('init') : Promise.resolve({
+    module: { id: 'dev', name: document.title || 'Module', version: '0.0.0' },
+    app: { version: 'dev', platform: 'browser', arch: '', mobile: false, portable: false },
+    theme: DEV_PALETTE,
+    storage: devStorage(),
+    widget: devWidget ? { id: devWidget, name: devWidget, size: 'small', surface: 'board' } : null
+  })).then(function (c) {
+    ctx = c;
+    cache = c.storage || {};
+    window.BloodFlow.widget = c.widget || null;
+    if (c.widget) document.documentElement.setAttribute('data-bf-widget', c.widget.surface || 'board');
+    applyTheme(c.theme);
+    applyLayout(c.layout);
+    return { module: c.module, app: c.app, theme: c.theme, widget: c.widget || null };
+  });
+
+  function clone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+
+  function settingsAll() {
+    var out = {};
+    var decl = (ctx && ctx.module && ctx.module.settings) || [];
+    var saved = cache[SETTINGS_KEY] || {};
+    decl.forEach(function (d) { if (d && d.key) out[d.key] = Object.prototype.hasOwnProperty.call(saved, d.key) ? saved[d.key] : d['default']; });
+    return clone(out);
+  }
+
+  var storage = {
+    get: function (key, fallback) {
+      return readyPromise.then(function () {
+        return Object.prototype.hasOwnProperty.call(cache, key) ? clone(cache[key]) : fallback;
+      });
+    },
+    set: function (key, value) {
+      return readyPromise.then(function () {
+        var v = clone(value);
+        cache[key] = v;
+        if (!inApp) { localStorage.setItem(LS + key, JSON.stringify(v)); return; }
+        return call('storage.set', { key: key, value: v });
+      });
+    },
+    remove: function (key) {
+      return readyPromise.then(function () {
+        delete cache[key];
+        if (!inApp) { localStorage.removeItem(LS + key); return; }
+        return call('storage.remove', { key: key });
+      });
+    },
+    keys: function () { return readyPromise.then(function () { return Object.keys(cache).filter(function (k) { return k !== SETTINGS_KEY; }); }); },
+    clear: function () {
+      return readyPromise.then(function () {
+        Object.keys(cache).forEach(function (k) { if (!inApp) localStorage.removeItem(LS + k); });
+        cache = {};
+        if (inApp) return call('storage.clear');
+      });
+    },
+    onChange: function (fn) {
+      storageListeners.push(fn);
+      return function () { storageListeners = storageListeners.filter(function (f) { return f !== fn; }); };
+    }
+  };
+
+  window.BloodFlow = {
+    version: 1,
+    inApp: inApp,
+    ready: function () { return readyPromise; },
+    storage: storage,
+    theme: {
+      current: function () { return palette; },
+      onChange: function (fn) {
+        themeListeners.push(fn);
+        return function () { themeListeners = themeListeners.filter(function (f) { return f !== fn; }); };
+      }
+    },
+    toast: function (message, opts) {
+      if (!inApp) { console.log('[toast]', message); return Promise.resolve(); }
+      return call('ui.toast', { message: String(message), kind: (opts && opts.kind) || 'info' });
+    },
+    setTitle: function (title) {
+      if (!inApp) { document.title = title; return Promise.resolve(); }
+      return call('ui.setTitle', { title: String(title) });
+    },
+    openUrl: function (url) {
+      if (!inApp) { window.open(url, '_blank', 'noopener'); return Promise.resolve(); }
+      return call('app.openUrl', { url: String(url) });
+    },
+    close: function () { return inApp ? call('ui.close') : Promise.resolve(); },
+    widget: null,
+    widgets: {
+      update: function (widgetId, data) {
+        if (!inApp) return Promise.resolve();
+        return call('widgets.update', { widget: String(widgetId), data: data || {} });
+      }
+    },
+    openModule: function () { return inApp ? call('ui.openModule') : Promise.resolve(); },
+    settings: {
+      get: function (key) { return readyPromise.then(function () { return settingsAll()[key]; }); },
+      all: function () { return readyPromise.then(settingsAll); },
+      onChange: function (fn) {
+        settingsListeners.push(fn);
+        return function () { settingsListeners = settingsListeners.filter(function (f) { return f !== fn; }); };
+      },
+      open: function () { return inApp ? call('ui.openSettings') : Promise.resolve(); }
+    },
+    app: function () { return readyPromise.then(function () { return ctx.app; }); }
+  };
+})();

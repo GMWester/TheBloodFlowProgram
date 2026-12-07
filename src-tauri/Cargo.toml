@@ -1,0 +1,50 @@
+[package]
+name = "bloodflow"
+version = "1.0.0"
+description = "The BloodFlow Program - a modular, cross-platform app hub"
+authors = ["GMWester"]
+license-file = "../LICENSE"
+repository = "https://github.com/GMWester/TheBloodFlowProgram"
+edition = "2021"
+publish = false
+
+[lib]
+name = "bloodflow_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-bloodflow-native = { path = "plugins/native" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+semver = "1"
+percent-encoding = "2"
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+resvg = { version = "0.45", default-features = false }
+png = "0.17"
+log = "0.4"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-autostart = "2"
+
+[target.'cfg(windows)'.dependencies]
+mslnk = "0.1"
+ico = "0.4"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+icns = "0.3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

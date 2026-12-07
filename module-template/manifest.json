@@ -1,0 +1,38 @@
+{
+  "id": "bloodtemplate",
+  "name": "BloodTemplate",
+  "version": "1.0.0",
+  "description": "One sentence that tells users what this module does.",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "author": "Your name",
+  "license": "GPL-2.0-only",
+  "minAppVersion": "1.0.0",
+  "permissions": [],
+  "platforms": [
+    "all"
+  ],
+  "widgets": [
+    {
+      "id": "hello",
+      "name": "Hello",
+      "description": "Example widget: shows how often the module was opened.",
+      "entry": "widget.html",
+      "size": "small",
+      "native": {
+        "android": {
+          "type": "text"
+        }
+      }
+    }
+  ],
+  "settings": [
+    {
+      "key": "greeting",
+      "type": "text",
+      "label": "Greeting",
+      "description": "Example setting shown in the app's Settings page.",
+      "default": "Hello"
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "BloodFlow",
+  "version": "1.0.0",
+  "identifier": "com.gmwester.bloodflow",
+  "build": {
+    "frontendDist": "../src"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": {
+        "default-src": "'self' ipc: http://ipc.localhost",
+        "connect-src": "'self' ipc: http://ipc.localhost",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob: https: bfmod: http://bfmod.localhost https://bfmod.localhost",
+        "font-src": "'self' data:",
+        "frame-src": "bfmod: http://bfmod.localhost https://bfmod.localhost"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi", "deb", "rpm", "appimage", "app", "dmg"],
+    "createUpdaterArtifacts": true,
+    "publisher": "GMWester",
+    "copyright": "Copyright (c) 2026 GMWester",
+    "category": "Utility",
+    "shortDescription": "Modular app hub with downloadable modules",
+    "longDescription": "The BloodFlow Program is a small modular app hub. Install the base app, then add only the modules you need from inside the app. Modules load only while you use them.",
+    "homepage": "https://github.com/GMWester/TheBloodFlowProgram",
+    "licenseFile": "../LICENSE",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "startMenuFolder": "BloodFlow"
+      }
+    },
+    "linux": {
+      "deb": { "section": "utils" },
+      "rpm": { "release": "1" }
+    },
+    "macOS": {
+      "minimumSystemVersion": "10.15"
+    },
+    "android": {
+      "minSdkVersion": 24
+    },
+    "iOS": {
+      "minimumSystemVersion": "14.0"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY2ODA3MkJBRTNDNzRFNUYKUldSZlRzZmp1bktBWnVTN29NWDVTbDZtckFJODBMMUUwWmR5d3Fhc3VQdjlURHhXZm5RS3FrYTgK",
+      "endpoints": [
+        "https://github.com/GMWester/TheBloodFlowProgram/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

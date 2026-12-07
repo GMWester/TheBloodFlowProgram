@@ -1,0 +1,133 @@
+// The BloodFlow Program — UI entry point.
+import { invoke, listen, inTauri } from './api.js';
+import { state, subscribe, loadSettings, refreshInstalled, refreshRegistry, refreshShortcuts, updatesAvailable, navMode, paletteOf } from './state.js';
+import { applyPalette, onSystemSchemeChange } from './theme.js';
+import { refreshThemes, setLayout } from './bridge.js';
+import { renderModules, releaseBoard, restyleBoard } from './views/modules.js';
+import { renderLibrary } from './views/library.js';
+import { renderSettings } from './views/settings.js';
+import { openModule, closeModule } from './views/runner.js';
+import { checkForAppUpdate } from './updates.js';
+import { updateAll } from './actions.js';
+import { toast, closeMenu } from './ui.js';
+import { closeDrawer, isDrawerOpen, setCornerDot } from './drawer.js';
+
+const stage = document.getElementById('stage');
+
+function syncNativeWidgets() {
+  if (!state.widgetSupport.native) return;
+  // Home-screen widgets use the widget colours; each module's widgets may differ.
+  const palette = { ...paletteOf('widgets'), modules: Object.fromEntries(state.installed.map((m) => [m.id, paletteOf(`widgets:${m.id}`)])) };
+  invoke('widget_native_sync', { palette }).catch(console.error);
+}
+
+function applyTheme() {
+  applyPalette(paletteOf('app'));
+  refreshThemes();
+  restyleBoard();
+  syncNativeWidgets();
+}
+
+function applyNav() {
+  const corner = navMode() === 'corner';
+  document.body.classList.toggle('nav-corner', corner);
+  document.body.dataset.corner = state.settings.ui?.corner || 'top-left';
+  setLayout({ compact: corner, corner: document.body.dataset.corner });
+  if (!corner && isDrawerOpen()) closeDrawer();
+}
+
+function route() {
+  const hash = location.hash || '#/modules';
+  const [, name, arg] = hash.match(/^#\/([a-z]+)(?:\/([a-z0-9-]+))?/) || [];
+  return { name: name || 'modules', arg };
+}
+window.__bfRoute = route;
+
+function render() {
+  closeMenu();
+  const r = route();
+  document.querySelectorAll('[data-nav]').forEach((a) => {
+    const on = a.dataset.nav === r.name || (r.name === 'run' && a.dataset.nav === 'modules');
+    on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
+  });
+  if (r.name !== 'modules') releaseBoard();
+  if (r.name === 'run' && r.arg) {
+    openModule(stage, r.arg, { palette: () => paletteOf(`module:${r.arg}`) });
+    return;
+  }
+  closeModule();
+  if (r.name === 'library') renderLibrary(stage);
+  else if (r.name === 'settings') renderSettings(stage, { applyTheme, applyNav, focusModule: r.arg });
+  else renderModules(stage);
+  if (r.name !== 'modules') stage.scrollTop = 0;
+}
+
+function drawChrome() {
+  const n = updatesAvailable().length;
+  const badge = document.getElementById('update-badge');
+  badge.hidden = !n;
+  badge.textContent = n;
+  setCornerDot(n > 0);
+  const i = state.info;
+  document.getElementById('rail-foot').textContent = `Version ${i.version}${i.portable ? ', portable' : ''}`;
+}
+
+async function openPending() {
+  const id = await invoke('take_launch_module').catch(() => null);
+  if (id) { location.hash = `#/run/${id}`; return; }
+  const r = await invoke('take_pending_route').catch(() => null);
+  if (r) location.hash = r;
+}
+
+async function boot() {
+  state.info = await invoke('app_info');
+  await loadSettings();
+  document.body.classList.toggle('mobile', !!state.info.mobile);
+  document.body.classList.toggle('touch', matchMedia('(pointer: coarse)').matches);
+  try { state.widgetSupport = await invoke('widget_support'); } catch { /* none */ }
+  applyTheme();
+  applyNav();
+  onSystemSchemeChange(() => state.settings.theme.mode === 'system' && applyTheme());
+  window.addEventListener('resize', () => { if ((state.settings.ui?.nav || 'auto') === 'auto') applyNav(); });
+  document.body.classList.add('beat');
+
+  try { state.shortcutSupport = await invoke('shortcut_support'); } catch { /* none */ }
+  await Promise.all([refreshInstalled(), refreshShortcuts()]);
+  syncNativeWidgets();
+
+  // Views that are not running a module re-render when data changes.
+  subscribe((what) => {
+    drawChrome();
+    if (what === 'installed') syncNativeWidgets();
+    if (what === 'settings' || what === 'update' || what === 'shortcuts') return;
+    if (route().name !== 'run') render();
+  });
+  window.addEventListener('hashchange', render);
+  drawChrome();
+  render();
+
+  await listen('module-progress', (p) => {
+    if (state.progress[p.id]) { state.progress[p.id] = p; if (route().name === 'library') render(); }
+  });
+  await listen('launch-module', () => openPending());
+  await listen('navigate', () => openPending());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) openPending(); });
+  await openPending();
+
+  // Background work after first paint.
+  setTimeout(async () => {
+    await refreshRegistry();
+    drawChrome();
+    const ups = updatesAvailable();
+    if (ups.length && state.settings.modules.autoUpdate) await updateAll(ups);
+    if (inTauri && state.settings.updates.checkOnStart) {
+      const u = await checkForAppUpdate();
+      if (u?.available) toast(`BloodFlow ${u.latest} is available. Open Settings to update.`);
+    }
+  }, 600);
+}
+
+boot().catch((e) => {
+  console.error(e);
+  stage.textContent = 'BloodFlow could not start: ' + (e?.message || e);
+});

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Home-screen widget that shows one module widget (clock, text or countdown). -->
+        <receiver
+            android:name="com.gmwester.bloodflow.bridge.BloodFlowWidgetProvider"
+            android:exported="true"
+            android:label="@string/bloodflow_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/bloodflow_widget_info" />
+        </receiver>
+
+        <!-- Lets the user pick which module widget a new home-screen widget shows. -->
+        <activity
+            android:name="com.gmwester.bloodflow.bridge.WidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/bloodflow_widget_pick"
+            android:theme="@android:style/Theme.Material.Dialog">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

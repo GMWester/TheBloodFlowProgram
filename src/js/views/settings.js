@@ -1,0 +1,273 @@
+// Settings: appearance (themes + custom colours), modules, updates, about.
+import { h, icon, toast, errorText } from '../ui.js';
+import { invoke, listen } from '../api.js';
+import { state, saveSettings, refreshRegistry, moduleIconUrl } from '../state.js';
+import { THEME_MODES, PALETTES, resolvePalette, isHex, paletteForScope } from '../theme.js';
+import { colourEditor, scopedColours, themeCode, applyThemeCode } from './colors.js';
+import { installFromSource } from '../actions.js';
+import { checkForAppUpdate } from '../updates.js';
+
+export function renderSettings(root, { applyTheme, applyNav, focusModule }) {
+  const s = state.settings;
+  const page = h('div', { class: 'page' },
+    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Settings'))));
+  const wrap = h('div', { class: 'settings' });
+  page.append(wrap);
+
+  // ------------------------------------------------------------ appearance
+  const themeGrid = h('div', { class: 'themes', role: 'radiogroup', 'aria-label': 'Theme' });
+  const editorSlot = h('div');
+  const drawThemes = () => {
+    themeGrid.replaceChildren(...THEME_MODES.map((t) => {
+      const checked = s.theme.mode === t.id;
+      return h('button', {
+        class: 'theme-card', role: 'radio', 'aria-checked': String(checked),
+        onclick: () => { s.theme.mode = t.id; saveSettings(); applyTheme(); drawThemes(); drawEditor(); },
+      }, preview(t.id), h('span', { class: 'name' }, t.label, icon('i-check')));
+    }));
+  };
+  const drawEditor = () => editorSlot.replaceChildren(s.theme.mode === 'custom' ? colourEditor('app', () => { applyTheme(); drawThemes(); }) : '');
+  drawThemes();
+  drawEditor();
+  const cornerRow = h('div');
+  const drawCorner = () => cornerRow.replaceChildren(
+    s.ui.nav === 'sidebar' ? '' : settingRow('Menu button corner', 'Where the menu button sits in compact mode.',
+      segmented([['top-left', 'Top left'], ['top-right', 'Top right'], ['bottom-left', 'Bottom left'], ['bottom-right', 'Bottom right']], s.ui.corner, (v) => { s.ui.corner = v; saveSettings(); applyNav(); })));
+  drawCorner();
+  const navRows = h('div', {},
+    settingRow('Navigation', 'Compact mode hides the sidebar behind one small menu button so modules get the whole screen. Automatic uses it on phones, tablets and narrow windows.',
+      segmented([['auto', 'Automatic'], ['sidebar', 'Sidebar'], ['corner', 'Compact']], s.ui.nav, (v) => { s.ui.nav = v; saveSettings(); applyNav(); drawCorner(); })),
+    cornerRow);
+  const code = h('textarea', { class: 'input', spellcheck: 'false', 'aria-label': 'Theme code' });
+  const codeBox = h('div', { class: 'field', hidden: true },
+    h('label', {}, 'Theme code'),
+    h('p', { class: 'small muted' }, 'Copy this to share your colours, or paste one and apply it.'),
+    code,
+    h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => {
+      try { applyThemeCode(code.value); applyTheme(); drawThemes(); drawEditor(); drawScoped(); } catch { toast('That theme code is not valid', 'error'); }
+    } }, 'Apply code')));
+  const scopedSlot = h('div');
+  const drawScoped = () => scopedSlot.replaceChildren(scopedColours(() => applyTheme()));
+  drawScoped();
+  wrap.append(section('Appearance', 'Dark uses neutral greys. OLED black turns off unused pixels on OLED screens. Custom lets you pick every colour, and modules and widgets can have their own.',
+    themeGrid, editorSlot, scopedSlot,
+    h('div', { class: 'row' }, h('button', { class: 'btn quiet', onclick: () => { code.value = themeCode(); codeBox.hidden = !codeBox.hidden; } }, 'Share or paste a theme code')),
+    codeBox, navRows));
+
+  // ------------------------------------------------------------ modules
+  const sc = state.shortcutSupport;
+  const scText = sc.kind === 'homescreen'
+    ? 'Ask to pin a home-screen shortcut for each new module.'
+    : 'Put a desktop and app-menu shortcut for each new module.';
+  const regInput = h('input', { class: 'input', type: 'url', placeholder: state.info.registryUrl, value: s.modules.registryUrl || '' });
+  const sideInput = h('input', { class: 'input', placeholder: 'https://… .zip, a .zip file path or a module folder' });
+  const modulesBody = [
+    h('div', {},
+      sc.supported ? toggle('Add shortcuts for new modules', scText, s.modules.autoShortcut, (v) => { s.modules.autoShortcut = v; saveSettings(); }) : null,
+      toggle('Update modules automatically', 'When the app starts, install new versions of your modules in the background.', s.modules.autoUpdate, (v) => { s.modules.autoUpdate = v; saveSettings(); })),
+    h('div', { class: 'field' },
+      h('label', {}, 'Module library address'),
+      h('p', { class: 'small muted' }, 'Leave empty to use the official library. Forks and testers can point this at their own registry.json.'),
+      h('div', { class: 'row' }, regInput,
+        h('button', { class: 'btn', onclick: () => { s.modules.registryUrl = regInput.value.trim(); saveSettings(); state.registry = null; refreshRegistry(); toast('Library address saved'); } }, 'Save'),
+        h('button', { class: 'btn quiet', onclick: () => { regInput.value = ''; s.modules.registryUrl = ''; saveSettings(); state.registry = null; refreshRegistry(); } }, 'Use official'))),
+    h('div', { class: 'field' },
+      h('label', {}, 'Install a module from a file or link'),
+      h('p', { class: 'small muted' }, 'For module developers. Only install modules from people you trust.'),
+      h('div', { class: 'row' }, sideInput,
+        h('button', { class: 'btn', onclick: async () => { if (sideInput.value.trim() && await installFromSource(sideInput.value.trim())) sideInput.value = ''; } }, 'Install'))),
+  ];
+  if (state.widgetSupport.desktop) {
+    const auto = toggle('Start BloodFlow when you sign in', 'Desktop widgets appear without opening the main window.', false, async (v) => {
+      try { await invoke('autostart_set', { enabled: v }); } catch (e) { toast(errorText(e), 'error'); }
+    });
+    invoke('autostart_get').then((v) => { const c = auto.querySelector('input'); if (c) c.checked = !!v; }).catch(() => {});
+    modulesBody[0].append(auto);
+  }
+  wrap.append(section('Modules', 'Modules are stored on this device and only load while open.', ...modulesBody));
+
+  // ------------------------------------------------------------ settings that modules add
+  const withSettings = state.installed.filter((m) => Array.isArray(m.settings) && m.settings.some(validSetting));
+  if (withSettings.length) {
+    const groups = withSettings.map((m) => moduleGroup(m, m.id === focusModule));
+    wrap.append(section('Module settings', 'Each installed module can add its own settings here. They are removed with the module.', h('div', { class: 'mod-settings' }, groups)));
+  }
+
+  // ------------------------------------------------------------ updates
+  const updBox = h('div', { class: 'update-box' });
+  const drawUpdate = () => updBox.replaceChildren(...updateBody(drawUpdate));
+  drawUpdate();
+  wrap.append(section('Updates', `You have version ${state.info.version}.`,
+    h('div', {}, toggle('Check for updates when the app starts', null, s.updates.checkOnStart, (v) => { s.updates.checkOnStart = v; saveSettings(); })),
+    updBox));
+
+  // ------------------------------------------------------------ about
+  const i = state.info;
+  wrap.append(section('About', 'The BloodFlow Program by GMWester.',
+    h('dl', { class: 'kv' },
+      h('dt', {}, 'Version'), h('dd', {}, i.version),
+      h('dt', {}, 'System'), h('dd', {}, `${i.platform} ${i.arch}`),
+      h('dt', {}, 'Mode'), h('dd', {}, i.portable ? 'Portable (data stays next to the app)' : 'Installed'),
+      h('dt', {}, 'Data folder'), h('dd', {}, i.dataDir),
+      h('dt', {}, 'Licence'), h('dd', {}, 'The app: GMWester licence (see LICENSE). Modules: GNU GPL v2.0.')),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn', onclick: () => invoke('open_url', { url: `https://github.com/${i.repository}` }) }, icon('i-external'), 'Project page'),
+      h('button', { class: 'btn', onclick: () => invoke('open_url', { url: `https://github.com/${i.repository}/releases` }) }, icon('i-external'), 'All releases'))));
+
+  root.replaceChildren(page);
+}
+
+function validSetting(d) {
+  return d && typeof d.key === 'string' && /^[A-Za-z0-9_.-]{1,48}$/.test(d.key) && ['toggle', 'select', 'number', 'text', 'color'].includes(d.type);
+}
+
+function settingRow(label, hint, control) {
+  return h('div', { class: 'set-row' }, h('div', { class: 'text' }, h('strong', {}, label), hint ? h('span', {}, hint) : null), h('div', { class: 'control' }, control));
+}
+
+function segmented(options, value, onChange) {
+  const wrap = h('div', { class: 'segmented', role: 'group' });
+  const draw = (v) => wrap.replaceChildren(...options.map(([val, label]) =>
+    h('button', { type: 'button', 'aria-pressed': String(val === v), onclick: () => { draw(val); onChange(val); } }, label)));
+  draw(value);
+  return wrap;
+}
+
+const SETTINGS_KEY = '__settings';
+
+function moduleGroup(m, focus) {
+  const decl = m.settings.filter(validSetting);
+  const body = h('div', { class: 'mod-body' }, h('p', { class: 'small muted' }, 'Loading'));
+  const group = h('details', { class: 'mod-group', id: `mset-${m.id}`, open: focus || null },
+    h('summary', {}, h('img', { src: moduleIconUrl(m), alt: '' }), h('span', {}, m.name), h('span', { class: 'count' }, decl.length === 1 ? '1 setting' : `${decl.length} settings`)),
+    body);
+  if (focus) {
+    setTimeout(() => {
+      group.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      group.classList.add('flash');
+      setTimeout(() => group.classList.remove('flash'), 1600);
+    }, 60);
+  }
+  invoke('module_storage_read', { id: m.id }).then((storage) => {
+    let saved = { ...(storage?.[SETTINGS_KEY] || {}) };
+    const write = (key, value) => {
+      saved = { ...saved, [key]: value };
+      invoke('module_storage_write', { id: m.id, key: SETTINGS_KEY, value: saved }).catch((e) => toast(errorText(e), 'error'));
+    };
+    const current = (d) => (Object.prototype.hasOwnProperty.call(saved, d.key) ? saved[d.key] : d.default);
+    const draw = () => {
+      body.replaceChildren(
+        ...decl.map((d) => settingRow(d.label || d.key, d.description || null, control(d, current(d), (v) => write(d.key, v)))),
+        h('div', { class: 'row', style: 'padding-top:0.75rem' },
+          h('button', { class: 'btn quiet', onclick: async () => {
+            saved = {};
+            await invoke('module_storage_write', { id: m.id, key: SETTINGS_KEY, value: null });
+            draw();
+            toast(`${m.name} settings reset`);
+          } }, 'Reset to defaults'),
+          h('a', { class: 'btn quiet', href: `#/run/${m.id}` }, `Open ${m.name}`)));
+    };
+    draw();
+  }).catch((e) => body.replaceChildren(h('p', { class: 'small', style: 'color:var(--danger)' }, errorText(e))));
+  return group;
+}
+
+function control(d, value, onChange) {
+  const label = d.label || d.key;
+  switch (d.type) {
+    case 'toggle':
+      return h('input', { class: 'switch', type: 'checkbox', role: 'switch', 'aria-label': label, checked: !!value, onchange: (e) => onChange(e.target.checked) });
+    case 'select': {
+      const opts = (d.options || []).map((o) => (typeof o === 'object' ? o : { value: o, label: String(o) }));
+      return h('select', { class: 'input', 'aria-label': label, onchange: (e) => onChange(opts[e.target.selectedIndex]?.value) },
+        opts.map((o) => h('option', { selected: o.value === value || null }, o.label ?? String(o.value))));
+    }
+    case 'number':
+      return h('input', {
+        class: 'input', type: 'number', 'aria-label': label, value: value ?? '', min: d.min ?? null, max: d.max ?? null, step: d.step ?? 'any',
+        onchange: (e) => {
+          let v = parseFloat(e.target.value);
+          if (Number.isNaN(v)) v = d.default ?? 0;
+          if (d.min !== undefined) v = Math.max(d.min, v);
+          if (d.max !== undefined) v = Math.min(d.max, v);
+          e.target.value = v;
+          onChange(v);
+        },
+      });
+    case 'color':
+      return h('input', { type: 'color', 'aria-label': label, value: isHex(value) ? value : '#9a0202', oninput: (e) => onChange(e.target.value) });
+    default:
+      return h('input', { class: 'input', 'aria-label': label, value: value ?? '', placeholder: d.placeholder || null, maxlength: d.maxLength || 500, onchange: (e) => onChange(e.target.value) });
+  }
+}
+
+function section(title, intro, ...body) {
+  return h('section', { class: 'section' },
+    h('header', {}, h('h2', {}, title), intro ? h('p', {}, intro) : null),
+    h('div', { class: 'section-body' }, ...body));
+}
+
+function toggle(label, hint, value, onChange) {
+  const id = 'sw-' + label.replace(/\W+/g, '-').toLowerCase();
+  return h('div', { class: 'switch-row' },
+    h('label', { class: 'text', for: id }, h('strong', {}, label), hint ? h('span', {}, hint) : null),
+    h('input', { id, class: 'switch', type: 'checkbox', role: 'switch', checked: !!value, onchange: (e) => onChange(e.target.checked) }));
+}
+
+function preview(mode) {
+  if (mode === 'system') return h('div', { class: 'preview split' });
+  const p = mode === 'custom' ? paletteForScope({ ...state.settings.theme, mode: 'custom' }, 'app') : resolvePalette(PALETTES[mode], mode);
+  return h('div', { class: 'preview', style: `background:${p.bg}` },
+    h('div', { class: 'p-rail', style: `background:${p.surface};border-right:1px solid ${p.border}` },
+      h('i', { style: `background:${p.accent};width:70%` }),
+      h('i', { style: `background:${p.muted};width:85%;opacity:.6` }),
+      h('i', { style: `background:${p.muted};width:60%;opacity:.6` })),
+    h('div', { class: 'p-main' },
+      ...[0, 1, 2, 3].map((n) => h('i', { style: `background:${p.surface};border-color:${p.border};--dot:${n % 2 ? p.accent2 : p.accent}` }))));
+}
+
+let checking = false;
+let progressText = '';
+function updateBody(redraw) {
+  const u = state.update;
+  const out = [];
+  if (checking) out.push(h('div', { class: 'row muted' }, h('div', { class: 'progress indeterminate' }, h('i')), progressText || 'Checking for updates'));
+  else if (u?.error) out.push(h('p', { class: 'small', style: 'color:var(--danger)' }, u.error));
+  else if (u && !u.available) out.push(h('p', { class: 'muted' }, `You have the newest version (${u.current}).`));
+  else if (u?.available) {
+    out.push(h('p', {}, h('strong', {}, `Version ${u.latest} is available.`)));
+    if (u.notes) out.push(h('div', { class: 'notes' }, u.notes));
+    if (u.method === 'install') {
+      out.push(h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => install(redraw) }, 'Install and restart')));
+    } else {
+      const hint = state.info.platform === 'android'
+        ? 'The new version downloads in your browser. Open it to install; your modules and data stay.'
+        : state.info.portable ? 'Download the new portable package and replace this copy. Keep the BloodFlowData folder to keep your modules and settings.' : 'Download the new version and install it over this one.';
+      out.push(h('p', { class: 'small muted' }, hint));
+      out.push(h('div', { class: 'row' },
+        h('button', { class: 'btn primary', onclick: () => invoke('open_url', { url: u.url || u.releaseUrl }) }, icon('i-external'), 'Download'),
+        u.releaseUrl && u.url !== u.releaseUrl ? h('button', { class: 'btn', onclick: () => invoke('open_url', { url: u.releaseUrl }) }, 'Release notes') : null));
+    }
+  }
+  out.push(h('div', { class: 'row' }, h('button', { class: 'btn', disabled: checking, onclick: async () => { checking = true; progressText = ''; redraw(); await checkForAppUpdate(); checking = false; redraw(); } }, icon('i-reload'), 'Check for updates')));
+  return out;
+}
+
+async function install(redraw) {
+  checking = true;
+  progressText = 'Downloading the update';
+  redraw();
+  const off = await listen('app-update-progress', (p) => {
+    progressText = p.total ? `Downloading the update, ${Math.round((p.received / p.total) * 100)}%` : 'Downloading the update';
+    redraw();
+  });
+  try {
+    await invoke('app_update_install');
+  } catch (e) {
+    toast(errorText(e), 'error');
+  } finally {
+    off();
+    checking = false;
+    redraw();
+  }
+}

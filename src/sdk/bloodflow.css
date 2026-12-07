@@ -1,0 +1,93 @@
+/* BloodFlow Module SDK stylesheet — /_sdk/bloodflow.css (GPL-2.0-only).
+   Gives modules the app's font, colours and a few ready-made controls.
+   All colours are CSS variables kept in sync with the user's theme by bloodflow.js. */
+
+@font-face {
+  font-family: "Archivo";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  src: url("/_sdk/fonts/archivo-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Archivo";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  src: url("/_sdk/fonts/archivo-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+20A0-20C0, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+  --bf-bg: #262626;
+  --bf-surface: #2f2f2f;
+  --bf-surface-2: #3a3a3a;
+  --bf-text: #ececec;
+  --bf-muted: #a8a8a8;
+  --bf-border: #474747;
+  --bf-accent: #9a0202;
+  --bf-accent-text: #ff6a5c;
+  --bf-on-accent: #ffffff;
+  --bf-accent-2: #ff6b00;
+  --bf-danger: #ff5a52;
+  --bf-success: #46c07a;
+  --bf-font: "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --bf-radius: 10px;
+  --bf-inset-top: 0px;
+  --bf-inset-bottom: 0px;
+  --bf-inset-left: 0px;
+  --bf-inset-right: 0px;
+  color-scheme: dark;
+}
+/* Keeps the app's corner menu button (phones/tablets) off a module's top or bottom bar. */
+html[data-bf-corner^="top"] .bf-header { padding-left: max(var(--bf-header-pad, 0px), var(--bf-inset-left)); padding-right: max(var(--bf-header-pad, 0px), var(--bf-inset-right)); }
+html[data-bf-corner^="bottom"] .bf-footer { padding-left: max(var(--bf-header-pad, 0px), var(--bf-inset-left)); padding-right: max(var(--bf-header-pad, 0px), var(--bf-inset-right)); }
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background: var(--bf-bg);
+  color: var(--bf-text);
+  font-family: var(--bf-font);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+h1, h2, h3 { font-stretch: 72%; font-weight: 780; line-height: 1.1; margin: 0 0 0.5em; }
+a { color: var(--bf-accent-text); }
+:focus-visible { outline: 2px solid var(--bf-accent-2); outline-offset: 2px; }
+button, input, select, textarea { font: inherit; color: inherit; }
+
+.bf-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  min-height: 2.5rem; padding: 0 1rem;
+  border: 1px solid var(--bf-border); border-radius: var(--bf-radius);
+  background: var(--bf-surface); color: var(--bf-text);
+  font-weight: 620; cursor: pointer;
+}
+.bf-btn:hover { background: var(--bf-surface-2); }
+.bf-btn:disabled { opacity: 0.55; cursor: default; }
+.bf-btn.primary { background: var(--bf-accent); border-color: var(--bf-accent); color: var(--bf-on-accent); }
+.bf-btn.quiet { background: transparent; border-color: transparent; }
+.bf-input {
+  width: 100%; min-height: 2.5rem; padding: 0.5rem 0.75rem;
+  border: 1px solid var(--bf-border); border-radius: var(--bf-radius);
+  background: var(--bf-bg); color: var(--bf-text);
+}
+.bf-input:focus { outline: 2px solid var(--bf-accent-2); outline-offset: 0; border-color: transparent; }
+.bf-card { padding: 1rem; border: 1px solid var(--bf-border); border-radius: 14px; background: var(--bf-surface); }
+.bf-muted { color: var(--bf-muted); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* Widgets: small surfaces, no page scroll. A widget page can also check
+   html[data-bf-widget] (set to "board" or "desktop"). */
+html[data-bf-widget], html[data-bf-widget] body { height: 100%; overflow: hidden; background: transparent; }
+.bf-widget { box-sizing: border-box; height: 100%; padding: 14px 16px; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+.bf-widget-title { font-size: 12px; font-weight: 700; color: var(--bf-accent-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bf-widget-value { font-size: 30px; font-weight: 780; font-stretch: 75%; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.bf-widget-sub { font-size: 13px; color: var(--bf-muted); }

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BloodFlow widget</title>
+  <link rel="stylesheet" href="css/app.css" />
+  <link rel="stylesheet" href="css/widget-host.css" />
+  <script type="module" src="js/widget-host.js"></script>
+</head>
+<body class="widget-host">
+  <div class="wh-card">
+    <div class="wh-bar" data-tauri-drag-region>
+      <span class="wh-title" id="wh-title" data-tauri-drag-region></span>
+      <button class="wh-btn" id="wh-layer" type="button" title="Keep above other windows" aria-label="Keep above other windows">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10M8 8l4-4 4 4M5 20h14"/></svg>
+      </button>
+      <button class="wh-btn" id="wh-open" type="button" title="Open module" aria-label="Open module">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/></svg>
+      </button>
+      <button class="wh-btn" id="wh-close" type="button" title="Remove widget" aria-label="Remove widget">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="wh-body" id="wh-body"></div>
+  </div>
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+</body>
+</html>

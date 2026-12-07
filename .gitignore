@@ -1,0 +1,18 @@
+node_modules/
+src-tauri/target/
+src-tauri/plugins/*/target/
+src-tauri/gen/schemas/
+src-tauri/gen/apple/
+dist/
+*.log
+.DS_Store
+Thumbs.db
+
+# Never commit signing material
+*.jks
+*.keystore
+keystore.properties
+*.key
+*.key.pub
+secrets/
+dev/

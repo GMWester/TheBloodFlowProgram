@@ -1,0 +1,3 @@
+// Only used when building this library on its own; inside the app the Tauri CLI wires it up.
+include ':tauri-android'
+project(':tauri-android').projectDir = new File('./.tauri/tauri-api')

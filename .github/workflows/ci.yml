@@ -1,0 +1,37 @@
+# Quick checks for branches and pull requests. Full platform builds run in release.yml on main.
+name: CI
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  checks:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Linux build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+      - run: npm ci
+      - name: JavaScript syntax
+        run: for f in $(find src scripts module-template -name '*.js' -o -name '*.mjs'); do node --check "$f"; done
+      - name: Module template is valid
+        run: node scripts/validate-module.mjs module-template
+      - name: Module registry is valid JSON
+        run: node -e "const r=require('./modules/registry.json'); if(!Array.isArray(r.modules)) process.exit(1); console.log(r.modules.length + ' modules')"
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Linux debug build
+        run: npx tauri build --debug --no-bundle --ci

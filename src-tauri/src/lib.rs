@@ -1,0 +1,266 @@
+//! The BloodFlow Program — core app.
+//!
+//! The core is deliberately small: a launcher, a module manager, settings/themes and
+//! updates. Everything else is an optional module that is downloaded from the module
+//! library, stored on disk and only loaded while the user has it open.
+
+mod icons;
+mod launch;
+mod modules;
+mod paths;
+mod protocol;
+mod settings;
+mod shortcuts;
+mod update;
+mod widgets;
+
+use serde::Serialize;
+use std::sync::Mutex;
+use tauri::{Manager, Runtime};
+
+pub struct AppState {
+    pub paths: paths::AppPaths,
+    pub launch: Mutex<Option<String>>,
+    pub pending_route: Mutex<Option<String>>,
+    pub storage_lock: Mutex<()>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppInfo {
+    name: String,
+    version: String,
+    identifier: String,
+    platform: &'static str,
+    arch: &'static str,
+    mobile: bool,
+    portable: bool,
+    data_dir: String,
+    module_base_url: &'static str,
+    registry_url: &'static str,
+    repository: &'static str,
+    self_updating: bool,
+    tauri_version: &'static str,
+}
+
+#[tauri::command]
+fn app_info<R: Runtime>(app: tauri::AppHandle<R>, state: tauri::State<'_, AppState>) -> AppInfo {
+    AppInfo {
+        name: app.package_info().name.clone(),
+        version: app.package_info().version.to_string(),
+        identifier: app.config().identifier.clone(),
+        platform: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        mobile: cfg!(mobile),
+        portable: state.paths.portable,
+        data_dir: state.paths.root.to_string_lossy().to_string(),
+        module_base_url: protocol::BASE_URL,
+        registry_url: modules::DEFAULT_REGISTRY_URL,
+        repository: update::REPOSITORY,
+        self_updating: update::self_updating(state.paths.portable),
+        tauri_version: tauri::VERSION,
+    }
+}
+
+/// Open a web link or mail address in the system handler.
+#[tauri::command]
+fn open_url<R: Runtime>(app: tauri::AppHandle<R>, url: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let allowed = ["https://", "http://", "mailto:"];
+    if !allowed.iter().any(|p| url.starts_with(p)) {
+        return Err("Only web and mail links can be opened".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Window background before the UI paints, matching the saved theme to avoid a flash.
+#[cfg(desktop)]
+pub(crate) fn initial_background(paths: &paths::AppPaths) -> tauri::window::Color {
+    let settings: serde_json::Value = std::fs::read(paths.settings_file())
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let mode = settings.pointer("/theme/mode").and_then(|v| v.as_str()).unwrap_or("system");
+    let hex = match mode {
+        "light" => "#f2f2f3".to_string(),
+        "oled" => "#000000".to_string(),
+        "custom" => settings
+            .pointer("/theme/custom/bg")
+            .and_then(|v| v.as_str())
+            .unwrap_or("#262626")
+            .to_string(),
+        _ => "#262626".to_string(),
+    };
+    let h = hex.trim_start_matches('#');
+    let p = |i: usize| u8::from_str_radix(h.get(i..i + 2).unwrap_or("26"), 16).unwrap_or(0x26);
+    tauri::window::Color(p(0), p(2), p(4), 255)
+}
+
+/// Create the main window, or show it again if it exists.
+pub(crate) fn ensure_main_window<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri::WebviewWindow<R>> {
+    if let Some(w) = app.get_webview_window("main") {
+        return Ok(w);
+    }
+    #[allow(unused_mut)]
+    let mut window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()));
+    #[cfg(desktop)]
+    {
+        let state = app.state::<AppState>();
+        window = window
+            .title("The BloodFlow Program")
+            .inner_size(1120.0, 780.0)
+            .min_inner_size(360.0, 520.0)
+            .center()
+            .background_color(initial_background(&state.paths));
+        #[cfg(any(windows, target_os = "linux"))]
+        if state.paths.portable {
+            window = window.data_directory(state.paths.root.join("webview"));
+        }
+    }
+    window.build()
+}
+
+/// Start BloodFlow when the user signs in (desktop). Starts in the background with
+/// only the desktop widgets showing.
+#[tauri::command]
+fn autostart_get<R: Runtime>(app: tauri::AppHandle<R>) -> Option<bool> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        return app.autolaunch().is_enabled().ok();
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = app;
+        None
+    }
+}
+
+#[tauri::command]
+fn autostart_set<R: Runtime>(app: tauri::AppHandle<R>, enabled: bool) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        let al = app.autolaunch();
+        return if enabled { al.enable() } else { al.disable() }.map_err(|e| e.to_string());
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = (app, enabled);
+        Err("Not available on this device".into())
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let portable_root = paths::detect_portable();
+    let initial_module = launch::module_from_args(std::env::args());
+    // `--background`: started at sign-in; show only the desktop widgets.
+    let background = std::env::args().any(|a| a == "--background");
+
+    #[allow(unused_mut)]
+    let mut builder = tauri::Builder::default();
+
+    #[cfg(desktop)]
+    {
+        // Must be the first plugin: a second launch hands its arguments to the running app.
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            match launch::module_from_args(&argv) {
+                Some(id) => launch::request_open(app, id),
+                None if argv.iter().any(|a| a == "--background") => {}
+                None => {
+                    if let Ok(w) = ensure_main_window(app) {
+                        let _ = w.unminimize();
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                    }
+                }
+            }
+        }));
+        builder = builder
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                Some(vec!["--background"]),
+            ))
+            .on_window_event(widgets::track_bounds);
+    }
+
+    builder
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_bloodflow_native::init())
+        .register_asynchronous_uri_scheme_protocol(protocol::SCHEME, protocol::handle)
+        .setup(move |app| {
+            let paths = paths::AppPaths::resolve(app.handle(), portable_root.clone())?;
+            app.manage(AppState {
+                paths,
+                launch: Mutex::new(initial_module.clone()),
+                pending_route: Mutex::new(None),
+                storage_lock: Mutex::new(()),
+            });
+            app.manage(update::UpdateState::default());
+
+            #[cfg(desktop)]
+            {
+                let widgets_open = widgets::restore(app.handle());
+                if background && widgets_open == 0 {
+                    // Nothing to show at sign-in.
+                    app.handle().exit(0);
+                    return Ok(());
+                }
+                if !background || initial_module.is_some() {
+                    ensure_main_window(app.handle())?;
+                }
+            }
+            #[cfg(mobile)]
+            {
+                let _ = background;
+                ensure_main_window(app.handle())?;
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            open_url,
+            settings::settings_load,
+            settings::settings_save,
+            modules::registry_fetch,
+            modules::modules_installed,
+            modules::module_install,
+            modules::module_uninstall,
+            modules::module_storage_read,
+            modules::module_storage_write,
+            modules::module_storage_clear,
+            shortcuts::shortcut_support,
+            shortcuts::shortcut_list,
+            shortcuts::shortcut_create,
+            shortcuts::shortcut_remove,
+            launch::take_launch_module,
+            update::app_update_check,
+            update::app_update_install,
+            widgets::widget_support,
+            widgets::widget_desktop_list,
+            widgets::widget_desktop_open,
+            widgets::widget_desktop_close,
+            widgets::widget_desktop_layer,
+            widgets::widget_native_sync,
+            widgets::widget_native_set,
+            widgets::widget_native_pin,
+            widgets::open_module_in_main,
+            widgets::navigate_main,
+            widgets::take_pending_route,
+            autostart_get,
+            autostart_set,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building The BloodFlow Program")
+        .run(|_app, _event| {
+            // macOS delivers bloodflow://module/<id> links (used by module shortcuts) here.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &_event {
+                if let Some(id) = urls.iter().find_map(|u| launch::module_from_url(u.as_str())) {
+                    launch::request_open(_app, id);
+                }
+            }
+        });
+}

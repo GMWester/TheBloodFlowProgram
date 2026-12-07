@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BloodTemplate widget</title>
+  <link rel="stylesheet" href="/_sdk/bloodflow.css" />
+  <script src="/_sdk/bloodflow.js"></script>
+</head>
+<body>
+  <div class="bf-widget" id="w" style="cursor:pointer">
+    <div class="bf-widget-title">BloodTemplate</div>
+    <div class="bf-widget-value" id="count">0</div>
+    <div class="bf-widget-sub">times opened</div>
+  </div>
+  <script>
+    (async function () {
+      await BloodFlow.ready();
+      const draw = (n) => { document.getElementById('count').textContent = n; };
+      draw(await BloodFlow.storage.get('opens', 0));
+      BloodFlow.storage.onChange((c) => { if (c.key === 'opens') draw(c.value || 0); });
+      document.getElementById('w').addEventListener('click', () => BloodFlow.openModule());
+    })();
+  </script>
+</body>
+</html>

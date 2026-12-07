@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bloodflow_widget_label">BloodFlow module</string>
+    <string name="bloodflow_widget_description">Shows a widget from one of your BloodFlow modules.</string>
+    <string name="bloodflow_widget_pick">Choose a widget</string>
+    <string name="bloodflow_widget_empty">Install a module with widgets in BloodFlow first.</string>
+    <string name="bloodflow_widget_unset">Tap to choose a widget</string>
+    <string name="bloodflow_widget_missing">This module was removed</string>
+    <string name="bloodflow_widget_open_app">Open BloodFlow</string>
+</resources>
