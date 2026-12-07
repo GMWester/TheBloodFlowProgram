@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>BleedingMaps</title>
+  <link rel="stylesheet" href="/_sdk/bloodflow.css" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="/_sdk/bloodflow.js"></script>
+  <script src="js/geo.js" defer></script>
+  <script src="js/categories.js" defer></script>
+  <script src="js/water.js" defer></script>
+  <script src="js/render.js" defer></script>
+  <script src="js/tiles.js" defer></script>
+  <script src="js/route.js" defer></script>
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <div class="maps">
+    <div class="map-wrap"><canvas id="map" aria-label="Map"></canvas></div>
+
+    <header class="bar bf-header">
+      <div class="search">
+        <input id="q" class="bf-input" type="search" placeholder="Search places and addresses" autocomplete="off" aria-label="Search" />
+        <div class="results" id="results" hidden></div>
+      </div>
+      <nav class="bar-buttons" aria-label="Panels">
+        <button class="pill" data-panel="areas" aria-label="Offline maps" title="Offline maps"><svg viewBox="0 0 24 24"><path d="M12 3v11m0 0-4-4m4 4 4-4M4 15v3.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V15"/></svg><span>Maps</span></button>
+        <button class="pill" data-panel="saved" aria-label="Saved places" title="Saved places"><svg viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg><span>Saved</span></button>
+        <button class="pill" data-panel="directions" aria-label="Directions" title="Directions"><svg viewBox="0 0 24 24"><path d="M6 20V10a4 4 0 0 1 4-4h9m0 0-3.5-3.5M19 6l-3.5 3.5"/><circle cx="6" cy="20" r="1.2"/></svg><span>Route</span></button>
+      </nav>
+    </header>
+
+    <div class="banner" id="banner" hidden></div>
+
+    <div class="controls">
+      <button class="ctl" id="zin" aria-label="Zoom in">+</button>
+      <button class="ctl" id="zout" aria-label="Zoom out">−</button>
+      <button class="ctl" id="locate" aria-label="Show my location" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/><circle cx="12" cy="12" r="7.5"/></svg></button>
+    </div>
+
+    <button class="attribution" id="attribution">© OpenStreetMap contributors</button>
+    <div class="scale" id="scale"></div>
+
+    <aside class="panel" id="panel" hidden aria-live="polite">
+      <div class="panel-head">
+        <h2 id="panel-title"></h2>
+        <button class="close" id="panel-close" aria-label="Close panel">×</button>
+      </div>
+      <div class="panel-body" id="panel-body"></div>
+    </aside>
+  </div>
+</body>
+</html>

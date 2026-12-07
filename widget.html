@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BleedingMaps: Around you</title>
+  <link rel="stylesheet" href="/_sdk/bloodflow.css" />
+  <style>
+    [hidden] { display: none !important; }
+    .w { position: relative; height: 100%; cursor: pointer; }
+    .w canvas { position: absolute; inset: 0; display: block; }
+    .cap { position: absolute; left: 8px; right: 8px; bottom: 6px; display: flex; justify-content: space-between; gap: 6px; font-size: 11px; pointer-events: none; }
+    .cap span { padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--bf-surface) 85%, transparent); color: var(--bf-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .msg { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; text-align: center; font-size: 13px; color: var(--bf-muted); background: var(--bf-surface); }
+  </style>
+  <script src="/_sdk/bloodflow.js"></script>
+  <script src="js/geo.js" defer></script>
+  <script src="js/categories.js" defer></script>
+  <script src="js/water.js" defer></script>
+  <script src="js/render.js" defer></script>
+  <script src="js/widget.js" defer></script>
+</head>
+<body>
+  <div class="w" id="w">
+    <canvas id="map"></canvas>
+    <div class="cap"><span id="where">Finding you…</span><span id="acc"></span></div>
+    <div class="msg" id="msg" hidden></div>
+  </div>
+</body>
+</html>

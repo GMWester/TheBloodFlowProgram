@@ -1,0 +1,157 @@
+{
+  "id": "bleedingmaps",
+  "name": "BleedingMaps",
+  "version": "1.0.0",
+  "description": "Offline OpenStreetMap maps: download only the areas and kinds of data you want, see where you are with GPS, search, save favourite places and get walking, cycling, driving and wheelchair directions without internet. Updates when OpenStreetMap changes.",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "author": "GMWester",
+  "license": "GPL-2.0-only",
+  "minAppVersion": "1.1.0",
+  "permissions": [
+    "location",
+    "network",
+    "files"
+  ],
+  "platforms": [
+    "all"
+  ],
+  "widgets": [
+    {
+      "id": "around-me",
+      "name": "Around you",
+      "description": "A live map of the area around you.",
+      "entry": "widget.html",
+      "size": "wide",
+      "native": {
+        "android": {
+          "type": "image"
+        }
+      }
+    }
+  ],
+  "settings": [
+    {
+      "key": "units",
+      "type": "select",
+      "label": "Units",
+      "options": [
+        {
+          "value": "metric",
+          "label": "Metric (km, m)"
+        },
+        {
+          "value": "imperial",
+          "label": "Imperial (mi, ft)"
+        }
+      ],
+      "default": "metric"
+    },
+    {
+      "key": "defaultMode",
+      "type": "select",
+      "label": "Default way to travel",
+      "options": [
+        {
+          "value": "foot",
+          "label": "Walk"
+        },
+        {
+          "value": "bike",
+          "label": "Bike"
+        },
+        {
+          "value": "car",
+          "label": "Drive"
+        },
+        {
+          "value": "wheelchair",
+          "label": "Wheelchair"
+        }
+      ],
+      "default": "foot"
+    },
+    {
+      "key": "highAccuracy",
+      "type": "toggle",
+      "label": "Precise location (GPS)",
+      "description": "More accurate, uses more battery.",
+      "default": true
+    },
+    {
+      "key": "labels",
+      "type": "toggle",
+      "label": "Show names on the map",
+      "default": true
+    },
+    {
+      "key": "updateCheck",
+      "type": "select",
+      "label": "Check OpenStreetMap for map changes",
+      "options": [
+        {
+          "value": "weekly",
+          "label": "Every week"
+        },
+        {
+          "value": "monthly",
+          "label": "Every month"
+        },
+        {
+          "value": "off",
+          "label": "Only when I ask"
+        }
+      ],
+      "default": "weekly"
+    },
+    {
+      "key": "onlineSearch",
+      "type": "toggle",
+      "label": "Also search online",
+      "description": "Uses OpenStreetMap Nominatim when you press Enter in search.",
+      "default": true
+    },
+    {
+      "key": "server",
+      "type": "select",
+      "label": "Map data server (Overpass API)",
+      "options": [
+        {
+          "value": "main",
+          "label": "overpass-api.de (main)"
+        },
+        {
+          "value": "kumi",
+          "label": "Kumi Systems"
+        },
+        {
+          "value": "mailru",
+          "label": "VK Maps (mail.ru)"
+        },
+        {
+          "value": "custom",
+          "label": "My own server"
+        }
+      ],
+      "default": "main"
+    },
+    {
+      "key": "customServer",
+      "type": "text",
+      "label": "Own Overpass server address",
+      "description": "Used when the server is set to “My own server”, e.g. https://example.org/api/interpreter",
+      "placeholder": "https://…/api/interpreter",
+      "default": ""
+    },
+    {
+      "key": "widgetZoom",
+      "type": "number",
+      "label": "Widget zoom",
+      "description": "Higher shows a smaller area in more detail.",
+      "min": 12,
+      "max": 18,
+      "step": 1,
+      "default": 16
+    }
+  ]
+}
