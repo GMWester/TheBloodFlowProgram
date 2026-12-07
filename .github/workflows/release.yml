@@ -56,9 +56,14 @@ jobs:
         run: |
           tag="v${{ steps.version.outputs.version }}"
           # A fresh draft each run, so files from a failed run never mix with new ones.
-          gh release view "$tag" >/dev/null 2>&1 && gh release delete "$tag" --yes
-          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "BloodFlow $tag" --notes-file .github/release-notes.md
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .id" | head -n1)
+          for old in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$tag\") | .id"); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$old"
+          done
+          # Take the id from the create call itself (listing right after creating can lag behind).
+          id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+                 -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" -f name="BloodFlow $tag" \
+                 -f body="$(cat .github/release-notes.md)" -F draft=true --jq .id)
+          if [ -z "$id" ]; then echo "::error::Could not create the draft release"; exit 1; fi
           echo "release_id=$id" >> "$GITHUB_OUTPUT"
 
   desktop:
@@ -127,6 +132,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.prepare.outputs.release_id }}
+          tagName: v${{ needs.prepare.outputs.version }}
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
@@ -295,5 +301,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          gh release edit "v$VERSION" --draft=false --latest
-          gh release view "v$VERSION" --json assets --jq '.assets[].name'
+          id="${{ needs.prepare.outputs.release_id }}"
+          names=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id" --jq '.assets[].name')
+          echo "$names"
+          for want in latest.json _x64-setup.exe _arm64-setup.exe _universal.dmg _amd64.AppImage _aarch64.AppImage _android_universal.apk; do
+            echo "$names" | grep -q -- "$want" || { echo "::error::Missing release file *$want"; exit 1; }
+          done
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -f make_latest=true --jq '.html_url'
