@@ -11,6 +11,10 @@
 //     OLED, see-through) so Settings > Appearance > App icon can switch between them.
 //  3. Icons: launcher icons from src-tauri/icons/icon-manifest.json (logo inside the
 //     adaptive-icon safe zone, on the app's dark #262626 background, never cropped).
+//  5. Opening files: MainActivity accepts "Open with" / "Share" for BloodFlow documents
+//     (.bgsi, .bgmm, .bsproj) and for pictures, videos, audio and 3D models, which the app
+//     hands to the module that opens them. Reading the photo library by file path also
+//     needs requestLegacyExternalStorage on Android 10.
 import { readFileSync, writeFileSync, existsSync, readdirSync, copyFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -81,6 +85,40 @@ if (!manifest.includes('.IconDark')) {
 
         <!-- App icon styles (Settings > Appearance > App icon); exactly one is enabled. -->${alias('IconDark', 'ic_launcher', 'true')}${alias('IconLight', 'ic_launcher_light', 'false')}${alias('IconOled', 'ic_launcher_oled', 'false')}${alias('IconClear', 'ic_launcher_clear', 'false')}`,
   );
+}
+// ------------------------------------------------------------------ opening files
+if (!manifest.includes('bloodflow-open-files')) {
+  const ours = ['bgsi', 'bgmm', 'bsproj'];
+  const pathPatterns = (ext) => ['.*\\\\.', '.*\\\\..*\\\\.', '.*\\\\..*\\\\..*\\\\.'].map((p) => `<data android:pathPattern="${p}${ext}" />`).join('\n                ');
+  const filters = `
+            <!-- bloodflow-open-files: documents and media other apps hand to BloodFlow -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                ${ours.map(pathPatterns).join('\n                ')}
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="model/*" />
+                <data android:mimeType="image/x-bgsi" />
+                <data android:mimeType="model/x-bgmm" />
+                <data android:mimeType="application/x-bloodstream" />
+                <data android:mimeType="application/x-blender" />
+            </intent-filter>`;
+  manifest = manifest.replace(/(android:name="\.MainActivity"[\s\S]*?>)/, `$1${filters}`);
+}
+if (!manifest.includes('requestLegacyExternalStorage')) {
+  manifest = manifest.replace(/<application/, '<application\n        android:requestLegacyExternalStorage="true"');
 }
 writeFileSync(manifestPath, manifest);
 

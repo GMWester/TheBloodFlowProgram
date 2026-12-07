@@ -1,0 +1,124 @@
+# Builds the app for every platform on development branches without publishing anything,
+# so native code (Android Kotlin, macOS/Windows/iOS Rust) is checked before it reaches main.
+name: Platform check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'src-tauri/**'
+      - 'scripts/prepare-android.mjs'
+      - '.github/workflows/platform-check.yml'
+
+concurrency:
+  group: platform-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Android NDK
+        run: |
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.13846066" > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/29.0.13846066" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          key: android-check
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build debug APK (arm64)
+        run: npx tauri android build --apk --debug --target aarch64 --ci
+      - name: Manifest summary
+        run: |
+          apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n1)
+          echo "APK: $apk ($(stat -c %s "$apk") bytes)"
+          bt=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n1)
+          "$ANDROID_HOME/build-tools/$bt/aapt2" dump xmltree --file AndroidManifest.xml "$apk" | grep -E "uses-permission|service|action|data|activity-alias" | head -80
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          key: ios-check
+      - run: npm ci
+      - run: npx tauri ios init --ci --skip-targets-install
+      - name: Privacy texts and Files app folder
+        run: bash scripts/ios-plist.sh
+      - name: Build (unsigned)
+        run: npx tauri ios build --no-sign --ci
+      - name: Info.plist document types
+        run: |
+          plist=$(find src-tauri/gen/apple -name Info.plist -not -path '*/build/*' | head -n1)
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDocumentTypes" "$plist" | head -60 || true
+          /usr/libexec/PlistBuddy -c "Print :UTExportedTypeDeclarations" "$plist" | head -40 || true
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          key: macos-check
+      - run: npm ci
+      - name: Build app bundle
+        run: npx tauri build --bundles app --ci -c '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Info.plist document types
+        run: |
+          plist=$(find src-tauri/target/release/bundle/macos -maxdepth 3 -name Info.plist | head -n1)
+          plutil -p "$plist" | sed -n '/CFBundleDocumentTypes/,/CFBundleExecutable/p' | head -80
+          plutil -p "$plist" | sed -n '/UTExportedTypeDeclarations/,$p' | head -60
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          key: windows-check
+      - run: npm ci
+      - name: Build and test
+        shell: bash
+        run: |
+          cd src-tauri
+          cargo build
+          cargo test

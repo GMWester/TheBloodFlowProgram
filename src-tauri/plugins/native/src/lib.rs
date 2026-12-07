@@ -221,6 +221,24 @@ impl<R: Runtime> Native<R> {
     }
 }
 
+impl<R: Runtime> Native<R> {
+    /// Call any method of NativePlugin.kt with a JSON payload (blocks until it answers, so
+    /// call it from a background thread). Errors on platforms without the native bridge.
+    pub fn call(&self, method: &str, payload: serde_json::Value) -> Result<serde_json::Value, String> {
+        #[cfg(target_os = "android")]
+        {
+            self.0
+                .run_mobile_plugin::<serde_json::Value>(method, payload)
+                .map_err(|e| e.to_string())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (method, payload);
+            Err("Not available on this platform".into())
+        }
+    }
+}
+
 /// Access the native bridge from any manager (`app.native()`).
 pub trait NativeExt<R: Runtime> {
     fn native(&self) -> &Native<R>;

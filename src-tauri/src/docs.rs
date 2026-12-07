@@ -1,0 +1,738 @@
+//! Documents: files the user opens, picks or saves with a module (SDK `BloodFlow.files.pick`,
+//! `saveAs`, `saveTo`, `onOpen`), folders the user shares with a module, and files the
+//! operating system asks BloodFlow to open (double-click, "Open with", Android share/view).
+//!
+//! Every document gets an unguessable token. Modules read documents through the bfmod
+//! protocol at `<base>/_doc/<token>/<name>` (byte ranges supported, so videos stream and
+//! seek without loading the whole file), and write back with `doc_write`. A folder token
+//! serves the files inside it: `<base>/_doc/<token>/<relative path>`. Tokens last until
+//! the app quits.
+
+use crate::{mime, modules, protocol, AppState};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
+
+#[derive(Clone, Debug)]
+pub struct DocEntry {
+    /// Local file (or folder). On Android, documents from other apps are copied into the
+    /// app cache first; `uri` then names the original so writes can be copied back.
+    pub path: PathBuf,
+    pub name: String,
+    pub folder: bool,
+    pub writable: bool,
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub uri: Option<String>,
+}
+
+#[derive(Default)]
+pub struct DocStore {
+    entries: Mutex<HashMap<String, DocEntry>>,
+    opened: Mutex<Vec<DocInfo>>,
+}
+
+#[derive(Clone, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DocInfo {
+    pub token: String,
+    pub name: String,
+    pub mime: String,
+    pub kind: String,
+    pub size: u64,
+    pub modified: u64,
+    pub folder: bool,
+    pub writable: bool,
+    pub url: String,
+    /// Full path on desktops (shown to the user, e.g. in a title bar); null on phones.
+    pub path: Option<String>,
+}
+
+#[derive(Clone, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderItem {
+    pub name: String,
+    /// Path relative to the shared folder ("Holiday/IMG_1.jpg").
+    pub path: String,
+    pub folder: bool,
+    pub size: u64,
+    pub modified: u64,
+    pub mime: String,
+    pub kind: String,
+    pub url: String,
+}
+
+fn secs(t: std::io::Result<SystemTime>) -> u64 {
+    t.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+pub fn new_token() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let mut out = String::with_capacity(32);
+    for i in 0..2u64 {
+        // RandomState is seeded from the OS random source.
+        let mut h = RandomState::new().build_hasher();
+        h.write_u64(n);
+        h.write_u64(i);
+        h.write_u128(nanos);
+        out.push_str(&format!("{:016x}", h.finish()));
+    }
+    out
+}
+
+fn encode_segment(s: &str) -> String {
+    percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC).to_string()
+}
+
+pub fn doc_url(token: &str, name: &str) -> String {
+    format!("{}/_doc/{}/{}", protocol::BASE_URL, token, encode_segment(name))
+}
+
+fn folder_item_url(token: &str, rel: &str) -> String {
+    let parts: Vec<String> = rel.split('/').map(encode_segment).collect();
+    format!("{}/_doc/{}/{}", protocol::BASE_URL, token, parts.join("/"))
+}
+
+impl DocStore {
+    pub fn insert(&self, entry: DocEntry) -> DocInfo {
+        let token = new_token();
+        let info = info_for(&token, &entry);
+        if let Ok(mut map) = self.entries.lock() {
+            map.insert(token, entry);
+        }
+        info
+    }
+
+    pub fn get(&self, token: &str) -> Option<DocEntry> {
+        self.entries.lock().ok().and_then(|m| m.get(token).cloned())
+    }
+
+    pub fn info(&self, token: &str) -> Option<DocInfo> {
+        self.get(token).map(|e| info_for(token, &e))
+    }
+
+    fn queue_opened(&self, info: DocInfo) {
+        if let Ok(mut q) = self.opened.lock() {
+            q.push(info);
+        }
+    }
+}
+
+fn info_for(token: &str, e: &DocEntry) -> DocInfo {
+    let meta = std::fs::metadata(&e.path).ok();
+    DocInfo {
+        token: token.to_string(),
+        name: e.name.clone(),
+        mime: if e.folder { "inode/directory".into() } else { mime::for_name(&e.name).to_string() },
+        kind: if e.folder { "folder".into() } else { mime::kind_of(&e.name).to_string() },
+        size: meta.as_ref().map(|m| m.len()).unwrap_or(0),
+        modified: meta.map(|m| secs(m.modified())).unwrap_or(0),
+        folder: e.folder,
+        writable: e.writable,
+        url: if e.folder { folder_item_url(token, "") } else { doc_url(token, &e.name) },
+        path: if cfg!(mobile) { None } else { Some(e.path.to_string_lossy().to_string()) },
+    }
+}
+
+fn file_name_of(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into())
+}
+
+/// Write bytes next to the target first, then swap it in, so a crash never leaves half a file.
+pub fn write_replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".bloodflow-tmp");
+    let tmp = PathBuf::from(tmp);
+    std::fs::write(&tmp, bytes).map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("Cannot save {}: {e}", path.display())
+    })
+}
+
+fn body_bytes(request: &tauri::ipc::Request<'_>) -> Vec<u8> {
+    match request.body() {
+        tauri::ipc::InvokeBody::Raw(b) => b.clone(),
+        tauri::ipc::InvokeBody::Json(serde_json::Value::String(s)) => s.clone().into_bytes(),
+        tauri::ipc::InvokeBody::Json(v) => v.to_string().into_bytes(),
+    }
+}
+
+fn header(request: &tauri::ipc::Request<'_>, k: &str) -> Option<String> {
+    request
+        .headers()
+        .get(k)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| percent_encoding::percent_decode_str(v).decode_utf8_lossy().to_string())
+}
+
+/// Folder the app keeps its own documents in (captures, files saved on iOS...).
+pub fn app_documents_dir<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
+    let state = app.state::<AppState>();
+    #[cfg(target_os = "ios")]
+    if let Ok(d) = app.path().document_dir() {
+        return d;
+    }
+    let _ = app;
+    state.paths.root.join("documents")
+}
+
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+fn unique_path(dir: &Path, name: &str) -> PathBuf {
+    let candidate = dir.join(name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (name.to_string(), String::new()),
+    };
+    (2..10_000)
+        .map(|i| dir.join(format!("{stem} ({i}){ext}")))
+        .find(|p| !p.exists())
+        .unwrap_or(candidate)
+}
+
+fn clean_name(name: &str) -> String {
+    let n: String = name
+        .chars()
+        .map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c })
+        .collect();
+    let n = n.trim().trim_matches('.').to_string();
+    if n.is_empty() {
+        "Untitled".into()
+    } else {
+        n.chars().take(180).collect()
+    }
+}
+
+// ------------------------------------------------------------------ Android helpers
+
+#[cfg(target_os = "android")]
+fn android_import<R: Runtime>(app: &AppHandle<R>, uri: &str) -> Result<DocEntry, String> {
+    use tauri_plugin_bloodflow_native::NativeExt;
+    let dir = app.state::<AppState>().paths.cache.join("opened").join(new_token());
+    let r = app
+        .native()
+        .call("importUri", serde_json::json!({ "uri": uri, "dir": dir.to_string_lossy() }))?;
+    let path = r.get("path").and_then(|v| v.as_str()).ok_or("The file could not be read")?;
+    let name = r.get("name").and_then(|v| v.as_str()).unwrap_or("file").to_string();
+    let writable = r.get("writable").and_then(|v| v.as_bool()).unwrap_or(false);
+    // When the document is a plain media file the app can read directly, no copy was made.
+    let copied = r.get("copied").and_then(|v| v.as_bool()).unwrap_or(true);
+    Ok(DocEntry {
+        path: PathBuf::from(path),
+        name,
+        folder: false,
+        writable,
+        uri: if copied { Some(uri.to_string()) } else { None },
+    })
+}
+
+#[cfg(target_os = "android")]
+fn android_export<R: Runtime>(app: &AppHandle<R>, uri: &str, path: &Path) -> Result<(), String> {
+    use tauri_plugin_bloodflow_native::NativeExt;
+    app.native()
+        .call("exportToUri", serde_json::json!({ "uri": uri, "path": path.to_string_lossy() }))
+        .map(|_| ())
+}
+
+// ------------------------------------------------------------------ commands
+
+#[derive(serde::Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PickOptions {
+    #[serde(default)]
+    pub accept: Vec<String>,
+    #[serde(default)]
+    pub multiple: bool,
+    #[serde(default)]
+    pub folder: bool,
+    #[serde(default)]
+    pub title: Option<String>,
+}
+
+/// Let the user choose files (or a folder) to open in a module.
+#[tauri::command]
+pub async fn doc_pick<R: Runtime>(app: AppHandle<R>, options: PickOptions) -> Result<Vec<DocInfo>, String> {
+    let store = app.state::<DocStore>();
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_bloodflow_native::NativeExt;
+        if options.folder {
+            return Err("Choosing folders is not available on Android; pick files instead".into());
+        }
+        let exts = mime::accept_extensions(&options.accept);
+        let mut mimes: Vec<String> = exts.iter().map(|e| mime::for_ext(e).to_string()).collect();
+        mimes.retain(|m| m != "application/octet-stream");
+        mimes.dedup();
+        let app2 = app.clone();
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            app2.native().call("pickDocuments", serde_json::json!({ "mimeTypes": mimes, "multiple": options.multiple }))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        let mut out = Vec::new();
+        for uri in picked.get("uris").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
+            if let Some(uri) = uri.as_str() {
+                let app3 = app.clone();
+                let u = uri.to_string();
+                let entry = tauri::async_runtime::spawn_blocking(move || android_import(&app3, &u))
+                    .await
+                    .map_err(|e| e.to_string())??;
+                out.push(store.insert(entry));
+            }
+        }
+        return Ok(out);
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let exts = mime::accept_extensions(&options.accept);
+        let app2 = app.clone();
+        let picked: Vec<PathBuf> = tauri::async_runtime::spawn_blocking(move || {
+            let mut d = app2.dialog().file();
+            if let Some(t) = options.title.as_deref() {
+                d = d.set_title(t);
+            }
+            if !exts.is_empty() && !options.folder {
+                let refs: Vec<&str> = exts.iter().map(String::as_str).collect();
+                d = d.add_filter("Supported files", &refs);
+                d = d.add_filter("All files", &["*"]);
+            }
+            let to_paths = |v: Vec<tauri_plugin_dialog::FilePath>| -> Vec<PathBuf> {
+                v.into_iter().filter_map(|p| p.into_path().ok()).collect()
+            };
+            if options.folder {
+                d.blocking_pick_folder().map(|p| to_paths(vec![p])).unwrap_or_default()
+            } else if options.multiple {
+                d.blocking_pick_files().map(to_paths).unwrap_or_default()
+            } else {
+                d.blocking_pick_file().map(|p| to_paths(vec![p])).unwrap_or_default()
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        Ok(picked
+            .into_iter()
+            .map(|p| {
+                let folder = p.is_dir();
+                store.insert(DocEntry { name: file_name_of(&p), writable: true, folder, path: p, uri: None })
+            })
+            .collect())
+    }
+}
+
+/// Save new bytes as a document the user names (save dialog). Body = file bytes;
+/// headers: x-bf-name (suggested name), x-bf-types (JSON [{name, extensions}]).
+#[tauri::command]
+pub async fn doc_save<R: Runtime>(app: AppHandle<R>, request: tauri::ipc::Request<'_>) -> Result<Option<DocInfo>, String> {
+    let bytes = body_bytes(&request);
+    let name = clean_name(&header(&request, "x-bf-name").unwrap_or_else(|| "Untitled".into()));
+    let types: Vec<serde_json::Value> = header(&request, "x-bf-types")
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let store = app.state::<DocStore>();
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_bloodflow_native::NativeExt;
+        let mime_type = mime::for_name(&name).to_string();
+        let app2 = app.clone();
+        let n2 = name.clone();
+        let r = tauri::async_runtime::spawn_blocking(move || {
+            app2.native().call("createDocument", serde_json::json!({ "name": n2, "mime": mime_type }))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        let Some(uri) = r.get("uri").and_then(|v| v.as_str()).map(String::from) else { return Ok(None) };
+        let final_name = r.get("name").and_then(|v| v.as_str()).map(String::from).unwrap_or(name);
+        let dir = app.state::<AppState>().paths.cache.join("saved").join(new_token());
+        let path = dir.join(&final_name);
+        write_replace(&path, &bytes)?;
+        let app3 = app.clone();
+        let (u2, p2) = (uri.clone(), path.clone());
+        tauri::async_runtime::spawn_blocking(move || android_export(&app3, &u2, &p2))
+            .await
+            .map_err(|e| e.to_string())??;
+        let _ = types;
+        return Ok(Some(store.insert(DocEntry { path, name: final_name, folder: false, writable: true, uri: Some(uri) })));
+    }
+    #[cfg(target_os = "ios")]
+    {
+        // No save dialog: files go to BloodFlow's folder in the Files app.
+        let _ = types;
+        let dir = app_documents_dir(&app);
+        let path = unique_path(&dir, &name);
+        write_replace(&path, &bytes)?;
+        return Ok(Some(store.insert(DocEntry { name: file_name_of(&path), path, folder: false, writable: true, uri: None })));
+    }
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let app2 = app.clone();
+        let n2 = name.clone();
+        let chosen = tauri::async_runtime::spawn_blocking(move || {
+            let mut d = app2.dialog().file().set_file_name(&n2);
+            for t in &types {
+                let label = t.get("name").and_then(|v| v.as_str()).unwrap_or("Files");
+                let exts: Vec<String> = t
+                    .get("extensions")
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.trim_start_matches('.').to_string())).collect())
+                    .unwrap_or_default();
+                if !exts.is_empty() {
+                    let refs: Vec<&str> = exts.iter().map(String::as_str).collect();
+                    d = d.add_filter(label, &refs);
+                }
+            }
+            d.blocking_save_file().and_then(|p| p.into_path().ok())
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        let Some(path) = chosen else { return Ok(None) };
+        write_replace(&path, &bytes)?;
+        Ok(Some(store.insert(DocEntry { name: file_name_of(&path), path, folder: false, writable: true, uri: None })))
+    }
+}
+
+/// Write new contents into a document that was opened or saved before. Body = bytes;
+/// header x-bf-token.
+#[tauri::command]
+pub async fn doc_write<R: Runtime>(app: AppHandle<R>, request: tauri::ipc::Request<'_>) -> Result<DocInfo, String> {
+    let token = header(&request, "x-bf-token").ok_or("Missing document token")?;
+    let store = app.state::<DocStore>();
+    let entry = store.get(&token).ok_or("This document is no longer open")?;
+    if entry.folder || !entry.writable {
+        return Err("This document cannot be changed".into());
+    }
+    let bytes = body_bytes(&request);
+    write_replace(&entry.path, &bytes)?;
+    #[cfg(target_os = "android")]
+    if let Some(uri) = entry.uri.clone() {
+        let app2 = app.clone();
+        let p = entry.path.clone();
+        tauri::async_runtime::spawn_blocking(move || android_export(&app2, &uri, &p))
+            .await
+            .map_err(|e| e.to_string())??;
+    }
+    Ok(info_for(&token, &entry))
+}
+
+#[tauri::command]
+pub fn doc_info(store: State<'_, DocStore>, token: String) -> Option<DocInfo> {
+    store.info(&token)
+}
+
+/// Files the operating system asked BloodFlow to open (cleared once read).
+#[tauri::command]
+pub fn doc_take_opened(store: State<'_, DocStore>) -> Vec<DocInfo> {
+    store.opened.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
+}
+
+fn list_dir(root: &Path, rel: &str, token: &str) -> Result<Vec<FolderItem>, String> {
+    let dir = if rel.is_empty() { root.to_path_buf() } else { root.join(modules::safe_relative(rel).ok_or("Invalid folder")?) };
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(&dir).map_err(|e| format!("Cannot open {}: {e}", dir.display()))?.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let Ok(meta) = e.metadata() else { continue };
+        let path = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+        out.push(FolderItem {
+            mime: if meta.is_dir() { "inode/directory".into() } else { mime::for_name(&name).to_string() },
+            kind: if meta.is_dir() { "folder".into() } else { mime::kind_of(&name).to_string() },
+            url: folder_item_url(token, &path),
+            folder: meta.is_dir(),
+            size: meta.len(),
+            modified: secs(meta.modified()),
+            name,
+            path,
+        });
+    }
+    out.sort_by(|a, b| b.folder.cmp(&a.folder).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    Ok(out)
+}
+
+/// What is inside a shared folder (one level).
+#[tauri::command]
+pub fn doc_folder_list(store: State<'_, DocStore>, token: String, path: Option<String>) -> Result<Vec<FolderItem>, String> {
+    let entry = store.get(&token).ok_or("This folder is no longer shared")?;
+    if !entry.folder {
+        return Err("Not a folder".into());
+    }
+    list_dir(&entry.path, path.as_deref().unwrap_or("").trim_matches('/'), &token)
+}
+
+/// Every file of the given kinds ("image", "video", "audio", "model", or extensions)
+/// inside a shared folder and its sub-folders, newest first.
+#[tauri::command]
+pub async fn doc_folder_scan<R: Runtime>(
+    app: AppHandle<R>,
+    token: String,
+    kinds: Vec<String>,
+    limit: Option<usize>,
+) -> Result<Vec<FolderItem>, String> {
+    let store = app.state::<DocStore>();
+    let entry = store.get(&token).ok_or("This folder is no longer shared")?;
+    if !entry.folder {
+        return Err("Not a folder".into());
+    }
+    let limit = limit.unwrap_or(20_000).min(200_000);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut out = Vec::new();
+        let mut stack = vec![(entry.path.clone(), String::new(), 0usize)];
+        while let Some((dir, rel, depth)) = stack.pop() {
+            let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+            for e in rd.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') {
+                    continue;
+                }
+                let Ok(meta) = e.metadata() else { continue };
+                let path = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+                if meta.is_dir() {
+                    if depth < 12 {
+                        stack.push((e.path(), path, depth + 1));
+                    }
+                    continue;
+                }
+                let kind = mime::kind_of(&name);
+                let ext = mime::ext_of(&name);
+                if !kinds.is_empty() && !kinds.iter().any(|k| k == kind || *k == ext) {
+                    continue;
+                }
+                out.push(FolderItem {
+                    mime: mime::for_name(&name).to_string(),
+                    kind: kind.to_string(),
+                    url: folder_item_url(&token, &path),
+                    folder: false,
+                    size: meta.len(),
+                    modified: secs(meta.modified()),
+                    name,
+                    path,
+                });
+                if out.len() >= limit {
+                    break;
+                }
+            }
+            if out.len() >= limit {
+                break;
+            }
+        }
+        out.sort_by(|a, b| b.modified.cmp(&a.modified));
+        Ok(out)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The user's standard folders (Pictures, Videos, Music, Downloads, Desktop, Documents),
+/// shared with the module that asks (modules need the "media" permission).
+#[tauri::command]
+pub fn doc_known_folders<R: Runtime>(app: AppHandle<R>, store: State<'_, DocStore>) -> Vec<serde_json::Value> {
+    let p = app.path();
+    let list: Vec<(&str, &str, Option<PathBuf>)> = vec![
+        ("pictures", "Pictures", p.picture_dir().ok()),
+        ("videos", "Videos", p.video_dir().ok()),
+        ("music", "Music", p.audio_dir().ok()),
+        ("downloads", "Downloads", p.download_dir().ok()),
+        ("desktop", "Desktop", p.desktop_dir().ok()),
+        ("documents", "Documents", p.document_dir().ok()),
+        ("bloodflow", "BloodFlow", Some(app_documents_dir(&app))),
+    ];
+    let mut out = Vec::new();
+    for (id, label, dir) in list {
+        let Some(dir) = dir else { continue };
+        if id == "bloodflow" {
+            let _ = std::fs::create_dir_all(&dir);
+        }
+        if !dir.is_dir() {
+            continue;
+        }
+        let info = store.insert(DocEntry { name: label.to_string(), path: dir, folder: true, writable: false, uri: None });
+        out.push(serde_json::json!({ "id": id, "name": label, "doc": info }));
+    }
+    out
+}
+
+/// Turn one of the module's own files (BloodFlow.files) into a document, e.g. so another
+/// module can open a recording.
+#[tauri::command]
+pub fn doc_from_module_file(state: State<'_, AppState>, store: State<'_, DocStore>, id: String, name: String) -> Result<DocInfo, String> {
+    let path = crate::files::file_path(&state, &id, &name)?;
+    if !path.is_file() {
+        return Err("File not found".into());
+    }
+    Ok(store.insert(DocEntry { name: file_name_of(&path), path, folder: false, writable: true, uri: None }))
+}
+
+/// Copy a document into the module's own files (BloodFlow.files), e.g. to keep an import.
+#[tauri::command]
+pub async fn doc_copy_to_module<R: Runtime>(app: AppHandle<R>, token: String, id: String, name: String) -> Result<u64, String> {
+    let entry = app.state::<DocStore>().get(&token).ok_or("This document is no longer open")?;
+    let target = crate::files::file_path(&app.state::<AppState>(), &id, &name)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::fs::copy(&entry.path, &target).map_err(|e| format!("Cannot copy: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// ------------------------------------------------------------------ opened by the OS
+
+pub enum OpenItem {
+    Path(PathBuf),
+    #[allow(dead_code)]
+    Uri(String),
+}
+
+/// Paths from the command line that look like files to open (not flags, not links).
+pub fn paths_from_args<I, S>(args: I) -> Vec<PathBuf>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut skip_next = false;
+    let mut out = Vec::new();
+    for (i, a) in args.into_iter().enumerate() {
+        let a = a.as_ref();
+        if i == 0 {
+            continue; // the program itself
+        }
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if a == "--module" || a == "--thumbnail" {
+            skip_next = true;
+            continue;
+        }
+        if a.starts_with('-') || a.contains("://") {
+            continue;
+        }
+        let p = PathBuf::from(a);
+        if p.is_file() {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// Files the OS handed to BloodFlow: remember them and tell the UI.
+pub fn open_from_os<R: Runtime>(app: &AppHandle<R>, items: Vec<OpenItem>) {
+    if items.is_empty() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let store = app.state::<DocStore>();
+        let mut infos = Vec::new();
+        for item in items {
+            let entry = match item {
+                OpenItem::Path(p) => {
+                    if !p.is_file() {
+                        continue;
+                    }
+                    Some(DocEntry { name: file_name_of(&p), path: p, folder: false, writable: true, uri: None })
+                }
+                OpenItem::Uri(u) => {
+                    #[cfg(target_os = "android")]
+                    {
+                        android_import(&app, &u).ok()
+                    }
+                    #[cfg(not(target_os = "android"))]
+                    {
+                        tauri::Url::parse(&u).ok().and_then(|u| u.to_file_path().ok()).filter(|p| p.is_file()).map(|p| DocEntry {
+                            name: file_name_of(&p),
+                            path: p,
+                            folder: false,
+                            writable: true,
+                            uri: None,
+                        })
+                    }
+                }
+            };
+            if let Some(e) = entry {
+                let info = store.insert(e);
+                store.queue_opened(info.clone());
+                infos.push(info);
+            }
+        }
+        if !infos.is_empty() {
+            let _ = app.emit("docs-opened", infos);
+            if let Ok(w) = crate::ensure_main_window(&app) {
+                #[cfg(desktop)]
+                {
+                    let _ = w.unminimize();
+                    let _ = w.show();
+                }
+                let _ = w.set_focus();
+            }
+        }
+    });
+}
+
+/// Create a document for a file the app made itself (screenshots, recordings, decoded images).
+pub fn insert_file<R: Runtime>(app: &AppHandle<R>, path: PathBuf) -> DocInfo {
+    let store = app.state::<DocStore>();
+    store.insert(DocEntry { name: file_name_of(&path), path, folder: false, writable: true, uri: None })
+}
+
+/// Protocol: `_doc/<token>/<name or relative path>`.
+pub fn resolve(store: &DocStore, rest: &str) -> Result<PathBuf, &'static str> {
+    let (token, sub) = rest.split_once('/').unwrap_or((rest, ""));
+    let entry = store.get(token).ok_or("unknown document")?;
+    if !entry.folder {
+        return Ok(entry.path);
+    }
+    let rel = modules::safe_relative(sub).ok_or("forbidden")?;
+    let path = entry.path.join(rel);
+    match (path.canonicalize(), entry.path.canonicalize()) {
+        (Ok(p), Ok(root)) if p.starts_with(&root) && p.is_file() => Ok(p),
+        _ => Err("not found"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tokens_and_args() {
+        let a = new_token();
+        let b = new_token();
+        assert_eq!(a.len(), 32);
+        assert_ne!(a, b);
+        let dir = std::env::temp_dir().join(format!("bf-doc-test-{}", new_token()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("pic one.png");
+        std::fs::write(&f, b"x").unwrap();
+        let args = vec!["app".to_string(), "--module".into(), "bloodnotes".into(), f.to_string_lossy().to_string(), "--background".into()];
+        assert_eq!(paths_from_args(&args), vec![f.clone()]);
+        let store = DocStore::default();
+        let info = store.insert(DocEntry { name: "pics".into(), path: dir.clone(), folder: true, writable: false, uri: None });
+        assert_eq!(resolve(&store, &format!("{}/pic one.png", info.token)).unwrap(), f.canonicalize().unwrap());
+        assert!(resolve(&store, &format!("{}/../etc/passwd", info.token)).is_err());
+        let items = list_dir(&dir, "", &info.token).unwrap();
+        assert_eq!(items[0].name, "pic one.png");
+        assert!(items[0].url.ends_with("/pic%20one%2Epng") || items[0].url.ends_with("/pic%20one.png"));
+        write_replace(&dir.join("doc.bgsi"), b"abc").unwrap();
+        assert_eq!(std::fs::read(dir.join("doc.bgsi")).unwrap(), b"abc");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(clean_name("a/b:c?.png"), "a_b_c_.png");
+    }
+}

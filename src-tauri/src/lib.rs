@@ -5,9 +5,14 @@
 //! library, stored on disk and only loaded while the user has it open.
 
 mod appicon;
+mod capture;
+mod docs;
 mod files;
+mod filetypes;
 mod icons;
 mod launch;
+mod media;
+mod mime;
 mod modules;
 mod paths;
 mod protocol;
@@ -98,13 +103,22 @@ pub(crate) fn initial_background(paths: &paths::AppPaths) -> tauri::window::Colo
     tauri::window::Color(p(0), p(2), p(4), 255)
 }
 
-/// WebKitGTK denies geolocation unless the app allows it. Modules reach location only
-/// through the SDK bridge in the app's own frame, so allowing it here is safe.
+/// WebKitGTK denies geolocation unless the app allows it (modules reach location only
+/// through the SDK bridge in the app's own frame), and leaves camera, microphone and
+/// screen capture switched off unless the app turns them on.
 #[cfg(target_os = "linux")]
 pub(crate) fn allow_geolocation<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     let _ = window.with_webview(|wv| {
-        use webkit2gtk::{glib::prelude::*, PermissionRequestExt, WebViewExt};
-        wv.inner().connect_permission_request(|_, request| {
+        use webkit2gtk::{glib::prelude::*, PermissionRequestExt, SettingsExt, WebViewExt};
+        let view = wv.inner();
+        if let Some(settings) = WebViewExt::settings(&view) {
+            settings.set_enable_media_stream(true);
+            settings.set_enable_mediasource(true);
+            settings.set_enable_media_capabilities(true);
+            settings.set_media_playback_requires_user_gesture(false);
+            settings.set_enable_webrtc(true);
+        }
+        view.connect_permission_request(|_, request| {
             if request.is::<webkit2gtk::GeolocationPermissionRequest>() {
                 request.allow();
                 true
@@ -113,6 +127,20 @@ pub(crate) fn allow_geolocation<R: Runtime>(window: &tauri::WebviewWindow<R>) {
             }
         });
     });
+}
+
+/// Camera, microphone and screen capture requests from module frames. A module only gets
+/// them when its manifest asks (the app sets the frame's `allow` attribute accordingly);
+/// the operating system still asks the user the first time.
+pub(crate) fn media_permissions<R: Runtime>(
+    _webview: tauri::Webview<R>,
+    kind: tauri::webview::PermissionKind,
+) -> tauri::webview::PermissionResponse {
+    use tauri::webview::{PermissionKind as K, PermissionResponse as P};
+    match kind {
+        K::Camera | K::Microphone | K::DisplayCapture | K::Geolocation => P::Allow,
+        _ => P::Default,
+    }
 }
 
 /// Height of the phone's status bar, navigation bar and keyboard, in CSS pixels
@@ -149,7 +177,8 @@ pub(crate) fn ensure_main_window<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri
         return Ok(w);
     }
     #[allow(unused_mut)]
-    let mut window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()));
+    let mut window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+        .on_permission_request(media_permissions);
     #[cfg(desktop)]
     {
         let state = app.state::<AppState>();
@@ -217,6 +246,12 @@ fn mobile_geolocation<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // `bloodflow --thumbnail <in> <out> <size>`: file manager thumbnails, no window.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(code) = filetypes::thumbnail_cli(&args) {
+        std::process::exit(code);
+    }
+    let initial_files = docs::paths_from_args(&args);
     let portable_root = paths::detect_portable();
     let initial_module = launch::module_from_args(std::env::args());
     // `--background`: started at sign-in; show only the desktop widgets.
@@ -228,7 +263,22 @@ pub fn run() {
     #[cfg(desktop)]
     {
         // Must be the first plugin: a second launch hands its arguments to the running app.
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            // Files double-clicked while BloodFlow is running arrive here.
+            let files: Vec<std::path::PathBuf> = argv
+                .iter()
+                .skip(1)
+                .filter(|a| !a.starts_with('-') && !a.contains("://"))
+                .map(|a| {
+                    let p = std::path::PathBuf::from(a);
+                    if p.is_relative() { std::path::Path::new(&cwd).join(p) } else { p }
+                })
+                .filter(|p| p.is_file())
+                .collect();
+            if !files.is_empty() {
+                docs::open_from_os(app, files.into_iter().map(docs::OpenItem::Path).collect());
+                return;
+            }
             match launch::module_from_args(&argv) {
                 Some(id) => launch::request_open(app, id),
                 None if argv.iter().any(|a| a == "--background") => {}
@@ -250,6 +300,11 @@ pub fn run() {
             .on_window_event(widgets::track_bounds);
     }
 
+    #[cfg(not(target_os = "android"))]
+    {
+        builder = builder.plugin(tauri_plugin_dialog::init());
+    }
+
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_bloodflow_native::init())
@@ -264,6 +319,13 @@ pub fn run() {
                 storage_lock: Mutex::new(()),
             });
             app.manage(update::UpdateState::default());
+            app.manage(docs::DocStore::default());
+            app.manage(capture::CaptureState::default());
+            if !initial_files.is_empty() {
+                docs::open_from_os(app.handle(), initial_files.iter().cloned().map(docs::OpenItem::Path).collect());
+            }
+            #[cfg(desktop)]
+            filetypes::sync(app.handle());
 
             #[cfg(target_os = "macos")]
             {
@@ -333,16 +395,48 @@ pub fn run() {
             files::module_http,
             appicon::app_icon_support,
             appicon::app_icon_set,
+            docs::doc_pick,
+            docs::doc_save,
+            docs::doc_write,
+            docs::doc_info,
+            docs::doc_take_opened,
+            docs::doc_folder_list,
+            docs::doc_folder_scan,
+            docs::doc_known_folders,
+            docs::doc_from_module_file,
+            docs::doc_copy_to_module,
+            filetypes::filetypes_status,
+            filetypes::filetypes_refresh,
+            filetypes::filetypes_make_default,
+            capture::screen_capabilities,
+            capture::screen_screenshot,
+            capture::screen_record_start,
+            capture::screen_record_stop,
+            capture::screen_recording,
+            media::media_query,
+            media::media_thumbnail,
+            media::image_decode_os,
+            media::image_decode_os_supported,
         ])
         .build(tauri::generate_context!())
         .expect("error while building The BloodFlow Program")
         .run(|_app, _event| {
-            // macOS delivers bloodflow://module/<id> links (used by module shortcuts) here.
-            #[cfg(target_os = "macos")]
+            // macOS delivers bloodflow://module/<id> links (module shortcuts) and files
+            // (Finder "Open with"); iOS and Android deliver opened and shared files.
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
             if let tauri::RunEvent::Opened { urls } = &_event {
                 if let Some(id) = urls.iter().find_map(|u| launch::module_from_url(u.as_str())) {
                     launch::request_open(_app, id);
                 }
+                let items: Vec<docs::OpenItem> = urls
+                    .iter()
+                    .filter_map(|u| match u.scheme() {
+                        "file" => u.to_file_path().ok().map(docs::OpenItem::Path),
+                        "content" => Some(docs::OpenItem::Uri(u.to_string())),
+                        _ => None,
+                    })
+                    .collect();
+                docs::open_from_os(_app, items);
             }
         });
 }

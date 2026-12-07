@@ -152,6 +152,7 @@ pub fn build_window<R: Runtime>(
 ) -> tauri::Result<tauri::WebviewWindow<R>> {
     let ctx = serde_json::json!({ "module": record.module, "widget": record.widget, "label": label });
     let mut builder = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App("widget.html".into()))
+        .on_permission_request(crate::media_permissions)
         .title(format!("BloodFlow widget: {}", record.module))
         .initialization_script(format!("window.__BLOODFLOW_WIDGET__ = {ctx};"))
         .inner_size(record.width, record.height)

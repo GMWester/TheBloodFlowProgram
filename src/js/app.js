@@ -11,6 +11,7 @@ import { checkForAppUpdate } from './updates.js';
 import { updateAll } from './actions.js';
 import { toast, closeMenu } from './ui.js';
 import { closeDrawer, isDrawerOpen, setCornerDot } from './drawer.js';
+import { initDocs } from './docs.js';
 
 const stage = document.getElementById('stage');
 
@@ -118,6 +119,8 @@ async function boot() {
   await listen('navigate', () => openPending());
   document.addEventListener('visibilitychange', () => { if (!document.hidden) openPending(); });
   await openPending();
+  // Files opened with BloodFlow (double-click, Open with, Share) go to their module.
+  await initDocs();
 
   // Background work after first paint.
   setTimeout(async () => {

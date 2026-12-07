@@ -6,6 +6,21 @@ import { attach } from '../bridge.js';
 import { createShortcut, removeModule, shortcutLabel } from '../actions.js';
 import { setContextActions } from '../drawer.js';
 import { widgetPlacementItems } from './modules.js';
+import { onDeliver } from '../docs.js';
+import { deliverDocs } from '../bridge.js';
+
+/** Browser features a module frame may use: camera, microphone and screen capture only when
+ * its manifest asks for them. */
+export function frameAllow(m) {
+  const p = m.permissions || [];
+  return ['clipboard-read', 'clipboard-write', 'fullscreen', 'autoplay', 'geolocation', 'screen-wake-lock', 'web-share',
+    ...(p.includes('camera') ? ['camera'] : []),
+    ...(p.includes('microphone') ? ['microphone'] : []),
+    ...(p.includes('screen') ? ['display-capture'] : [])].join('; ');
+}
+
+// Documents for the module that is on screen go straight to it.
+onDeliver((moduleId, docs) => current?.id === moduleId && deliverDocs(moduleId, docs));
 
 let current = null; // { id, view, frame, detach }
 
@@ -30,7 +45,7 @@ export function openModule(root, id, { palette }) {
     title: m.name,
     src: moduleUrl(m.id, m.entry || 'index.html'),
     sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock',
-    allow: 'clipboard-read; clipboard-write; fullscreen; autoplay; microphone; camera; geolocation',
+    allow: frameAllow(m),
   });
   const back = () => (history.length > 1 ? history.back() : location.replace('#/modules'));
   const reload = () => { frame.src = moduleUrl(m.id, m.entry || 'index.html'); };

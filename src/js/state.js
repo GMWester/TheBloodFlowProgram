@@ -13,6 +13,9 @@ export const DEFAULT_SETTINGS = {
   widgets: { board: [] },
   // App icon style: 'dark', 'light', 'oled' or 'clear' (see-through)
   appIcon: 'dark',
+  // files.register: tell Windows/Linux which files BloodFlow opens (null = default: yes,
+  // except portable copies); files.defaults: extension -> module id that opens it
+  files: { register: null, defaults: {} },
 };
 
 function merge(base, over) {

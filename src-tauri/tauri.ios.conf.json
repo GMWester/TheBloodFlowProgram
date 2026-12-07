@@ -1,0 +1,122 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": [
+          "bgsi"
+        ],
+        "name": "BloodGraphics Scalable Image",
+        "description": "BloodGraphics vector picture",
+        "role": "Editor",
+        "rank": "Owner",
+        "mimeType": "image/x-bgsi",
+        "exportedType": {
+          "identifier": "com.gmwester.bloodflow.bgsi",
+          "conformsTo": [
+            "public.png",
+            "public.image",
+            "public.data"
+          ]
+        }
+      },
+      {
+        "ext": [
+          "bgmm"
+        ],
+        "name": "BloodGraphics Movable Model",
+        "description": "BloodGraphics 2D/3D movable model",
+        "role": "Editor",
+        "rank": "Owner",
+        "mimeType": "model/x-bgmm",
+        "exportedType": {
+          "identifier": "com.gmwester.bloodflow.bgmm",
+          "conformsTo": [
+            "public.png",
+            "public.image",
+            "public.data"
+          ]
+        }
+      },
+      {
+        "ext": [
+          "bsproj"
+        ],
+        "name": "BloodStream Project",
+        "description": "BloodStream animation and video project",
+        "role": "Editor",
+        "rank": "Owner",
+        "mimeType": "application/x-bloodstream",
+        "exportedType": {
+          "identifier": "com.gmwester.bloodflow.bsproj",
+          "conformsTo": [
+            "public.png",
+            "public.image",
+            "public.data"
+          ]
+        }
+      },
+      {
+        "ext": [
+          "png",
+          "jpg",
+          "jpeg",
+          "heic",
+          "heif",
+          "gif",
+          "webp",
+          "tif",
+          "tiff",
+          "bmp",
+          "svg",
+          "avif",
+          "jxl",
+          "dng"
+        ],
+        "name": "Image",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "contentTypes": [
+          "public.image"
+        ]
+      },
+      {
+        "ext": [
+          "mp4",
+          "mov",
+          "m4v",
+          "webm",
+          "mkv",
+          "avi"
+        ],
+        "name": "Video",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "contentTypes": [
+          "public.movie"
+        ]
+      },
+      {
+        "ext": [
+          "glb",
+          "gltf",
+          "vrm",
+          "obj",
+          "stl",
+          "ply",
+          "fbx",
+          "usdz",
+          "blend",
+          "3mf",
+          "dae"
+        ],
+        "name": "3D model",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "contentTypes": [
+          "public.3d-content"
+        ]
+      }
+    ]
+  }
+}

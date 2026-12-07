@@ -6,6 +6,7 @@ import { THEME_MODES, PALETTES, resolvePalette, isHex, paletteForScope } from '.
 import { colourEditor, scopedColours, themeCode, applyThemeCode } from './colors.js';
 import { installFromSource } from '../actions.js';
 import { checkForAppUpdate } from '../updates.js';
+import { handlersFor, setDefaultHandler } from '../docs.js';
 
 export function renderSettings(root, { applyTheme, applyNav, focusModule }) {
   const s = state.settings;
@@ -87,6 +88,9 @@ export function renderSettings(root, { applyTheme, applyNav, focusModule }) {
   }
   wrap.append(section('Modules', 'Modules are stored on this device and only load while open.', ...modulesBody));
 
+  // ------------------------------------------------------------ files
+  wrap.append(filesSection());
+
   // ------------------------------------------------------------ settings that modules add
   const withSettings = state.installed.filter((m) => Array.isArray(m.settings) && m.settings.some(validSetting));
   if (withSettings.length) {
@@ -152,6 +156,59 @@ function appIconChooser() {
 
 function validSetting(d) {
   return d && typeof d.key === 'string' && /^[A-Za-z0-9_.-]{1,48}$/.test(d.key) && ['toggle', 'select', 'number', 'text', 'color'].includes(d.type);
+}
+
+// Which module opens which files, and whether the system knows BloodFlow opens them.
+function filesSection() {
+  const s = state.settings;
+  const body = h('div', {}, h('p', { class: 'small muted' }, 'Loading'));
+  const draw = async () => {
+    const st = await invoke('filetypes_status').catch(() => null);
+    const rows = [];
+    if (st?.supported) {
+      const on = s.files?.register ?? !state.info.portable;
+      rows.push(toggle('Let BloodFlow open files from the file manager',
+        state.info.portable ? 'Portable copy: off by default so nothing is left on this computer.' : 'Double-clicking BloodFlow documents opens them here, BloodFlow appears under Open with for pictures, videos and 3D models, and file managers show previews.',
+        on, (v) => { s.files.register = v; saveSettings(); setTimeout(() => invoke('filetypes_refresh').catch(() => {}), 300); }));
+      if (st.canSetDefaults && on) {
+        const kinds = [['image', 'Pictures'], ['video', 'Videos'], ['model', '3D models'], ['audio', 'Audio']];
+        rows.push(settingRow('Make BloodFlow the default app for', 'Your BloodFlow documents always open here. For other files you choose.',
+          h('div', { class: 'row wrap' }, kinds.map(([k, label]) => h('button', {
+            class: 'btn quiet',
+            onclick: async () => {
+              try { toast(await invoke('filetypes_make_default', { kinds: [k] })); } catch (e) { toast(errorText(e), 'error'); }
+            },
+          }, label)))));
+      }
+    } else if (state.info.platform === 'macos') {
+      rows.push(h('p', { class: 'small muted' }, 'BloodFlow documents open here when double-clicked, and Finder shows their previews. To open other pictures or videos with BloodFlow, use Open With in Finder.'));
+    } else if (state.info.mobile) {
+      rows.push(h('p', { class: 'small muted' }, 'Choose BloodFlow when your device asks which app should open a file, or share files to BloodFlow.'));
+    }
+    // Default module per file type (only when more than one module can open it).
+    const exts = new Map();
+    for (const m of state.installed) {
+      for (const t of m.fileTypes || []) for (const e of t.extensions || []) exts.set(e, t.name);
+      for (const e of m.opens?.extensions || []) if (!exts.has(e)) exts.set(e, '');
+    }
+    const choices = [...exts.keys()].sort().map((e) => {
+      const hs = handlersFor({ name: `x.${e}`, mime: '', kind: '' }, 'viewer');
+      return hs.length > 1 ? [e, exts.get(e), hs] : null;
+    }).filter(Boolean);
+    if (choices.length) {
+      rows.push(h('div', { class: 'field' }, h('label', {}, 'Which module opens files'),
+        h('div', { class: 'file-defaults' }, choices.map(([e, name, hs]) => {
+          const sel = h('select', { class: 'input', onchange: (ev) => setDefaultHandler(e, ev.target.value || null) },
+            h('option', { value: '' }, 'Automatic'),
+            hs.map((x) => h('option', { value: x.module.id, selected: s.files?.defaults?.[e] === x.module.id }, `${x.module.name} (${x.role === 'viewer' ? 'view' : 'edit'})`)));
+          return h('div', { class: 'set-row' }, h('div', { class: 'text' }, h('strong', {}, '.' + e), name ? h('span', {}, name) : null), h('div', { class: 'control' }, sel));
+        }))));
+    }
+    if (!rows.length) rows.push(h('p', { class: 'small muted' }, 'Install a module such as BleedingGallery or BloodGraphics to open files with BloodFlow.'));
+    body.replaceChildren(...rows);
+  };
+  draw();
+  return section('Files', 'Files you open with BloodFlow go to the module that handles them.', body);
 }
 
 function settingRow(label, hint, control) {

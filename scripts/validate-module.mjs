@@ -81,6 +81,36 @@ if (manifest) {
       }
     }
   }
+  // permissions: features the module asks for (shown to users; camera/microphone/screen also
+  // unlock those browser features in the module frame)
+  const PERMS = ['network', 'location', 'camera', 'microphone', 'screen', 'media', 'files'];
+  if (manifest.permissions !== undefined) {
+    if (!Array.isArray(manifest.permissions)) fail('permissions must be an array');
+    else for (const p of manifest.permissions) if (!PERMS.includes(p)) warn(`permission "${p}" is unknown (known: ${PERMS.join(', ')})`);
+  }
+  // fileTypes: [{ id, name, extensions: ['bgsi'], mime, icon, role: editor|viewer, preview: 'png' }]
+  const extOk = (e) => /^[a-z0-9]{1,16}$/.test(e || '');
+  if (manifest.fileTypes !== undefined) {
+    if (!Array.isArray(manifest.fileTypes)) fail('fileTypes must be an array');
+    else for (const t of manifest.fileTypes) {
+      const where = `file type "${t?.id}"`;
+      if (!/^[a-z0-9][a-z0-9-]{0,46}[a-z0-9]$/.test(t?.id || '')) fail(`${where}: id must be 2-48 lowercase letters, digits or dashes`);
+      if (!t?.name) fail(`${where}: name is required`);
+      if (!Array.isArray(t?.extensions) || !t.extensions.length || !t.extensions.every(extOk)) fail(`${where}: extensions must be lowercase letters/digits without the dot`);
+      if (t?.role && !['editor', 'viewer'].includes(t.role)) fail(`${where}: role must be editor or viewer`);
+      if (t?.icon !== undefined && (!safe(t.icon) || !existsSync(join(dir, t.icon)))) fail(`${where}: icon ${t.icon} does not exist`);
+      if (t?.preview !== undefined && t.preview !== 'png') fail(`${where}: preview must be "png" (the file is a PNG picture with the document inside)`);
+    }
+  }
+  if (manifest.opens !== undefined) {
+    const o = manifest.opens;
+    if (typeof o !== 'object' || Array.isArray(o)) fail('opens must be an object { role, mime: [...], extensions: [...] }');
+    else {
+      if (o.role && !['editor', 'viewer'].includes(o.role)) fail('opens.role must be editor or viewer');
+      if (o.mime !== undefined && !(Array.isArray(o.mime) && o.mime.every((m) => /^[a-z]+\/[a-z0-9.+*-]+$/i.test(m)))) fail('opens.mime must be MIME types like image/* or video/mp4');
+      if (o.extensions !== undefined && !(Array.isArray(o.extensions) && o.extensions.every(extOk))) fail('opens.extensions must be lowercase letters/digits without the dot');
+    }
+  }
   if (existsSync(join(dir, entry))) {
     const html = readFileSync(join(dir, entry), 'utf8');
     if (!html.includes('/_sdk/bloodflow.js')) warn('entry does not load /_sdk/bloodflow.js (no storage, theme or toasts)');

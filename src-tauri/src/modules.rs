@@ -44,8 +44,56 @@ pub struct Manifest {
     pub platforms: Vec<String>,
     #[serde(default)]
     pub widgets: Vec<WidgetSpec>,
+    /// File types this module creates ("BloodGraphics Scalable Image", .bgsi ...).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_types: Vec<FileTypeSpec>,
+    /// Other files this module can open (images, videos, 3D models ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opens: Option<OpensSpec>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+/// A document type a module owns. Files of this type open in the module when the user
+/// double-clicks them (the module with role "viewer" is preferred for plain opening).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileTypeSpec {
+    pub id: String,
+    pub name: String,
+    pub extensions: Vec<String>,
+    #[serde(default)]
+    pub mime: Option<String>,
+    /// SVG icon for the file type (shown by the file manager).
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// "editor" or "viewer".
+    #[serde(default = "default_role")]
+    pub role: String,
+    /// "png" when files of this type are PNG images with the document inside: file managers
+    /// then show the picture as the thumbnail.
+    #[serde(default)]
+    pub preview: Option<String>,
+}
+
+/// Files a module can open besides its own: MIME patterns ("image/*") and extensions.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpensSpec {
+    #[serde(default = "default_role")]
+    pub role: String,
+    #[serde(default)]
+    pub mime: Vec<String>,
+    #[serde(default)]
+    pub extensions: Vec<String>,
+}
+
+fn default_role() -> String {
+    "editor".into()
+}
+
+pub fn valid_extension(e: &str) -> bool {
+    (1..=16).contains(&e.len()) && e.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
 }
 
 /// A widget a module offers. `entry` is an HTML page shown in the in-app widget board
@@ -217,6 +265,29 @@ pub fn validate_manifest(m: &Manifest) -> Result<(), String> {
         safe_relative(&w.entry).ok_or_else(|| format!("Widget entry \"{}\" is not a safe relative path", w.entry))?;
         if !WIDGET_SIZES.contains(&w.size.as_str()) {
             return Err(format!("Widget size \"{}\" must be small, wide or large", w.size));
+        }
+    }
+    let roles = ["editor", "viewer"];
+    for t in &m.file_types {
+        if !valid_id(&t.id) || t.name.trim().is_empty() {
+            return Err(format!("File type \"{}\" needs a valid id and a name", t.id));
+        }
+        if t.extensions.is_empty() || !t.extensions.iter().all(|e| valid_extension(e)) {
+            return Err(format!("File type \"{}\": extensions must be 1-16 lowercase letters or digits", t.id));
+        }
+        if !roles.contains(&t.role.as_str()) {
+            return Err(format!("File type \"{}\": role must be editor or viewer", t.id));
+        }
+        if let Some(icon) = &t.icon {
+            safe_relative(icon).ok_or_else(|| format!("File type icon \"{icon}\" is not a safe relative path"))?;
+        }
+    }
+    if let Some(o) = &m.opens {
+        if !roles.contains(&o.role.as_str()) {
+            return Err("opens.role must be editor or viewer".into());
+        }
+        if !o.extensions.iter().all(|e| valid_extension(e)) {
+            return Err("opens.extensions must be lowercase letters or digits".into());
         }
     }
     Ok(())
@@ -476,6 +547,8 @@ pub async fn module_install<R: Runtime>(
         std::fs::rename(&staging, &target).map_err(|e| format!("Cannot finish install: {e}"))?;
         // Icons are rendered from the module's SVG; drop stale cached renders.
         crate::icons::clear_cache(&state.paths, &manifest.id);
+        // File types the module opens are registered with the system (Windows, Linux).
+        crate::filetypes::refresh(&app);
         emit("done", 0, None);
         Ok(InstalledModule {
             dir: target.to_string_lossy().to_string(),
@@ -609,6 +682,7 @@ pub fn module_uninstall<R: Runtime>(
         std::fs::remove_dir_all(&dir).map_err(|e| format!("Cannot remove {}: {e}", dir.display()))?;
     }
     crate::icons::clear_cache(&state.paths, &id);
+    crate::filetypes::refresh(&app);
     if purge_data {
         let _ = std::fs::remove_file(state.paths.module_storage_file(&id));
         let _ = std::fs::remove_dir_all(crate::files::files_root(&state, &id));

@@ -1,5 +1,5 @@
 /*!
- * BloodFlow Module SDK v1
+ * BloodFlow Module SDK v1 (documents, media and screen APIs need app 1.2.0)
  * Served by the app at /_sdk/bloodflow.js — load it with
  *   <script src="/_sdk/bloodflow.js"></script>
  * Licensed GPL-2.0-only so modules (GPL-2.0) can use it freely.
@@ -39,6 +39,36 @@
  *   BloodFlow.files.usage()           -> bytes used by this module's files
  *   BloodFlow.files.onProgress(fn)    fn({ name, received, total }) during downloads
  *   Names: letters, digits, . _ - and / for folders, e.g. "tiles/r1/60_24.json".
+ * Documents (the user's own files; app 1.2.0+). A document is
+ *   { token, name, mime, kind: 'image'|'video'|'audio'|'model'|'folder'|'', size, modified,
+ *     url, writable, folder, path }   url works with fetch(), <img>, <video> (seeking works).
+ *   BloodFlow.files.pick({ accept: ['image/*', '.bgsi'], multiple, folder, title }) -> [doc]
+ *   BloodFlow.files.saveAs(data, { name: 'Picture.bgsi', types: [{ name, extensions: ['bgsi'] }] })
+ *                                     -> doc, or null when the user cancelled
+ *   BloodFlow.files.saveTo(doc, data) overwrite a document opened or saved before
+ *   BloodFlow.files.onOpen(fn)        fn([doc]) for files opened with BloodFlow (double-click,
+ *                                     Open with, Share) or sent by another module. Files that
+ *                                     arrived before the module started are delivered too.
+ *   BloodFlow.files.openWith(doc, { module, role: 'viewer'|'editor' }) hand a document to
+ *                                     another module (or the best one for its type)
+ *   BloodFlow.files.handlers(doc)     -> [{ id, name, role }] modules that open it
+ *   BloodFlow.files.keep(doc, name)   copy a document into this module's files
+ *   BloodFlow.files.share(name)       -> doc for one of this module's files
+ *   BloodFlow.files.folder.list(doc, path) / .scan(doc, kinds, limit) -> [{ name, path, url,
+ *                                     folder, size, modified, mime, kind }]
+ *   BloodFlow.files.knownFolders()    -> [{ id: 'pictures'|'videos'|..., name, doc }]
+ *                                     (needs "media" in manifest permissions)
+ * Media (app 1.2.0+):
+ *   BloodFlow.media.query({ kinds: ['image','video'], offset, limit }) phone photo library
+ *                                     (Android; needs "media"); rejects with 'unsupported' elsewhere
+ *   BloodFlow.media.thumbnail(doc, size) -> data: URL or null (Android library items)
+ *   BloodFlow.media.canDecode()       / BloodFlow.media.decodeImage(doc) -> PNG doc, decoded
+ *                                     with the system's codecs (HEIC, camera RAW, JPEG XR on Windows)
+ * Screen (app 1.2.0+, needs "screen" in permissions; "camera"/"microphone" unlock getUserMedia):
+ *   BloodFlow.screen.capabilities()   -> { screenshot, recordWebview, recordNative, audio, note }
+ *   BloodFlow.screen.screenshot()     -> PNG doc of the whole screen
+ *   BloodFlow.screen.getStream({ audio }) -> MediaStream from getDisplayMedia (record it yourself)
+ *   BloodFlow.screen.startRecording({ audio }) / stopRecording() -> video doc (app's recorder)
  * Network:
  *   BloodFlow.net.fetch(url, { method, body, headers }) -> { status, contentType, body, json() }
  *                                     small requests made by the app (max 16 MB, no CORS limits)
@@ -73,6 +103,8 @@
   var storageListeners = [];
   var settingsListeners = [];
   var progressListeners = [];
+  var openListeners = [];
+  var openedQueue = [];
   var locationWatchers = {};
   var SETTINGS_KEY = '__settings';
   var cache = {};
@@ -84,7 +116,9 @@
     scheme: 'dark', mode: 'dark'
   };
 
-  function call(method, params) {
+  // Picking files, saving and screen capture wait for the user: those calls get long timeouts.
+  var LONG = { 'files.pick': 3600000, 'screen.screenshot': 120000, 'screen.recordStart': 300000, 'screen.recordStop': 120000 };
+  function call(method, params, timeout) {
     if (!inApp) return Promise.reject(new Error('Not running inside BloodFlow'));
     return new Promise(function (resolve, reject) {
       var id = ++seq;
@@ -92,7 +126,7 @@
       window.parent.postMessage({ bloodflow: 1, id: id, method: method, params: params || {} }, '*');
       setTimeout(function () {
         if (pending[id]) { delete pending[id]; reject(new Error('BloodFlow: ' + method + ' timed out')); }
-      }, 30000);
+      }, timeout || LONG[method] || 30000);
     });
   }
 
@@ -135,6 +169,10 @@
     }
     if (msg.event === 'theme') applyTheme(msg.data);
     if (msg.event === 'layout') applyLayout(msg.data);
+    if (msg.event === 'files.open' && msg.data) {
+      if (openListeners.length) openListeners.slice().forEach(function (fn) { try { fn(msg.data); } catch (e) { console.error(e); } });
+      else openedQueue = openedQueue.concat(msg.data);
+    }
     if (msg.event === 'files.progress') {
       progressListeners.slice().forEach(function (fn) { try { fn(msg.data); } catch (e) { console.error(e); } });
     }
@@ -177,6 +215,7 @@
   })).then(function (c) {
     ctx = c;
     cache = c.storage || {};
+    if (c.opened && c.opened.length) openedQueue = openedQueue.concat(c.opened);
     window.BloodFlow.widget = c.widget || null;
     if (c.widget) document.documentElement.setAttribute('data-bf-widget', c.widget.surface || 'board');
     applyTheme(c.theme);
@@ -185,6 +224,40 @@
   });
 
   function clone(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }
+
+  function tokenOf(doc) { return doc && typeof doc === 'object' ? doc.token : String(doc || ''); }
+
+  /** Blob, ArrayBuffer, typed array or string -> Uint8Array (strings as UTF-8). */
+  function toPayload(data) {
+    if (typeof Blob !== 'undefined' && data instanceof Blob) return data.arrayBuffer().then(function (b) { return new Uint8Array(b); });
+    if (typeof data === 'string') return Promise.resolve(new TextEncoder().encode(data));
+    if (data instanceof ArrayBuffer) return Promise.resolve(new Uint8Array(data));
+    if (ArrayBuffer.isView(data)) return Promise.resolve(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+    return Promise.resolve(new TextEncoder().encode(JSON.stringify(data)));
+  }
+
+  // Development (opened directly in a browser): <input type=file> and a download link.
+  function devPick(opts) {
+    return new Promise(function (resolve) {
+      var input = document.createElement('input');
+      input.type = 'file';
+      input.multiple = !!opts.multiple;
+      if (opts.accept && opts.accept.length) input.accept = opts.accept.map(function (a) { return a.indexOf('/') < 0 && a[0] !== '.' ? '.' + a : a; }).join(',');
+      input.onchange = function () {
+        resolve(Array.prototype.map.call(input.files, function (f) {
+          return { token: 'dev-' + Math.random().toString(36).slice(2), name: f.name, mime: f.type, kind: (f.type.split('/')[0] || ''), size: f.size, modified: Math.floor(f.lastModified / 1000), url: URL.createObjectURL(f), writable: false, folder: false, path: null };
+        }));
+      };
+      input.click();
+    });
+  }
+  function devSave(bytes, name) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes]));
+    a.download = name || 'download';
+    a.click();
+    return Promise.resolve({ token: 'dev-saved', name: a.download, url: a.href, writable: false });
+  }
 
   function settingsAll() {
     var out = {};
@@ -287,7 +360,63 @@
       onProgress: function (fn) {
         progressListeners.push(fn);
         return function () { progressListeners = progressListeners.filter(function (f) { return f !== fn; }); };
+      },
+      pick: function (opts) {
+        opts = opts || {};
+        if (!inApp) return devPick(opts);
+        return call('files.pick', { accept: opts.accept || [], multiple: !!opts.multiple, folder: !!opts.folder, title: opts.title });
+      },
+      saveAs: function (data, opts) {
+        opts = opts || {};
+        return toPayload(data).then(function (bytes) {
+          if (!inApp) return devSave(bytes, opts.name);
+          return call('files.saveAs', { data: bytes, name: opts.name || 'Untitled', types: opts.types || [] }, 600000);
+        });
+      },
+      saveTo: function (doc, data) {
+        return toPayload(data).then(function (bytes) { return call('files.saveTo', { token: tokenOf(doc), data: bytes }, 600000); });
+      },
+      onOpen: function (fn) {
+        openListeners.push(fn);
+        readyPromise.then(function () {
+          if (openedQueue.length) { var q = openedQueue; openedQueue = []; try { fn(q); } catch (e) { console.error(e); } }
+        });
+        return function () { openListeners = openListeners.filter(function (f) { return f !== fn; }); };
+      },
+      openWith: function (doc, opts) {
+        opts = opts || {};
+        return call('files.openWith', { token: tokenOf(doc), module: opts.module || null, role: opts.role || 'editor' });
+      },
+      handlers: function (doc) { return call('files.handlers', { token: tokenOf(doc), doc: typeof doc === 'object' ? doc : null }); },
+      doc: function (token) { return call('files.doc', { token: tokenOf(token) }); },
+      keep: function (doc, name) { return call('files.keep', { token: tokenOf(doc), name: name }); },
+      share: function (name) { return call('files.share', { name: name }); },
+      knownFolders: function () { return call('files.knownFolders'); },
+      folder: {
+        list: function (doc, path) { return call('files.folderList', { token: tokenOf(doc), path: path || null }); },
+        scan: function (doc, kinds, limit) { return call('files.folderScan', { token: tokenOf(doc), kinds: kinds || [], limit: limit || null }, 300000); }
       }
+    },
+    media: {
+      query: function (opts) { opts = opts || {}; return call('media.query', { kinds: opts.kinds || [], offset: opts.offset || 0, limit: opts.limit || 200 }, 300000); },
+      thumbnail: function (doc, size) { return call('media.thumbnail', { token: tokenOf(doc), size: size || 256 }); },
+      canDecode: function () { return inApp ? call('media.canDecode') : Promise.resolve(false); },
+      decodeImage: function (doc) { return call('media.decodeImage', { token: tokenOf(doc) }, 300000); }
+    },
+    screen: {
+      capabilities: function () {
+        if (!inApp) return Promise.resolve({ screenshot: false, recordWebview: !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia), recordNative: false, audio: true, note: '' });
+        return call('screen.capabilities');
+      },
+      screenshot: function () { return call('screen.screenshot', {}, 120000); },
+      getStream: function (opts) {
+        opts = opts || {};
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) return Promise.reject(new Error('Screen sharing is not available here'));
+        return navigator.mediaDevices.getDisplayMedia({ video: { frameRate: opts.frameRate || 30 }, audio: !!opts.audio });
+      },
+      startRecording: function (opts) { return call('screen.recordStart', { audio: !!(opts && opts.audio) }, 300000); },
+      stopRecording: function () { return call('screen.recordStop', {}, 120000); },
+      recording: function () { return inApp ? call('screen.recording') : Promise.resolve(false); }
     },
     net: {
       fetch: function (url, opts) {

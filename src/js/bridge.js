@@ -9,6 +9,7 @@ import { invoke, listen } from './api.js';
 import { state } from './state.js';
 import { toast } from './ui.js';
 import * as geo from './location.js';
+import { takeQueued, openDocs, handlersFor } from './docs.js';
 
 const frames = new Set(); // { frame, manifest, widget, palette(), onClose, onTitle, openModule, watches }
 
@@ -49,6 +50,30 @@ listen('module-storage-changed', (change) => {
   for (const e of frames) if (e.manifest.id === change.id) post(e, { event: 'storage', data: { key: change.key, value: change.value } });
 });
 
+/** Hand documents to a running module view (not widgets). True when one took them. */
+export function deliverDocs(moduleId, docs) {
+  let taken = false;
+  for (const e of frames) {
+    if (e.manifest.id === moduleId && !e.widget && e.ready) { post(e, { event: 'files.open', data: docs }); taken = true; }
+  }
+  return taken;
+}
+
+function need(m, permission) {
+  if (!(m.permissions || []).includes(permission)) {
+    throw new Error(`${m.name} must list "${permission}" under permissions in manifest.json`);
+  }
+}
+
+function toBytes(d) {
+  return typeof d === 'string' ? new TextEncoder().encode(d)
+    : d instanceof ArrayBuffer ? new Uint8Array(d)
+    : ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength)
+    : new TextEncoder().encode(JSON.stringify(d));
+}
+
+const enc = (v) => encodeURIComponent(String(v));
+
 function appInfo() {
   const i = state.info;
   return { version: i.version, platform: i.platform, arch: i.arch, mobile: i.mobile, portable: i.portable };
@@ -57,7 +82,9 @@ function appInfo() {
 const handlers = {
   async init(m, p, e) {
     const storage = await invoke('module_storage_read', { id: m.id });
-    return { module: m, app: appInfo(), theme: e.palette(), storage, widget: e.widget || null, layout: e.widget ? { compact: false } : layout };
+    e.ready = true;
+    const opened = e.widget ? [] : takeQueued(m.id);
+    return { module: m, app: appInfo(), theme: e.palette(), storage, widget: e.widget || null, layout: e.widget ? { compact: false } : layout, opened };
   },
   'storage.set': (m, p) => invoke('module_storage_write', { id: m.id, key: String(p.key), value: p.value === undefined ? null : p.value }),
   'storage.remove': (m, p) => invoke('module_storage_write', { id: m.id, key: String(p.key), value: null }),
@@ -78,14 +105,38 @@ const handlers = {
     id: m.id, name: String(p.name), url: String(p.url),
     method: p.method || null, body: p.body ?? null, headers: p.headers || null,
   }),
-  'files.write': (m, p) => {
-    const d = p.data;
-    const bytes = typeof d === 'string' ? new TextEncoder().encode(d)
-      : d instanceof ArrayBuffer ? new Uint8Array(d)
-      : ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength)
-      : new TextEncoder().encode(JSON.stringify(d));
-    return invoke('module_file_write', bytes, { headers: { 'x-bf-module': m.id, 'x-bf-name': encodeURIComponent(String(p.name)) } });
+  'files.write': (m, p) => invoke('module_file_write', toBytes(p.data), { headers: { 'x-bf-module': m.id, 'x-bf-name': enc(p.name) } }),
+  // ---- documents: files the user picks, saves, or opens from outside (BloodFlow.files.pick ...)
+  'files.pick': (m, p) => invoke('doc_pick', { options: { accept: p.accept || [], multiple: !!p.multiple, folder: !!p.folder, title: p.title || null } }),
+  'files.saveAs': (m, p) => invoke('doc_save', toBytes(p.data), { headers: { 'x-bf-name': enc(p.name || 'Untitled'), 'x-bf-types': enc(JSON.stringify(p.types || [])) } }),
+  'files.saveTo': (m, p) => invoke('doc_write', toBytes(p.data), { headers: { 'x-bf-token': String(p.token) } }),
+  'files.doc': (m, p) => invoke('doc_info', { token: String(p.token) }),
+  'files.folderList': (m, p) => invoke('doc_folder_list', { token: String(p.token), path: p.path || null }),
+  'files.folderScan': (m, p) => invoke('doc_folder_scan', { token: String(p.token), kinds: p.kinds || [], limit: p.limit || null }),
+  'files.knownFolders': (m) => { need(m, 'media'); return invoke('doc_known_folders'); },
+  'files.share': (m, p) => invoke('doc_from_module_file', { id: m.id, name: String(p.name) }),
+  'files.keep': (m, p) => invoke('doc_copy_to_module', { token: String(p.token), id: m.id, name: String(p.name) }),
+  'files.handlers': async (m, p) => {
+    const doc = p.doc || await invoke('doc_info', { token: String(p.token) });
+    return doc ? handlersFor(doc, p.role || 'editor').map((h) => ({ id: h.module.id, name: h.module.name, role: h.role })) : [];
   },
+  'files.openWith': async (m, p) => {
+    const doc = await invoke('doc_info', { token: String(p.token) });
+    if (!doc) throw new Error('This document is no longer open');
+    return openDocs([doc], { module: p.module || null, role: p.role || 'editor' }).length > 0;
+  },
+  // ---- media library and system codecs
+  'media.query': (m, p) => { need(m, 'media'); return invoke('media_query', { kinds: p.kinds || [], offset: p.offset || 0, limit: p.limit || 200 }); },
+  'media.thumbnail': (m, p) => invoke('media_thumbnail', { token: String(p.token), size: p.size || 256 }),
+  'media.decodeImage': (m, p) => invoke('image_decode_os', { token: String(p.token) }),
+  'media.canDecode': () => invoke('image_decode_os_supported'),
+  // ---- screenshots and screen recording
+  'screen.capabilities': () => invoke('screen_capabilities'),
+  'screen.screenshot': (m) => { need(m, 'screen'); return invoke('screen_screenshot'); },
+  'screen.recordStart': (m, p) => { need(m, 'screen'); return invoke('screen_record_start', { audio: !!p.audio }); },
+  'screen.recordStop': (m) => { need(m, 'screen'); return invoke('screen_record_stop'); },
+  'screen.recording': () => invoke('screen_recording'),
+  'app.modules': () => state.installed.map((x) => ({ id: x.id, name: x.name, version: x.version, fileTypes: x.fileTypes || [], opens: x.opens || null })),
   'files.list': (m, p) => invoke('module_file_list', { id: m.id, prefix: p.prefix || null }),
   'files.remove': (m, p) => invoke('module_file_remove', { id: m.id, name: String(p.name) }),
   'files.usage': (m) => invoke('module_file_usage', { id: m.id }),
