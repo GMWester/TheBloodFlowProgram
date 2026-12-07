@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>BloodClock</title>
+  <link rel="stylesheet" href="/_sdk/bloodflow.css" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="/_sdk/bloodflow.js"></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="clock">
+    <div class="bf-header clock-head"><div class="tabs" role="tablist">
+      <button role="tab" id="tab-timers" aria-selected="true" aria-controls="timers">Timers</button>
+      <button role="tab" id="tab-stopwatch" aria-selected="false" aria-controls="stopwatch">Stopwatch</button>
+    </div></div>
+
+    <section id="timers" role="tabpanel" aria-labelledby="tab-timers">
+      <form class="new-timer" id="new-timer">
+        <label class="unit"><input class="bf-input" id="h" type="number" min="0" max="99" value="0" inputmode="numeric" /><span>h</span></label>
+        <label class="unit"><input class="bf-input" id="m" type="number" min="0" max="59" value="5" inputmode="numeric" /><span>min</span></label>
+        <label class="unit"><input class="bf-input" id="s" type="number" min="0" max="59" value="0" inputmode="numeric" /><span>s</span></label>
+        <input class="bf-input label" id="label" placeholder="Label (optional)" maxlength="40" />
+        <button class="bf-btn primary" type="submit">Start timer</button>
+      </form>
+      <div class="presets" id="presets"></div>
+      <ul class="timer-list" id="timer-list"></ul>
+      <p class="bf-muted note">Timers keep counting while BloodClock is closed. The alarm sounds when the module is open.</p>
+    </section>
+
+    <section id="stopwatch" role="tabpanel" aria-labelledby="tab-stopwatch" hidden>
+      <div class="sw-time" id="sw-time">00:00.00</div>
+      <div class="sw-actions">
+        <button class="bf-btn" id="sw-lap" disabled>Lap</button>
+        <button class="bf-btn primary" id="sw-start">Start</button>
+        <button class="bf-btn" id="sw-reset" disabled>Reset</button>
+      </div>
+      <ol class="laps" id="laps"></ol>
+    </section>
+  </div>
+</body>
+</html>

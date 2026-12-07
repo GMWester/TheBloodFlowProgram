@@ -1,0 +1,106 @@
+{
+  "id": "bloodclock",
+  "name": "BloodClock",
+  "version": "1.0.0",
+  "description": "Countdown timers, a stopwatch with laps, and clock widgets. Timers keep counting while the module is closed.",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "author": "GMWester",
+  "license": "GPL-2.0-only",
+  "minAppVersion": "1.0.0",
+  "permissions": [],
+  "platforms": [
+    "all"
+  ],
+  "widgets": [
+    {
+      "id": "clock",
+      "name": "Clock",
+      "description": "The time and date, large.",
+      "entry": "widget-clock.html",
+      "size": "wide",
+      "native": {
+        "android": {
+          "type": "clock"
+        }
+      }
+    },
+    {
+      "id": "next-timer",
+      "name": "Next timer",
+      "description": "Counts down the timer that ends first.",
+      "entry": "widget-timer.html",
+      "size": "small",
+      "native": {
+        "android": {
+          "type": "countdown"
+        }
+      }
+    }
+  ],
+  "settings": [
+    {
+      "key": "hourFormat",
+      "type": "select",
+      "label": "Clock format",
+      "description": "Used by the clock widget.",
+      "options": [
+        {
+          "value": "auto",
+          "label": "Follow system"
+        },
+        {
+          "value": "12",
+          "label": "12-hour"
+        },
+        {
+          "value": "24",
+          "label": "24-hour"
+        }
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "showSeconds",
+      "type": "toggle",
+      "label": "Show seconds on the clock widget",
+      "default": false
+    },
+    {
+      "key": "sound",
+      "type": "select",
+      "label": "Alarm sound",
+      "options": [
+        {
+          "value": "beep",
+          "label": "Beep"
+        },
+        {
+          "value": "chime",
+          "label": "Chime"
+        },
+        {
+          "value": "silent",
+          "label": "Silent"
+        }
+      ],
+      "default": "beep"
+    },
+    {
+      "key": "vibrate",
+      "type": "toggle",
+      "label": "Vibrate when a timer ends",
+      "description": "On devices that can vibrate.",
+      "default": true
+    },
+    {
+      "key": "defaultMinutes",
+      "type": "number",
+      "label": "Default timer length (minutes)",
+      "min": 1,
+      "max": 600,
+      "step": 1,
+      "default": 5
+    }
+  ]
+}

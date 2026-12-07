@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BloodClock: Clock</title>
+  <link rel="stylesheet" href="/_sdk/bloodflow.css" />
+  <script src="/_sdk/bloodflow.js"></script>
+  <style>
+    .clock { cursor: pointer; container-type: size; }
+    .time { font-size: clamp(28px, 34cqh, 96px); font-weight: 800; font-stretch: 70%; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+    .time .s { font-size: 0.45em; color: var(--bf-muted); margin-left: 0.15em; }
+    .date { margin-top: 0.35em; font-size: clamp(12px, 11cqh, 22px); color: var(--bf-muted); }
+  </style>
+</head>
+<body>
+  <div class="bf-widget clock" id="w">
+    <div class="time" id="time"></div>
+    <div class="date" id="date"></div>
+  </div>
+  <script>
+    (async function () {
+      await BloodFlow.ready();
+      let opts = await BloodFlow.settings.all();
+      BloodFlow.settings.onChange((s) => { opts = s; tick(); });
+      const timeEl = document.getElementById('time');
+      const dateEl = document.getElementById('date');
+      function tick() {
+        const now = new Date();
+        const fmt = { hour: 'numeric', minute: '2-digit' };
+        if (opts.hourFormat === '12') fmt.hour12 = true;
+        if (opts.hourFormat === '24') { fmt.hour12 = false; fmt.hour = '2-digit'; }
+        timeEl.textContent = now.toLocaleTimeString([], fmt);
+        if (opts.showSeconds) {
+          const s = document.createElement('span');
+          s.className = 's';
+          s.textContent = String(now.getSeconds()).padStart(2, '0');
+          timeEl.append(s);
+        }
+        dateEl.textContent = now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+      }
+      tick();
+      setInterval(tick, 1000);
+      document.getElementById('w').addEventListener('click', () => BloodFlow.openModule());
+    })();
+  </script>
+</body>
+</html>

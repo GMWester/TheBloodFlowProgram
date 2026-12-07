@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BloodClock: Next timer</title>
+  <link rel="stylesheet" href="/_sdk/bloodflow.css" />
+  <script src="/_sdk/bloodflow.js"></script>
+  <style>
+    .timer { cursor: pointer; container-type: size; }
+    .bf-widget-value { font-size: clamp(24px, 30cqh, 72px); }
+    .bar { height: 4px; border-radius: 2px; background: var(--bf-surface-2); margin-top: 0.5rem; overflow: hidden; }
+    .bar i { display: block; height: 100%; width: 0; background: var(--bf-accent-2); }
+  </style>
+</head>
+<body>
+  <div class="bf-widget timer" id="w">
+    <div class="bf-widget-title">Next timer</div>
+    <div class="bf-widget-value" id="value">--:--</div>
+    <div class="bf-widget-sub" id="sub">No timer running</div>
+    <div class="bar"><i id="bar"></i></div>
+  </div>
+  <script>
+    (async function () {
+      await BloodFlow.ready();
+      let timers = await BloodFlow.storage.get('timers', []);
+      BloodFlow.storage.onChange((c) => { if (c.key === 'timers' || c.key === null) { timers = c.value || []; tick(); } });
+      const pad = (n) => String(Math.floor(n)).padStart(2, '0');
+      const fmt = (ms) => {
+        const t = Math.max(0, Math.ceil(ms / 1000));
+        const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+        return h ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+      };
+      function tick() {
+        const now = Date.now();
+        const running = timers.filter((t) => t.endsAt && !t.done && t.endsAt > now).sort((a, b) => a.endsAt - b.endsAt)[0];
+        const paused = timers.find((t) => !t.endsAt && !t.done);
+        if (running) {
+          const left = running.endsAt - now;
+          document.getElementById('value').textContent = fmt(left);
+          document.getElementById('sub').textContent = running.label;
+          document.getElementById('bar').style.width = `${Math.min(100, (1 - left / running.duration) * 100)}%`;
+        } else {
+          document.getElementById('value').textContent = paused ? fmt(paused.remaining) : '--:--';
+          document.getElementById('sub').textContent = paused ? `${paused.label}, paused` : 'No timer running';
+          document.getElementById('bar').style.width = '0';
+        }
+      }
+      tick();
+      setInterval(tick, 500);
+      document.getElementById('w').addEventListener('click', () => BloodFlow.openModule());
+    })();
+  </script>
+</body>
+</html>
