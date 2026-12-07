@@ -22,6 +22,8 @@ The BloodFlow Program: a small app hub. Install it, then add the modules you nee
 | Google Play upload | `BloodFlow_*_android.aab` | — |
 | iPhone / iPad | `BloodFlow_*_ios_unsigned.ipa` (sideload with AltStore or Sideloadly) | — |
 
-**Updates:** installed Windows, macOS and AppImage copies update themselves from **Settings → Updates**. Android shows the new APK, which installs over the old one and keeps your modules and data. Portable copies link to the new portable package.
+**Updates:** from 1.2.0, **Settings → Updates** downloads and installs new versions inside the app on Windows, macOS, Linux (AppImage, .deb, .rpm), Android and portable copies, then restarts; your modules and data stay. Android asks you to confirm the update (the first time, allow BloodFlow to install apps). iPhone/iPad get a download link.
+
+**Windows:** the setup.exe asks whether to install for anyone who uses this computer (needs administrator rights) or only for you; the .msi installs for everyone.
 
 **First launch:** macOS may say the app is from an unidentified developer. Right-click the app and choose **Open**. Windows SmartScreen may ask you to confirm; choose **More info → Run anyway**.

@@ -337,11 +337,13 @@ name = "bloodflow"
 version = "1.2.0"
 dependencies = [
  "base64 0.22.1",
+ "flate2",
  "futures-util",
  "gdk-pixbuf",
  "icns",
  "ico 0.4.0",
  "log",
+ "minisign-verify",
  "mslnk",
  "objc2",
  "objc2-app-kit",
@@ -353,6 +355,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "tar",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",

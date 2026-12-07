@@ -35,7 +35,8 @@ Get the newest version from **[Releases](https://github.com/GMWester/TheBloodFlo
 - **Module settings**: settings from your modules appear in the app's own Settings page.
 - **App icon style**: dark, light, OLED black or see-through.
 - **Compact navigation**: on phones and tablets one small menu button in a corner replaces the sidebar, so modules get the whole screen.
-- **Updates**: installed desktop apps update themselves; Android updates install over the existing app and keep your data.
+- **Updates**: Settings › Updates downloads and installs new versions inside the app on Windows, macOS, Linux (AppImage, .deb, .rpm), Android and portable copies, then restarts. Your modules and data stay. (iPhone/iPad can only get a download link.)
+- **Install for everyone or just you** (Windows setup.exe): the installer asks whether to install for anyone who uses the computer (Program Files, needs administrator rights) or only for you. The .msi always installs for everyone.
 
 ## Official modules
 

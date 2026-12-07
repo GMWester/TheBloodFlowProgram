@@ -17,8 +17,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- App updates downloaded inside the app are installed with Android's package installer. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application>
+        <receiver
+            android:name="com.gmwester.bloodflow.bridge.UpdateInstallReceiver"
+            android:exported="false" />
+
         <service
             android:name="com.gmwester.bloodflow.bridge.CaptureService"
             android:exported="false"

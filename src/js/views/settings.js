@@ -328,11 +328,27 @@ function updateBody(redraw) {
     out.push(h('p', {}, h('strong', {}, `Version ${u.latest} is available.`)));
     if (u.notes) out.push(h('div', { class: 'notes' }, u.notes));
     if (u.method === 'install') {
-      out.push(h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => install(redraw) }, 'Install and restart')));
+      const size = u.size ? ` (${(u.size / 1048576).toFixed(1)} MB)` : '';
+      const hints = {
+        updater: 'BloodFlow downloads the update, installs it and restarts.',
+        apk: 'BloodFlow downloads the update and Android asks you to confirm it. The first time, allow BloodFlow to install apps. Your modules and data stay.',
+        portable: 'BloodFlow downloads the new portable version and replaces this copy. Your BloodFlowData folder (modules and settings) stays.',
+        nsis: 'BloodFlow downloads the installer, closes, updates and starts again.',
+        msi: 'BloodFlow downloads the installer, closes, updates and starts again.',
+        deb: 'BloodFlow downloads the package; your system asks for your password to install it.',
+        rpm: 'BloodFlow downloads the package; your system asks for your password to install it.',
+        appimage: 'BloodFlow downloads the new AppImage, replaces this one and restarts.',
+        macapp: 'BloodFlow downloads the new app, replaces this one and restarts.',
+      };
+      out.push(h('p', { class: 'small muted' }, (hints[u.kind] || hints.updater) + size));
+      out.push(h('div', { class: 'row' },
+        h('button', { class: 'btn primary', disabled: checking, onclick: () => install(redraw) }, icon('i-download'), u.kind === 'updater' ? 'Install and restart' : 'Download and install'),
+        u.releaseUrl ? h('button', { class: 'btn', onclick: () => invoke('open_url', { url: u.releaseUrl }) }, 'Release notes') : null));
     } else {
-      const hint = state.info.platform === 'android'
-        ? 'The new version downloads in your browser. Open it to install; your modules and data stay.'
-        : state.info.portable ? 'Download the new portable package and replace this copy. Keep the BloodFlowData folder to keep your modules and settings.' : 'Download the new version and install it over this one.';
+      // iPhone and iPad cannot install apps from inside an app.
+      const hint = state.info.platform === 'ios'
+        ? 'iPhone and iPad cannot install apps from inside another app. Download the new IPA and install it with AltStore or Sideloadly; your data stays.'
+        : 'Download the new version and install it over this one.';
       out.push(h('p', { class: 'small muted' }, hint));
       out.push(h('div', { class: 'row' },
         h('button', { class: 'btn primary', onclick: () => invoke('open_url', { url: u.url || u.releaseUrl }) }, icon('i-external'), 'Download'),
@@ -348,7 +364,9 @@ async function install(redraw) {
   progressText = 'Downloading the update';
   redraw();
   const off = await listen('app-update-progress', (p) => {
-    progressText = p.total ? `Downloading the update, ${Math.round((p.received / p.total) * 100)}%` : 'Downloading the update';
+    if (p.stage === 'verify') progressText = 'Checking the download';
+    else if (p.stage === 'install') progressText = state.info.platform === 'android' ? 'Opening the Android installer' : 'Installing the update';
+    else progressText = p.total ? `Downloading the update, ${Math.round((p.received / p.total) * 100)}%` : `Downloading the update, ${(p.received / 1048576).toFixed(1)} MB`;
     redraw();
   });
   try {

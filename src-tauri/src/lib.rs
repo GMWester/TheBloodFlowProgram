@@ -320,6 +320,8 @@ pub fn run() {
             });
             app.manage(update::UpdateState::default());
             app.manage(docs::DocStore::default());
+            #[cfg(desktop)]
+            update::cleanup_after_update();
             app.manage(capture::CaptureState::default());
             if !initial_files.is_empty() {
                 docs::open_from_os(app.handle(), initial_files.iter().cloned().map(docs::OpenItem::Path).collect());

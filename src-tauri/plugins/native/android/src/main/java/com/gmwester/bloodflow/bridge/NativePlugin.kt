@@ -9,6 +9,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -19,6 +20,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Process
 import android.provider.MediaStore
+import android.provider.Settings
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.util.Size
@@ -667,5 +669,66 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
         }
         CaptureService.onStopped = { error -> if (error == null) invoke.resolve() else invoke.reject(error) }
         activity.startService(Intent(activity, CaptureService::class.java).setAction(CaptureService.ACTION_STOP))
+    }
+
+    // ------------------------------------------------------------ app updates
+
+    private var pendingApk: String? = null
+
+    /**
+     * Install a downloaded update APK with Android's package installer. The first time,
+     * Android asks to allow BloodFlow to install apps ("Install unknown apps").
+     */
+    @Command
+    fun installApk(invoke: Invoke) {
+        val path = invoke.getArgs().getString("path")
+        pendingApk = path
+        if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName))
+            activity.runOnUiThread { startActivityForResult(invoke, intent, "installPermissionResult") }
+            return
+        }
+        commitApk(invoke, path)
+    }
+
+    @ActivityCallback
+    fun installPermissionResult(invoke: Invoke, result: ActivityResult) {
+        val path = pendingApk
+        if (path == null) {
+            invoke.reject("The update file is missing")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
+            invoke.reject("Allow BloodFlow to install apps to update it from inside the app")
+            return
+        }
+        Thread { commitApk(invoke, path) }.start()
+    }
+
+    private fun commitApk(invoke: Invoke, path: String) {
+        try {
+            val file = File(path)
+            val installer = activity.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+            params.setAppPackageName(activity.packageName)
+            if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            val sessionId = installer.createSession(params)
+            installer.openSession(sessionId).use { session ->
+                session.openWrite("bloodflow.apk", 0, file.length()).use { out ->
+                    FileInputStream(file).use { it.copyTo(out, 1 shl 16) }
+                    session.fsync(out)
+                }
+                val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+                val callback = PendingIntent.getBroadcast(
+                    activity, sessionId,
+                    Intent(activity, UpdateInstallReceiver::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or mutable
+                )
+                session.commit(callback.intentSender)
+            }
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "The update could not be installed")
+        }
     }
 }

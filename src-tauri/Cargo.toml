@@ -31,6 +31,8 @@ resvg = { version = "0.45", default-features = false }
 png = "0.17"
 log = "0.4"
 futures-util = { version = "0.3", default-features = false }
+# Checks downloaded updates against the updater key (same as tauri-plugin-updater)
+minisign-verify = "0.3"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 # File open/save dialogs (Android uses its own document picker in plugins/native).
@@ -38,6 +40,9 @@ tauri-plugin-dialog = "2"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = "2"
+# Unpacking portable update packages (.tar.gz)
+flate2 = "1"
+tar = "0.4"
 tauri-plugin-updater = "2"
 tauri-plugin-autostart = "2"
 

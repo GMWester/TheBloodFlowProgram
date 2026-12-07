@@ -23,7 +23,15 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi", "deb", "rpm", "appimage", "app", "dmg"],
+    "targets": [
+      "nsis",
+      "msi",
+      "deb",
+      "rpm",
+      "appimage",
+      "app",
+      "dmg"
+    ],
     "createUpdaterArtifacts": true,
     "publisher": "GMWester",
     "copyright": "Copyright (c) 2026 GMWester",
@@ -41,15 +49,20 @@
     ],
     "windows": {
       "nsis": {
-        "installMode": "currentUser",
+        "installMode": "both",
         "displayLanguageSelector": false,
         "installerIcon": "icons/icon.ico",
-        "startMenuFolder": "BloodFlow"
+        "startMenuFolder": "BloodFlow",
+        "installerHooks": "./windows/installer-hooks.nsh"
       }
     },
     "linux": {
-      "deb": { "section": "utils" },
-      "rpm": { "release": "1" }
+      "deb": {
+        "section": "utils"
+      },
+      "rpm": {
+        "release": "1"
+      }
     },
     "macOS": {
       "minimumSystemVersion": "10.15"
