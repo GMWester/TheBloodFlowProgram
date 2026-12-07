@@ -73,6 +73,9 @@ async function mock(cmd, args) {
     case 'widget_desktop_list': return {};
     case 'widget_desktop_open': case 'widget_native_pin': throw new Error('Needs the installed app');
     case 'take_pending_route': return null;
+    case 'system_insets': case 'system_bars_style': return null;
+    case 'app_icon_support': return { supported: true, kind: 'window', transparent: true };
+    case 'app_icon_set': return null;
     case 'autostart_get': return null;
     default: throw new Error('Unknown command ' + cmd);
   }

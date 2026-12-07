@@ -179,6 +179,48 @@ impl<R: Runtime> Native<R> {
     }
 }
 
+impl<R: Runtime> Native<R> {
+    /// `{ top, bottom, left, right }` in CSS pixels: status bar, navigation bar, cut-outs, keyboard.
+    pub fn system_insets(&self) -> Option<serde_json::Value> {
+        #[cfg(target_os = "android")]
+        {
+            self.0.run_mobile_plugin::<serde_json::Value>("systemInsets", ()).ok()
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            None
+        }
+    }
+
+    /// Switch the launcher icon style: "dark", "light", "oled" or "clear".
+    pub fn set_app_icon(&self, style: &str) -> Result<(), String> {
+        #[cfg(target_os = "android")]
+        {
+            self.0
+                .run_mobile_plugin::<serde_json::Value>("setAppIcon", serde_json::json!({ "style": style }))
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = style;
+            Ok(())
+        }
+    }
+
+    /// Dark theme = light status-bar icons, and the other way round.
+    pub fn set_system_bars(&self, dark: bool) {
+        #[cfg(target_os = "android")]
+        {
+            let _ = self
+                .0
+                .run_mobile_plugin::<serde_json::Value>("setSystemBars", serde_json::json!({ "dark": dark }));
+        }
+        #[cfg(not(target_os = "android"))]
+        let _ = dark;
+    }
+}
+
 /// Access the native bridge from any manager (`app.native()`).
 pub trait NativeExt<R: Runtime> {
     fn native(&self) -> &Native<R>;

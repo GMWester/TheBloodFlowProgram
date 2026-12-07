@@ -72,6 +72,17 @@
             android:textStyle="bold"
             android:visibility="gone" />
 
+        <ImageView
+            android:id="@+id/bf_image"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="6dp"
+            android:layout_weight="1"
+            android:adjustViewBounds="false"
+            android:importantForAccessibility="no"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
+
         <TextView
             android:id="@+id/bf_value"
             android:layout_width="match_parent"

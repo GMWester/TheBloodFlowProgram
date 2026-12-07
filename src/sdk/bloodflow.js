@@ -26,6 +26,28 @@
  *   BloodFlow.settings.all()          every declared setting with its current value
  *   BloodFlow.settings.onChange(fn)   fn(allSettings) whenever the user changes one
  *   BloodFlow.settings.open()         jump to this module's section in the app's Settings
+ *
+ * Files (large data kept on disk, e.g. offline maps; removed with the module's data):
+ *   BloodFlow.files.download(name, url, { method, body, headers }) -> { status, bytes }
+ *                                     the app downloads straight to disk (no size limit
+ *                                     through the bridge, identifies as BloodFlow)
+ *   BloodFlow.files.write(name, data) string, ArrayBuffer or typed array
+ *   BloodFlow.files.read(name, as)    as = 'text' (default) | 'json' | 'arrayBuffer' | 'blob'
+ *   BloodFlow.files.url(name)         (sync) URL to use with fetch(), <img>, <video>, ...
+ *   BloodFlow.files.list(prefix)      -> [{ name, bytes, modified }]
+ *   BloodFlow.files.remove(name)      a file, or a whole folder
+ *   BloodFlow.files.usage()           -> bytes used by this module's files
+ *   BloodFlow.files.onProgress(fn)    fn({ name, received, total }) during downloads
+ *   Names: letters, digits, . _ - and / for folders, e.g. "tiles/r1/60_24.json".
+ * Network:
+ *   BloodFlow.net.fetch(url, { method, body, headers }) -> { status, contentType, body, json() }
+ *                                     small requests made by the app (max 16 MB, no CORS limits)
+ * Location (GPS on phones, system location on desktops):
+ *   BloodFlow.location.available()    -> boolean
+ *   BloodFlow.location.get({ highAccuracy, timeout, maximumAge }) -> position
+ *   BloodFlow.location.watch(fn, options) -> Promise<stop()>; fn(position, error)
+ *   position = { lat, lon, accuracy, altitude, altitudeAccuracy, heading, speed, timestamp }
+ *   Watches stop automatically when the module or widget closes.
  * Layout: on phones/tablets the app shows one small menu button in a screen corner over
  *   the module. Give your top bar the class "bf-header" (or bottom bar "bf-footer") and
  *   bloodflow.css pads it so the button never covers it. The CSS variables
@@ -50,6 +72,8 @@
   var themeListeners = [];
   var storageListeners = [];
   var settingsListeners = [];
+  var progressListeners = [];
+  var locationWatchers = {};
   var SETTINGS_KEY = '__settings';
   var cache = {};
   var ctx = null;
@@ -111,6 +135,12 @@
     }
     if (msg.event === 'theme') applyTheme(msg.data);
     if (msg.event === 'layout') applyLayout(msg.data);
+    if (msg.event === 'files.progress') {
+      progressListeners.slice().forEach(function (fn) { try { fn(msg.data); } catch (e) { console.error(e); } });
+    }
+    if (msg.event === 'location' && msg.data && locationWatchers[msg.data.watch]) {
+      try { locationWatchers[msg.data.watch](msg.data.position, msg.data.error); } catch (e) { console.error(e); }
+    }
     if (msg.event === 'storage' && msg.data) {
       var d = msg.data;
       if (d.key === null || d.key === undefined) cache = {};
@@ -232,6 +262,72 @@
       }
     },
     openModule: function () { return inApp ? call('ui.openModule') : Promise.resolve(); },
+    files: {
+      url: function (name) {
+        var id = (ctx && ctx.module && ctx.module.id) || location.pathname.split('/')[1];
+        return '/' + id + '/~files/' + String(name).split('/').map(encodeURIComponent).join('/');
+      },
+      download: function (name, url, opts) {
+        opts = opts || {};
+        return call('files.download', { name: name, url: url, method: opts.method, body: opts.body, headers: opts.headers });
+      },
+      write: function (name, data) { return call('files.write', { name: name, data: data }); },
+      read: function (name, as) {
+        return fetch(window.BloodFlow.files.url(name) + '?t=' + Date.now()).then(function (r) {
+          if (!r.ok) throw new Error('File not found: ' + name);
+          if (as === 'json') return r.json();
+          if (as === 'arrayBuffer') return r.arrayBuffer();
+          if (as === 'blob') return r.blob();
+          return r.text();
+        });
+      },
+      list: function (prefix) { return call('files.list', { prefix: prefix || null }); },
+      remove: function (name) { return call('files.remove', { name: name }); },
+      usage: function () { return call('files.usage'); },
+      onProgress: function (fn) {
+        progressListeners.push(fn);
+        return function () { progressListeners = progressListeners.filter(function (f) { return f !== fn; }); };
+      }
+    },
+    net: {
+      fetch: function (url, opts) {
+        opts = opts || {};
+        if (!inApp) {
+          return fetch(url, { method: opts.method || 'GET', body: opts.body, headers: opts.headers }).then(function (r) {
+            return r.text().then(function (t) { return { status: r.status, contentType: r.headers.get('content-type') || '', body: t, json: function () { return JSON.parse(t); } }; });
+          });
+        }
+        return call('net.fetch', { url: url, method: opts.method, body: opts.body, headers: opts.headers }).then(function (r) {
+          r.json = function () { return JSON.parse(r.body); };
+          return r;
+        });
+      }
+    },
+    location: {
+      available: function () {
+        return inApp ? call('location.available') : Promise.resolve(!!navigator.geolocation);
+      },
+      get: function (opts) {
+        if (inApp) return call('location.get', opts || {});
+        return new Promise(function (res, rej) {
+          navigator.geolocation.getCurrentPosition(function (p) {
+            res({ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, altitude: p.coords.altitude, heading: p.coords.heading, speed: p.coords.speed, timestamp: p.timestamp });
+          }, function (e) { rej(new Error(e.message)); }, { enableHighAccuracy: true });
+        });
+      },
+      watch: function (fn, opts) {
+        if (!inApp) {
+          var wid = navigator.geolocation.watchPosition(function (p) {
+            fn({ lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy, altitude: p.coords.altitude, heading: p.coords.heading, speed: p.coords.speed, timestamp: p.timestamp }, null);
+          }, function (e) { fn(null, e.message); }, { enableHighAccuracy: true });
+          return Promise.resolve(function () { navigator.geolocation.clearWatch(wid); });
+        }
+        return call('location.watch', opts || {}).then(function (id) {
+          locationWatchers[id] = fn;
+          return function () { delete locationWatchers[id]; return call('location.clear', { watch: id }); };
+        });
+      }
+    },
     settings: {
       get: function (key) { return readyPromise.then(function () { return settingsAll()[key]; }); },
       all: function () { return readyPromise.then(settingsAll); },

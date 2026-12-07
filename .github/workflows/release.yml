@@ -277,7 +277,14 @@ jobs:
           key: ios
       - run: npm ci
       - run: npx tauri ios init --ci --skip-targets-install
-      - run: npx tauri icon src-tauri/icons/app-icon.svg -o src-tauri/icons --fit contain --ios-color '#262626'
+      - run: npx tauri icon src-tauri/icons/icon-manifest.json -o src-tauri/icons
+      - name: Location permission text (GPS for modules)
+        run: |
+          plist=$(find src-tauri/gen/apple -maxdepth 2 -name Info.plist -path '*_iOS*' | head -n1)
+          [ -n "$plist" ] || plist=$(find src-tauri/gen/apple -name Info.plist -not -path '*/build/*' | head -n1)
+          echo "Info.plist: $plist"
+          /usr/libexec/PlistBuddy -c "Delete :NSLocationWhenInUseUsageDescription" "$plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string 'Modules such as BleedingMaps show where you are on the map.'" "$plist"
       - name: Build unsigned IPA (sideload with AltStore or Sideloadly)
         run: npx tauri ios build --no-sign --ci
       - name: Upload

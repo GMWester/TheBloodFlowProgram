@@ -71,7 +71,7 @@ fn default_widget_size() -> String {
 }
 
 pub const WIDGET_SIZES: [&str; 3] = ["small", "wide", "large"];
-pub const NATIVE_WIDGET_TYPES: [&str; 3] = ["clock", "text", "countdown"];
+pub const NATIVE_WIDGET_TYPES: [&str; 4] = ["clock", "text", "countdown", "image"];
 
 impl WidgetSpec {
     pub fn android_type(&self) -> Option<String> {
@@ -611,6 +611,7 @@ pub fn module_uninstall<R: Runtime>(
     crate::icons::clear_cache(&state.paths, &id);
     if purge_data {
         let _ = std::fs::remove_file(state.paths.module_storage_file(&id));
+        let _ = std::fs::remove_dir_all(crate::files::files_root(&state, &id));
     }
     Ok(())
 }

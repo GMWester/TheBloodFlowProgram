@@ -1,6 +1,6 @@
 [package]
 name = "bloodflow"
-version = "1.0.1"
+version = "1.1.0"
 description = "The BloodFlow Program - a modular, cross-platform app hub"
 authors = ["GMWester"]
 license-file = "../LICENSE"
@@ -36,12 +36,23 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-autostart = "2"
 
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri-plugin-geolocation = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Same version wry uses; needed to allow geolocation requests in WebKitGTK.
+webkit2gtk = "3"
+
 [target.'cfg(windows)'.dependencies]
 mslnk = "0.1"
 ico = "0.4"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 icns = "0.3"
+# Dock icon (app icon style setting)
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSImage"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData"] }
 
 [profile.release]
 codegen-units = 1

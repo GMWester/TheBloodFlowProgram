@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App icon style backgrounds (see scripts/prepare-android.mjs) -->
+<resources>
+  <color name="ic_launcher_background_light">#FFF2F2F3</color>
+  <color name="ic_launcher_background_oled">#FF000000</color>
+  <color name="ic_launcher_background_clear">#00000000</color>
+</resources>

@@ -8,14 +8,19 @@
 import { invoke, listen } from './api.js';
 import { state } from './state.js';
 import { toast } from './ui.js';
+import * as geo from './location.js';
 
-const frames = new Set(); // { frame, manifest, widget, palette(), onClose, onTitle, openModule }
+const frames = new Set(); // { frame, manifest, widget, palette(), onClose, onTitle, openModule, watches }
 
-/** Register a frame. Returns a function that unregisters it. */
+/** Register a frame. Returns a function that unregisters it (and stops its GPS watches). */
 export function attach(frame, manifest, hooks = {}) {
-  const entry = { frame, manifest, ...hooks };
+  const entry = { frame, manifest, ...hooks, watches: new Map() };
   frames.add(entry);
-  return () => frames.delete(entry);
+  return () => {
+    for (const stop of entry.watches.values()) Promise.resolve(stop).then((fn) => fn && fn());
+    entry.watches.clear();
+    frames.delete(entry);
+  };
 }
 
 function post(entry, body) {
@@ -33,6 +38,12 @@ export function setLayout(next) {
   layout = { ...next };
   for (const e of frames) if (!e.widget) post(e, { event: 'layout', data: layout });
 }
+
+listen('module-file-progress', (p) => {
+  for (const e of frames) if (e.manifest.id === p.id) post(e, { event: 'files.progress', data: p });
+});
+
+let watchSeq = 0;
 
 listen('module-storage-changed', (change) => {
   for (const e of frames) if (e.manifest.id === change.id) post(e, { event: 'storage', data: { key: change.key, value: change.value } });
@@ -62,6 +73,40 @@ const handlers = {
     return invoke('widget_native_set', { module: m.id, widget: String(p.widget), data: p.data || {} });
   },
   'app.openUrl': (m, p) => invoke('open_url', { url: String(p.url) }),
+  // ---- files: large data on disk, read back with fetch(<module>/~files/<name>)
+  'files.download': (m, p) => invoke('module_file_download', {
+    id: m.id, name: String(p.name), url: String(p.url),
+    method: p.method || null, body: p.body ?? null, headers: p.headers || null,
+  }),
+  'files.write': (m, p) => {
+    const d = p.data;
+    const bytes = typeof d === 'string' ? new TextEncoder().encode(d)
+      : d instanceof ArrayBuffer ? new Uint8Array(d)
+      : ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength)
+      : new TextEncoder().encode(JSON.stringify(d));
+    return invoke('module_file_write', bytes, { headers: { 'x-bf-module': m.id, 'x-bf-name': encodeURIComponent(String(p.name)) } });
+  },
+  'files.list': (m, p) => invoke('module_file_list', { id: m.id, prefix: p.prefix || null }),
+  'files.remove': (m, p) => invoke('module_file_remove', { id: m.id, name: String(p.name) }),
+  'files.usage': (m) => invoke('module_file_usage', { id: m.id }),
+  // ---- net: small web requests made by the app (no CORS limits, identifies as BloodFlow)
+  'net.fetch': (m, p) => invoke('module_http', { url: String(p.url), method: p.method || null, body: p.body ?? null, headers: p.headers || null }),
+  // ---- location
+  'location.available': () => geo.available(),
+  'location.get': (m, p) => geo.getPosition(p),
+  'location.watch': async (m, p, e) => {
+    const id = ++watchSeq;
+    const stop = geo.watchPosition(p, (position, error) => post(e, { event: 'location', data: { watch: id, position, error: error || null } }));
+    e.watches.set(id, stop.catch((err) => { post(e, { event: 'location', data: { watch: id, position: null, error: err.message || String(err) } }); return null; }));
+    await stop.catch(() => null);
+    return id;
+  },
+  'location.clear': (m, p, e) => {
+    const stop = e.watches.get(p.watch);
+    e.watches.delete(p.watch);
+    if (stop) Promise.resolve(stop).then((fn) => fn && fn());
+    return null;
+  },
   'app.info': () => appInfo(),
 };
 

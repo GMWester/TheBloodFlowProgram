@@ -170,7 +170,11 @@ pub fn build_window<R: Runtime>(
     if state.paths.portable {
         builder = builder.data_directory(state.paths.root.join("webview"));
     }
-    builder.build()
+    let window = builder.build()?;
+    #[cfg(target_os = "linux")]
+    crate::allow_geolocation(&window);
+    crate::appicon::apply_to_window(&window, &crate::appicon::saved_style(&state.paths));
+    Ok(window)
 }
 
 /// Remove a desktop widget for good (the × on the widget).

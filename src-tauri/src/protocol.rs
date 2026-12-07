@@ -142,6 +142,16 @@ fn serve(state: &AppState, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     if !modules::valid_id(id) {
         return text(StatusCode::NOT_FOUND, "unknown module");
     }
+    // Module data files (BloodFlow.files): <id>/~files/<name>
+    if let Some(name) = rel.strip_prefix("~files/") {
+        return match crate::files::file_path(state, id, name) {
+            Ok(p) => match std::fs::read(&p) {
+                Ok(bytes) => ok(bytes, mime_for(name), request),
+                Err(_) => text(StatusCode::NOT_FOUND, "not found"),
+            },
+            Err(_) => text(StatusCode::FORBIDDEN, "forbidden"),
+        };
+    }
     let base = state.paths.module_dir(id);
     let rel = if rel.is_empty() {
         match modules::read_manifest(&base) {

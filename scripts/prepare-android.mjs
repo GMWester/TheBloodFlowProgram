@@ -7,8 +7,11 @@
 //  2. Release signing: signs release APK/AAB with the keystore described in
 //     gen/android/keystore.properties (written by CI from GitHub secrets, never committed).
 //     Same key every release = updates install over the previous version.
-//  3. Icons: refreshes launcher icons from src-tauri/icons/app-icon.svg.
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+//  4. App icon styles: the launcher entry moves to four activity-aliases (dark, light,
+//     OLED, see-through) so Settings > Appearance > App icon can switch between them.
+//  3. Icons: launcher icons from src-tauri/icons/icon-manifest.json (logo inside the
+//     adaptive-icon safe zone, on the app's dark #262626 background, never cropped).
+import { readFileSync, writeFileSync, existsSync, readdirSync, copyFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
@@ -20,6 +23,10 @@ if (!existsSync(gen)) {
   process.exit(1);
 }
 
+// ------------------------------------------------------------------ icons
+if (!process.argv.includes('--no-icons')) {
+  execSync('npx tauri icon src-tauri/icons/icon-manifest.json -o src-tauri/icons', { cwd: root, stdio: 'inherit' });
+}
 // ------------------------------------------------------------------ manifest
 const manifestPath = join(gen, 'app', 'src', 'main', 'AndroidManifest.xml');
 let manifest = readFileSync(manifestPath, 'utf8');
@@ -47,7 +54,58 @@ if (!manifest.includes('PROPERTY_XR_ACTIVITY_START_MODE')) {
 if (!manifest.includes('android:resizeableActivity')) {
   manifest = manifest.replace('android:name=".MainActivity"', 'android:name=".MainActivity"\n            android:resizeableActivity="true"');
 }
+// ------------------------------------------------------------------ app icon styles
+if (!manifest.includes('.IconDark')) {
+  // The launcher entry moves from MainActivity to the aliases below.
+  manifest = manifest.replace(
+    /\s*<intent-filter>\s*<action android:name="android.intent.action.MAIN" \/>\s*<category android:name="android.intent.category.LAUNCHER" \/>[\s\S]*?<\/intent-filter>/,
+    '',
+  );
+  const alias = (name, icon, enabled) => `
+        <activity-alias
+            android:name=".${name}"
+            android:enabled="${enabled}"
+            android:exported="true"
+            android:icon="@mipmap/${icon}"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>`;
+  manifest = manifest.replace(
+    /(<\/activity>)/,
+    `$1
+
+        <!-- App icon styles (Settings > Appearance > App icon); exactly one is enabled. -->${alias('IconDark', 'ic_launcher', 'true')}${alias('IconLight', 'ic_launcher_light', 'false')}${alias('IconOled', 'ic_launcher_oled', 'false')}${alias('IconClear', 'ic_launcher_clear', 'false')}`,
+  );
+}
 writeFileSync(manifestPath, manifest);
+
+// Icon resources for the styles: same foreground, different background layer.
+const res = join(gen, 'app', 'src', 'main', 'res');
+const styles = { light: '#FFF2F2F3', oled: '#FF000000', clear: '#00000000' };
+writeFileSync(join(res, 'values', 'ic_launcher_styles.xml'), `<?xml version="1.0" encoding="utf-8"?>
+<!-- App icon style backgrounds (see scripts/prepare-android.mjs) -->
+<resources>
+${Object.entries(styles).map(([k, c]) => `  <color name="ic_launcher_background_${k}">${c}</color>`).join('\n')}
+</resources>
+`);
+for (const k of Object.keys(styles)) {
+  writeFileSync(join(res, 'mipmap-anydpi-v26', `ic_launcher_${k}.xml`), `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+  <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+  <background android:drawable="@color/ic_launcher_background_${k}"/>
+</adaptive-icon>
+`);
+}
+// Android 7.x (no adaptive icons) shows the plain logo for every style.
+for (const d of readdirSync(res).filter((n) => n.startsWith('mipmap-') && n !== 'mipmap-anydpi-v26')) {
+  const src = join(res, d, 'ic_launcher.png');
+  if (existsSync(src)) for (const k of Object.keys(styles)) copyFileSync(src, join(res, d, `ic_launcher_${k}.png`));
+}
 
 // ------------------------------------------------------------------ signing
 const gradlePath = join(gen, 'app', 'build.gradle.kts');
@@ -86,8 +144,4 @@ android {
 }
 writeFileSync(gradlePath, gradle);
 
-// ------------------------------------------------------------------ icons
-if (!process.argv.includes('--no-icons')) {
-  execSync('npx tauri icon src-tauri/icons/app-icon.svg -o src-tauri/icons --fit contain', { cwd: root, stdio: 'inherit' });
-}
-console.log('Android project prepared (XR manifest, release signing, icons).');
+console.log('Android project prepared (icons, icon styles, XR manifest, release signing).');

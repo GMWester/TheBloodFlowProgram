@@ -21,6 +21,7 @@ import org.json.JSONObject
  *  - clock:     live time and date (TextClock, no updates needed)
  *  - text:      title / value / subtitle sent by the module with BloodFlow.widgets.update()
  *  - countdown: like text, plus a live countdown to `endsAt` (ms since epoch)
+ *  - image:     a picture the module draws (`image`: base64 PNG, e.g. a map snapshot)
  */
 class BloodFlowWidgetProvider : AppWidgetProvider() {
 
@@ -90,7 +91,7 @@ class BloodFlowWidgetProvider : AppWidgetProvider() {
             views.setTextColor(R.id.bf_title, accent)
             views.setTextColor(R.id.bf_subtitle, muted)
             views.setTextColor(R.id.bf_clock_date, muted)
-            for (v in intArrayOf(R.id.bf_clock_time, R.id.bf_clock_date, R.id.bf_chrono)) views.setViewVisibility(v, View.GONE)
+            for (v in intArrayOf(R.id.bf_clock_time, R.id.bf_clock_date, R.id.bf_chrono, R.id.bf_image)) views.setViewVisibility(v, View.GONE)
             views.setViewVisibility(R.id.bf_value, View.VISIBLE)
 
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -137,6 +138,20 @@ class BloodFlowWidgetProvider : AppWidgetProvider() {
                         scheduleRefresh(context, id, endsAt)
                     } else {
                         views.setTextViewText(R.id.bf_value, data.optString(if (endsAt > 0) "doneText" else "value", "").ifEmpty { if (endsAt > 0) "Finished" else "Nothing running" })
+                    }
+                }
+                "image" -> {
+                    val b64 = data.optString("image", "").substringAfter("base64,")
+                    val bitmap = if (b64.isNotEmpty()) try {
+                        val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    } catch (e: Exception) { null } else null
+                    if (bitmap != null) {
+                        views.setViewVisibility(R.id.bf_image, View.VISIBLE)
+                        views.setImageViewBitmap(R.id.bf_image, bitmap)
+                        views.setViewVisibility(R.id.bf_value, View.GONE)
+                    } else {
+                        views.setTextViewText(R.id.bf_value, data.optString("value", "").ifEmpty { "Open the module to draw this widget" })
                     }
                 }
                 else -> views.setTextViewText(R.id.bf_value, data.optString("value", "").ifEmpty { entry.optString("description") })

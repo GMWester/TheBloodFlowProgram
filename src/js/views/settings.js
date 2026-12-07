@@ -49,10 +49,11 @@ export function renderSettings(root, { applyTheme, applyNav, focusModule }) {
   const scopedSlot = h('div');
   const drawScoped = () => scopedSlot.replaceChildren(scopedColours(() => applyTheme()));
   drawScoped();
+  const iconRow = appIconChooser();
   wrap.append(section('Appearance', 'Dark uses neutral greys. OLED black turns off unused pixels on OLED screens. Custom lets you pick every colour, and modules and widgets can have their own.',
     themeGrid, editorSlot, scopedSlot,
     h('div', { class: 'row' }, h('button', { class: 'btn quiet', onclick: () => { code.value = themeCode(); codeBox.hidden = !codeBox.hidden; } }, 'Share or paste a theme code')),
-    codeBox, navRows));
+    codeBox, navRows, iconRow));
 
   // ------------------------------------------------------------ modules
   const sc = state.shortcutSupport;
@@ -115,6 +116,38 @@ export function renderSettings(root, { applyTheme, applyNav, focusModule }) {
       h('button', { class: 'btn', onclick: () => invoke('open_url', { url: `https://github.com/${i.repository}/releases` }) }, icon('i-external'), 'All releases'))));
 
   root.replaceChildren(page);
+}
+
+const ICON_STYLES = [
+  ['dark', 'Dark', '#262626'],
+  ['light', 'Light', '#f2f2f3'],
+  ['oled', 'OLED black', '#000000'],
+  ['clear', 'See-through', null],
+];
+
+function appIconChooser() {
+  const sup = state.iconSupport;
+  if (!sup.supported) return '';
+  const hint = {
+    launcher: 'Changes the BloodFlow icon in your app list and home screen. Some launchers take a moment to update, and may remove the old icon from the home screen; add it again from the app list.',
+    window: 'Changes the BloodFlow icon in the taskbar and window while the app runs. The installed shortcut keeps the original icon.',
+    dock: 'Changes the BloodFlow icon in the Dock while the app runs.',
+  }[sup.kind] || '';
+  const grid = h('div', { class: 'icon-styles', role: 'radiogroup', 'aria-label': 'App icon' });
+  const draw = () => grid.replaceChildren(...ICON_STYLES.filter(([k]) => k !== 'clear' || sup.transparent).map(([k, label, bg]) =>
+    h('button', {
+      class: 'icon-style', role: 'radio', 'aria-checked': String((state.settings.appIcon || 'dark') === k),
+      onclick: async () => {
+        state.settings.appIcon = k;
+        saveSettings();
+        draw();
+        try { await invoke('app_icon_set', { style: k }); toast(`App icon set to ${label.toLowerCase()}`); } catch (e) { toast(errorText(e), 'error'); }
+      },
+    },
+    h('span', { class: 'icon-swatch' + (bg ? '' : ' clear'), style: bg ? `background:${bg}` : '' }, h('img', { src: 'assets/logo.svg', alt: '' })),
+    h('span', {}, label))));
+  draw();
+  return settingRow('App icon', hint, grid);
 }
 
 function validSetting(d) {

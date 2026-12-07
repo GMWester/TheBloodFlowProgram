@@ -4,6 +4,8 @@
 //! updates. Everything else is an optional module that is downloaded from the module
 //! library, stored on disk and only loaded while the user has it open.
 
+mod appicon;
+mod files;
 mod icons;
 mod launch;
 mod modules;
@@ -96,6 +98,51 @@ pub(crate) fn initial_background(paths: &paths::AppPaths) -> tauri::window::Colo
     tauri::window::Color(p(0), p(2), p(4), 255)
 }
 
+/// WebKitGTK denies geolocation unless the app allows it. Modules reach location only
+/// through the SDK bridge in the app's own frame, so allowing it here is safe.
+#[cfg(target_os = "linux")]
+pub(crate) fn allow_geolocation<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+    let _ = window.with_webview(|wv| {
+        use webkit2gtk::{glib::prelude::*, PermissionRequestExt, WebViewExt};
+        wv.inner().connect_permission_request(|_, request| {
+            if request.is::<webkit2gtk::GeolocationPermissionRequest>() {
+                request.allow();
+                true
+            } else {
+                false
+            }
+        });
+    });
+}
+
+/// Height of the phone's status bar, navigation bar and keyboard, in CSS pixels
+/// (Android draws apps edge to edge and does not tell the web view on its own).
+#[tauri::command]
+fn system_insets<R: Runtime>(app: tauri::AppHandle<R>) -> Option<serde_json::Value> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_bloodflow_native::NativeExt;
+        return app.native().system_insets();
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = app;
+        None
+    }
+}
+
+/// Light or dark status-bar icons to match the theme (Android).
+#[tauri::command]
+fn system_bars_style<R: Runtime>(app: tauri::AppHandle<R>, dark: bool) {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_bloodflow_native::NativeExt;
+        app.native().set_system_bars(dark);
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = (app, dark);
+}
+
 /// Create the main window, or show it again if it exists.
 pub(crate) fn ensure_main_window<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri::WebviewWindow<R>> {
     if let Some(w) = app.get_webview_window("main") {
@@ -117,7 +164,12 @@ pub(crate) fn ensure_main_window<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri
             window = window.data_directory(state.paths.root.join("webview"));
         }
     }
-    window.build()
+    let window = window.build()?;
+    #[cfg(target_os = "linux")]
+    allow_geolocation(&window);
+    #[cfg(desktop)]
+    appicon::apply_to_window(&window, &appicon::saved_style(&app.state::<AppState>().paths));
+    Ok(window)
 }
 
 /// Start BloodFlow when the user signs in (desktop). Starts in the background with
@@ -148,6 +200,18 @@ fn autostart_set<R: Runtime>(app: tauri::AppHandle<R>, enabled: bool) -> Result<
     {
         let _ = (app, enabled);
         Err("Not available on this device".into())
+    }
+}
+
+/// Native GPS on Android and iOS (desktop uses the web view's geolocation).
+fn mobile_geolocation<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    #[cfg(mobile)]
+    {
+        tauri_plugin_geolocation::init()
+    }
+    #[cfg(desktop)]
+    {
+        tauri::plugin::Builder::new("geolocation-desktop").build()
     }
 }
 
@@ -189,6 +253,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_bloodflow_native::init())
+        .plugin(mobile_geolocation())
         .register_asynchronous_uri_scheme_protocol(protocol::SCHEME, protocol::handle)
         .setup(move |app| {
             let paths = paths::AppPaths::resolve(app.handle(), portable_root.clone())?;
@@ -200,6 +265,13 @@ pub fn run() {
             });
             app.manage(update::UpdateState::default());
 
+            #[cfg(target_os = "macos")]
+            {
+                let style = appicon::saved_style(&app.state::<AppState>().paths);
+                if style != "dark" {
+                    let _ = appicon::apply(app.handle(), &style);
+                }
+            }
             #[cfg(desktop)]
             {
                 let widgets_open = widgets::restore(app.handle());
@@ -251,6 +323,16 @@ pub fn run() {
             widgets::take_pending_route,
             autostart_get,
             autostart_set,
+            system_insets,
+            system_bars_style,
+            files::module_file_download,
+            files::module_file_write,
+            files::module_file_list,
+            files::module_file_remove,
+            files::module_file_usage,
+            files::module_http,
+            appicon::app_icon_support,
+            appicon::app_icon_set,
         ])
         .build(tauri::generate_context!())
         .expect("error while building The BloodFlow Program")

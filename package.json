@@ -1,14 +1,14 @@
 {
   "name": "bloodflow",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "The BloodFlow Program - modular cross-platform app hub",
   "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",
-    "icons": "tauri icon src-tauri/icons/app-icon.svg",
+    "icons": "tauri icon src-tauri/icons/icon-manifest.json -o src-tauri/icons",
     "module:new": "node scripts/new-module.mjs",
     "module:validate": "node scripts/validate-module.mjs",
     "module:icon": "node scripts/module-icon.mjs",

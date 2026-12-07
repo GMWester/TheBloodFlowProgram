@@ -5,12 +5,17 @@ package com.gmwester.bloodflow.bridge
 import android.app.Activity
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.util.Base64
 import android.webkit.WebView
 import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import app.tauri.annotation.Command
@@ -45,9 +50,100 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
         var pendingModule: String? = null
     }
 
+    private var webView: WebView? = null
+    private var insets = JSObject().apply { put("top", 0); put("bottom", 0); put("left", 0); put("right", 0) }
+
     override fun load(webView: WebView) {
         super.load(webView)
+        this.webView = webView
         capture(activity.intent)
+        watchInsets(webView)
+    }
+
+    /**
+     * Android draws apps edge to edge (behind the status and navigation bars) and the web
+     * view does not report those areas to CSS. Measure them here and hand them to the page
+     * as CSS variables (--sys-top/bottom/left/right, in CSS px); the keyboard counts as bottom.
+     */
+    private fun watchInsets(webView: WebView) {
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { _, windowInsets ->
+            val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+            val d = activity.resources.displayMetrics.density
+            val next = JSObject()
+            next.put("top", (bars.top / d).toDouble())
+            next.put("bottom", (maxOf(bars.bottom, ime.bottom) / d).toDouble())
+            next.put("left", (bars.left / d).toDouble())
+            next.put("right", (bars.right / d).toDouble())
+            insets = next
+            pushInsets()
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(webView)
+    }
+
+    private fun pushInsets() {
+        val i = insets
+        val js = "(function(){var s=document.documentElement&&document.documentElement.style;if(!s)return;" +
+            "s.setProperty('--sys-top','${i.optDouble("top")}px');s.setProperty('--sys-bottom','${i.optDouble("bottom")}px');" +
+            "s.setProperty('--sys-left','${i.optDouble("left")}px');s.setProperty('--sys-right','${i.optDouble("right")}px');" +
+            "window.dispatchEvent(new Event('bloodflow-insets'));})()"
+        webView?.post { webView?.evaluateJavascript(js, null) }
+    }
+
+    @Command
+    fun systemInsets(invoke: Invoke) {
+        pushInsets()
+        invoke.resolve(insets)
+    }
+
+    @InvokeArg
+    class AppIconArgs {
+        var style: String = "dark"
+    }
+
+    /**
+     * Launcher icon style. The app manifest has one activity-alias per style
+     * (.IconDark, .IconLight, .IconOled, .IconClear); exactly one is enabled.
+     * The new one is enabled before the others are disabled so the app never
+     * disappears from the launcher.
+     */
+    @Command
+    fun setAppIcon(invoke: Invoke) {
+        val args = invoke.parseArgs(AppIconArgs::class.java)
+        val styles = mapOf("dark" to "IconDark", "light" to "IconLight", "oled" to "IconOled", "clear" to "IconClear")
+        val wanted = styles[args.style] ?: return invoke.reject("Unknown icon style")
+        try {
+            val pm = activity.packageManager
+            val pkg = activity.packageName
+            fun component(name: String) = ComponentName(pkg, "$pkg.$name")
+            pm.setComponentEnabledSetting(component(wanted), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+            for (name in styles.values) {
+                if (name != wanted) {
+                    pm.setComponentEnabledSetting(component(name), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+                }
+            }
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "Could not change the app icon")
+        }
+    }
+
+    @InvokeArg
+    class SystemBarsArgs {
+        var dark: Boolean = true
+    }
+
+    /** Status/navigation bar icons: light icons on dark themes, dark icons on light themes. */
+    @Command
+    fun setSystemBars(invoke: Invoke) {
+        val args = invoke.parseArgs(SystemBarsArgs::class.java)
+        activity.runOnUiThread {
+            val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+            controller.isAppearanceLightStatusBars = !args.dark
+            controller.isAppearanceLightNavigationBars = !args.dark
+        }
+        invoke.resolve()
     }
 
     override fun onNewIntent(intent: Intent) {

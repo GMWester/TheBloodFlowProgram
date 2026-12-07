@@ -22,7 +22,9 @@ function syncNativeWidgets() {
 }
 
 function applyTheme() {
-  applyPalette(paletteOf('app'));
+  const app = paletteOf('app');
+  applyPalette(app);
+  if (state.info?.platform === 'android') invoke('system_bars_style', { dark: app.scheme === 'dark' }).catch(() => {});
   refreshThemes();
   restyleBoard();
   syncNativeWidgets();
@@ -81,10 +83,13 @@ async function openPending() {
 
 async function boot() {
   state.info = await invoke('app_info');
+  // Android: status/navigation bar sizes (the native side also keeps them updated).
+  if (state.info.platform === 'android') invoke('system_insets').catch(() => {});
   await loadSettings();
   document.body.classList.toggle('mobile', !!state.info.mobile);
   document.body.classList.toggle('touch', matchMedia('(pointer: coarse)').matches);
   try { state.widgetSupport = await invoke('widget_support'); } catch { /* none */ }
+  try { state.iconSupport = await invoke('app_icon_support'); } catch { /* none */ }
   applyTheme();
   applyNav();
   onSystemSchemeChange(() => state.settings.theme.mode === 'system' && applyTheme());

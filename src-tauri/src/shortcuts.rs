@@ -351,7 +351,7 @@ mod platform {
         }
         let svg = icons::module_svg(&state.paths, m);
         // Adaptive icon: full-bleed background, art inside the centre safe zone.
-        let png = icons::encode_png(&icons::render_svg(&svg, 216, 0.19, Some([0xF4, 0xF4, 0xF5, 0xFF]))?)?;
+        let png = icons::encode_png(&icons::render_svg(&svg, 216, 0.19, Some([0x26, 0x26, 0x26, 0xFF]))?)?;
         app.native().pin_shortcut(PinShortcutRequest {
             id: m.id.clone(),
             label: m.name.clone(),

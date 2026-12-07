@@ -11,6 +11,8 @@ export const DEFAULT_SETTINGS = {
   ui: { nav: 'auto', corner: 'top-left' },
   // Widgets placed on the in-app board: [{ module, widget }]
   widgets: { board: [] },
+  // App icon style: 'dark', 'light', 'oled' or 'clear' (see-through)
+  appIcon: 'dark',
 };
 
 function merge(base, over) {
@@ -32,6 +34,7 @@ export const state = {
   shortcuts: {},        // id -> [paths]
   shortcutSupport: { supported: false, kind: 'none' },
   widgetSupport: { desktop: false, native: false, nativeKind: 'none' },
+  iconSupport: { supported: false, kind: 'none', transparent: false },
   update: null,
 };
 

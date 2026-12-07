@@ -55,7 +55,7 @@ if (manifest) {
         else if (!existsSync(join(dir, w.entry))) fail(`${where}: entry file ${w.entry} does not exist`);
         if (w?.size && !['small', 'wide', 'large'].includes(w.size)) fail(`${where}: size must be small, wide or large`);
         const t = w?.native?.android?.type;
-        if (t !== undefined && !['clock', 'text', 'countdown'].includes(t)) fail(`${where}: native.android.type must be clock, text or countdown`);
+        if (t !== undefined && !['clock', 'text', 'countdown', 'image'].includes(t)) fail(`${where}: native.android.type must be clock, text, countdown or image`);
       }
     }
   }
