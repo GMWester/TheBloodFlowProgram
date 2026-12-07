@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BloodNotes: Pinned note</title>
+  <link rel="stylesheet" href="/_sdk/bloodflow.css" />
+  <script src="/_sdk/bloodflow.js"></script>
+  <style>
+    .note { cursor: pointer; justify-content: flex-start; padding-top: 16px; }
+    .t { font-size: 17px; font-weight: 760; font-stretch: 80%; margin: 2px 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .b { font-size: 13.5px; color: var(--bf-muted); white-space: pre-wrap; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }
+  </style>
+</head>
+<body>
+  <div class="bf-widget note" id="w">
+    <div class="bf-widget-title" id="label">Pinned note</div>
+    <div class="t" id="t"></div>
+    <div class="b" id="b"></div>
+  </div>
+  <script>
+    (async function () {
+      await BloodFlow.ready();
+      let notes = await BloodFlow.storage.get('notes', []);
+      BloodFlow.storage.onChange((c) => { if (c.key === 'notes' || c.key === null) { notes = c.value || []; draw(); } });
+      function draw() {
+        const sorted = notes.slice().sort((a, b) => (b.pinned - a.pinned) || (b.updated - a.updated));
+        const n = sorted[0];
+        document.getElementById('label').textContent = n && n.pinned ? 'Pinned note' : 'Latest note';
+        if (!n) {
+          document.getElementById('t').textContent = 'No notes yet';
+          document.getElementById('b').textContent = 'Tap to write one.';
+          return;
+        }
+        const lines = n.text.split('\n');
+        const i = lines.findIndex((l) => l.trim());
+        document.getElementById('t').textContent = i >= 0 ? lines[i].trim() : 'Empty note';
+        document.getElementById('b').textContent = lines.slice(i + 1).join('\n').trim();
+      }
+      draw();
+      document.getElementById('w').addEventListener('click', () => BloodFlow.openModule());
+    })();
+  </script>
+</body>
+</html>

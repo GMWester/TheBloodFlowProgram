@@ -1,0 +1,88 @@
+{
+  "id": "bloodnotes",
+  "name": "BloodNotes",
+  "version": "1.0.0",
+  "description": "Quick notes that save as you type. Pin the important ones, search everything, export to a text file.",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "author": "GMWester",
+  "license": "GPL-2.0-only",
+  "minAppVersion": "1.0.0",
+  "permissions": [],
+  "platforms": [
+    "all"
+  ],
+  "widgets": [
+    {
+      "id": "pinned",
+      "name": "Pinned note",
+      "description": "Shows your newest pinned note, or your latest note.",
+      "entry": "widget-note.html",
+      "size": "wide",
+      "native": {
+        "android": {
+          "type": "text"
+        }
+      }
+    }
+  ],
+  "settings": [
+    {
+      "key": "textSize",
+      "type": "select",
+      "label": "Text size",
+      "options": [
+        {
+          "value": 14,
+          "label": "Small"
+        },
+        {
+          "value": 16,
+          "label": "Medium"
+        },
+        {
+          "value": 19,
+          "label": "Large"
+        },
+        {
+          "value": 22,
+          "label": "Extra large"
+        }
+      ],
+      "default": 16
+    },
+    {
+      "key": "sort",
+      "type": "select",
+      "label": "Sort notes by",
+      "options": [
+        {
+          "value": "updated",
+          "label": "Last edited"
+        },
+        {
+          "value": "created",
+          "label": "Date created"
+        },
+        {
+          "value": "title",
+          "label": "Title"
+        }
+      ],
+      "default": "updated"
+    },
+    {
+      "key": "confirmDelete",
+      "type": "toggle",
+      "label": "Ask before deleting a note",
+      "default": true
+    },
+    {
+      "key": "monospace",
+      "type": "toggle",
+      "label": "Use a fixed-width font",
+      "description": "Handy for lists and code.",
+      "default": false
+    }
+  ]
+}

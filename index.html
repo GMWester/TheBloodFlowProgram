@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>BloodNotes</title>
+  <link rel="stylesheet" href="/_sdk/bloodflow.css" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="/_sdk/bloodflow.js"></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="notes" id="app" data-view="list">
+    <aside class="list-pane">
+      <div class="list-head bf-header">
+        <input class="bf-input" id="search" type="search" placeholder="Search notes" aria-label="Search notes" />
+        <button class="bf-btn primary" id="new">New note</button>
+      </div>
+      <ul class="list" id="list" aria-label="Notes"></ul>
+      <div class="list-foot">
+        <span class="bf-muted" id="count"></span>
+        <button class="bf-btn quiet" id="export">Export all</button>
+      </div>
+    </aside>
+    <section class="editor-pane" id="editor" hidden>
+      <div class="editor-bar bf-header">
+        <button class="bf-btn quiet back" id="back" aria-label="Back to notes">Notes</button>
+        <span class="bf-muted saved" id="saved"></span>
+        <button class="bf-btn quiet" id="pin" aria-pressed="false">Pin</button>
+        <button class="bf-btn quiet danger" id="delete">Delete</button>
+      </div>
+      <textarea id="text" class="text" placeholder="Start typing. The first line becomes the title." aria-label="Note text"></textarea>
+    </section>
+    <section class="empty-pane" id="empty">
+      <p class="bf-muted">Pick a note or start a new one.</p>
+    </section>
+  </div>
+</body>
+</html>

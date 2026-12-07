@@ -1,0 +1,33 @@
+html, body { height: 100%; overflow: hidden; }
+.notes { display: grid; grid-template-columns: minmax(15rem, 22rem) 1fr; height: 100%; }
+.list-pane { display: grid; grid-template-rows: auto 1fr auto; min-height: 0; border-right: 1px solid var(--bf-border); background: var(--bf-surface); }
+.list-head { --bf-header-pad: 0.875rem; display: flex; gap: 0.5rem; padding: 0.875rem; }
+.list { list-style: none; margin: 0; padding: 0 0.5rem; overflow: auto; }
+.list button {
+  display: grid; gap: 0.125rem; width: 100%; padding: 0.625rem 0.75rem; margin-bottom: 2px;
+  border: 0; border-radius: 10px; background: transparent; text-align: left; cursor: pointer;
+}
+.list button:hover { background: var(--bf-surface-2); }
+.list button[aria-current="true"] { background: var(--bf-surface-2); box-shadow: inset 3px 0 0 var(--bf-accent); }
+.list .t { font-weight: 680; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list .t .pin { color: var(--bf-accent-text); margin-right: 0.375rem; }
+.list .s { color: var(--bf-muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list .none { padding: 1rem 0.75rem; color: var(--bf-muted); }
+.list-foot { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 0.875rem; border-top: 1px solid var(--bf-border); font-size: 13px; }
+.editor-pane { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+.editor-bar { --bf-header-pad: 0.75rem; display: flex; align-items: center; gap: 0.25rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--bf-border); }
+.editor-bar .saved { margin-right: auto; font-size: 13px; }
+.editor-bar .back { display: none; }
+.danger { color: var(--bf-danger); }
+.text {
+  width: 100%; height: 100%; padding: 1.5rem clamp(1rem, 4vw, 3rem); border: 0; resize: none;
+  background: var(--bf-bg); color: var(--bf-text); font: inherit; font-size: 16px; line-height: 1.65; outline: none;
+}
+.empty-pane { display: grid; place-items: center; }
+@media (max-width: 700px) {
+  .notes { grid-template-columns: 1fr; }
+  .list-pane { border-right: 0; }
+  .notes[data-view="editor"] .list-pane, .notes[data-view="list"] .editor-pane, .empty-pane { display: none !important; }
+  .editor-bar .back { display: inline-flex; margin-right: auto; }
+  .editor-bar .saved { display: none; }
+}

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- A page with written lines and a folded corner -->
+  <path fill="#000" d="M24 6h38l20 20v64a5 5 0 0 1-5 5H24a5 5 0 0 1-5-5V11a5 5 0 0 1 5-5z"/>
+  <path fill="#ff2100" d="M62 6v20h20z"/>
+  <g fill="#ff6b00">
+    <rect x="29" y="38" width="43" height="7" rx="3.5"/>
+    <rect x="29" y="53" width="43" height="7" rx="3.5"/>
+    <rect x="29" y="68" width="27" height="7" rx="3.5"/>
+  </g>
+  <circle cx="66" cy="72" r="4" fill="#ff0000"/>
+</svg>
