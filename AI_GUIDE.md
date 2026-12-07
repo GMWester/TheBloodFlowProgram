@@ -76,6 +76,7 @@ src-tauri/                  Rust backend
   src/paths.rs              data folders and portable mode
   src/icons.rs              SVG -> PNG/ICO/ICNS rendering for shortcuts and widgets
   plugins/native/           Tauri plugin: Android shortcuts, launch intents, home-screen widgets (Kotlin)
+tests/e2e/                  end-to-end test of the real desktop app (Linux, tauri-driver)
   gen/android/              generated Android project (committed; patched by prepare-android.mjs)
   tauri.conf.json           app config (version, identifier, bundles, updater public key)
 .github/workflows/          ci.yml (checks), release.yml (all platforms + GitHub release)
@@ -316,6 +317,7 @@ npm ci
 npx tauri dev                       # run the desktop app from source
 cargo test --manifest-path src-tauri/Cargo.toml
 npx tauri build --debug --no-bundle # quick release-like build
+bash tests/e2e/run-linux.sh         # 24 end-to-end checks of the real app (Linux, see tests/e2e/README.md)
 ```
 
 - UI-only work can also run in a normal browser: serve the repo root and open `src/index.html`. `src/js/api.js` mocks the backend; mock data lives in `dev/registry.json` + `dev/modules/<id>/`, which are not committed.
@@ -349,7 +351,7 @@ npx tauri build --debug --no-bundle # quick release-like build
 ## 12. Checklist before you push
 
 - [ ] `node scripts/validate-module.mjs <module>` prints OK (modules)
-- [ ] `cargo test --manifest-path src-tauri/Cargo.toml` passes (app)
+- [ ] `cargo test --manifest-path src-tauri/Cargo.toml` passes, and `tests/e2e/run-linux.sh` passes for UI/backend changes (app)
 - [ ] Tested narrow (phone) and wide (desktop), light and dark theme, compact navigation
 - [ ] Version bumped (module manifest, or the three app version fields)
 - [ ] Module is on its own orphan branch named after its id, with a GPL-2.0 `LICENSE`
