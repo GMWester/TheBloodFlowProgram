@@ -298,6 +298,10 @@ pub async fn doc_pick<R: Runtime>(app: AppHandle<R>, options: PickOptions) -> Re
     #[cfg(not(target_os = "android"))]
     {
         use tauri_plugin_dialog::DialogExt;
+        #[cfg(target_os = "ios")]
+        if options.folder {
+            return Err("Choosing folders is not available on iPhone and iPad; pick files instead".into());
+        }
         let exts = mime::accept_extensions(&options.accept);
         let app2 = app.clone();
         let picked: Vec<PathBuf> = tauri::async_runtime::spawn_blocking(move || {
@@ -314,7 +318,14 @@ pub async fn doc_pick<R: Runtime>(app: AppHandle<R>, options: PickOptions) -> Re
                 v.into_iter().filter_map(|p| p.into_path().ok()).collect()
             };
             if options.folder {
-                d.blocking_pick_folder().map(|p| to_paths(vec![p])).unwrap_or_default()
+                #[cfg(desktop)]
+                {
+                    d.blocking_pick_folder().map(|p| to_paths(vec![p])).unwrap_or_default()
+                }
+                #[cfg(mobile)]
+                {
+                    Vec::new()
+                }
             } else if options.multiple {
                 d.blocking_pick_files().map(to_paths).unwrap_or_default()
             } else {
@@ -541,16 +552,22 @@ pub async fn doc_folder_scan<R: Runtime>(
 /// shared with the module that asks (modules need the "media" permission).
 #[tauri::command]
 pub fn doc_known_folders<R: Runtime>(app: AppHandle<R>, store: State<'_, DocStore>) -> Vec<serde_json::Value> {
-    let p = app.path();
-    let list: Vec<(&str, &str, Option<PathBuf>)> = vec![
-        ("pictures", "Pictures", p.picture_dir().ok()),
-        ("videos", "Videos", p.video_dir().ok()),
-        ("music", "Music", p.audio_dir().ok()),
-        ("downloads", "Downloads", p.download_dir().ok()),
-        ("desktop", "Desktop", p.desktop_dir().ok()),
-        ("documents", "Documents", p.document_dir().ok()),
-        ("bloodflow", "BloodFlow", Some(app_documents_dir(&app))),
-    ];
+    #[allow(unused_mut)]
+    let mut list: Vec<(&str, &str, Option<PathBuf>)> = Vec::new();
+    // Phones keep photos in their media library (BloodFlow.media.query) instead.
+    #[cfg(desktop)]
+    {
+        let p = app.path();
+        list.extend([
+            ("pictures", "Pictures", p.picture_dir().ok()),
+            ("videos", "Videos", p.video_dir().ok()),
+            ("music", "Music", p.audio_dir().ok()),
+            ("downloads", "Downloads", p.download_dir().ok()),
+            ("desktop", "Desktop", p.desktop_dir().ok()),
+            ("documents", "Documents", p.document_dir().ok()),
+        ]);
+    }
+    list.push(("bloodflow", "BloodFlow", Some(app_documents_dir(&app))));
     let mut out = Vec::new();
     for (id, label, dir) in list {
         let Some(dir) = dir else { continue };
