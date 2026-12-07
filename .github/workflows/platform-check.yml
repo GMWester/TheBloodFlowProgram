@@ -122,3 +122,9 @@ jobs:
           cd src-tauri
           cargo build
           cargo test
+      - name: Build the installer (install mode page, hooks)
+        shell: bash
+        run: npx tauri build --bundles nsis --ci -c '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Installer built
+        shell: bash
+        run: ls -la src-tauri/target/release/bundle/nsis/
