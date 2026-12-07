@@ -56,7 +56,7 @@
  *   BloodFlow.theme.onChange(fn)      fn(palette); returns an unsubscribe function
  *   BloodFlow.toast(message, { kind: 'info' | 'error' })
  *   BloodFlow.setTitle(text)          changes the title shown in the module bar
- *   BloodFlow.openUrl(url)            opens http(s)/mailto links in the system browser
+ *   BloodFlow.openUrl(url)            opens http(s), mailto and tel links with the system
  *   BloodFlow.close()                 returns to the module list
  *   BloodFlow.app()                   -> { version, platform, arch, mobile, portable }
  * Outside the app (opened directly in a browser for development) storage falls back

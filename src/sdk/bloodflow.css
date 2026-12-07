@@ -46,6 +46,7 @@
 html[data-bf-corner^="top"] .bf-header { padding-left: max(var(--bf-header-pad, 0px), var(--bf-inset-left)); padding-right: max(var(--bf-header-pad, 0px), var(--bf-inset-right)); }
 html[data-bf-corner^="bottom"] .bf-footer { padding-left: max(var(--bf-header-pad, 0px), var(--bf-inset-left)); padding-right: max(var(--bf-header-pad, 0px), var(--bf-inset-right)); }
 *, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; min-height: 100%; }
 body {
   background: var(--bf-bg);

@@ -64,13 +64,13 @@ fn app_info<R: Runtime>(app: tauri::AppHandle<R>, state: tauri::State<'_, AppSta
     }
 }
 
-/// Open a web link or mail address in the system handler.
+/// Open a web link, mail address or phone number in the system handler.
 #[tauri::command]
 fn open_url<R: Runtime>(app: tauri::AppHandle<R>, url: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    let allowed = ["https://", "http://", "mailto:"];
+    let allowed = ["https://", "http://", "mailto:", "tel:"];
     if !allowed.iter().any(|p| url.starts_with(p)) {
-        return Err("Only web and mail links can be opened".into());
+        return Err("Only web, mail and phone links can be opened".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }

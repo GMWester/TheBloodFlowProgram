@@ -33,6 +33,7 @@ Get the newest version from **[Releases](https://github.com/GMWester/TheBloodFlo
   - Android home-screen widgets.
 - **Themes**: Light, Dark (neutral grey), OLED black, Match system, and **Custom**. In Custom you choose every colour, and modules and widgets can each get their own colours, or follow or match others.
 - **Module settings**: settings from your modules appear in the app's own Settings page.
+- **App icon style**: dark, light, OLED black or see-through.
 - **Compact navigation**: on phones and tablets one small menu button in a corner replaces the sidebar, so modules get the whole screen.
 - **Updates**: installed desktop apps update themselves; Android updates install over the existing app and keep your data.
 
@@ -41,8 +42,9 @@ Get the newest version from **[Releases](https://github.com/GMWester/TheBloodFlo
 | Module | What it does |
 | --- | --- |
 | BloodNotes | Notes that save as you type, pinning, search, export. Widget: pinned note. |
-| BloodCalc | Calculator with brackets, powers, percent and history. Widget: quick calc. |
+| BloodCalc | Scientific calculator and graphing: functions, variables, equations, calculus, statistics, bases; graphs with roots and extrema. Widget: quick calc. |
 | BloodClock | Timers and stopwatch. Widgets: clock, next timer. |
+| BleedingMaps | Offline OpenStreetMap maps: download only the areas and data you want, GPS location, search, saved places, offline walking/cycling/driving/wheelchair directions, map updates. Widget: around you. |
 
 ## For developers and AI agents
 

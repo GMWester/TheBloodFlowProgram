@@ -2,8 +2,21 @@
   "schema": 1,
   "repository": "GMWester/TheBloodFlowProgram",
   "modules": [
-    { "id": "bloodcalc", "branch": "bloodcalc" },
-    { "id": "bloodclock", "branch": "bloodclock" },
-    { "id": "bloodnotes", "branch": "bloodnotes" }
+    {
+      "id": "bleedingmaps",
+      "branch": "bleedingmaps"
+    },
+    {
+      "id": "bloodcalc",
+      "branch": "bloodcalc"
+    },
+    {
+      "id": "bloodclock",
+      "branch": "bloodclock"
+    },
+    {
+      "id": "bloodnotes",
+      "branch": "bloodnotes"
+    }
   ]
 }

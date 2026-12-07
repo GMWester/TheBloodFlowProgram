@@ -172,9 +172,17 @@ All functions return promises unless noted. Call `await BloodFlow.ready()` first
 | `BloodFlow.openModule()` | From a widget, open the full module in the main window. |
 | `BloodFlow.toast(message, { kind: 'info' \| 'error' })` | Short message at the bottom of the app. |
 | `BloodFlow.setTitle(text)` | Title in the module bar (desktop sidebar mode). |
-| `BloodFlow.openUrl(url)` | Opens `http(s)://` or `mailto:` links in the system browser. |
+| `BloodFlow.openUrl(url)` | Opens `http(s)://`, `mailto:` or `tel:` links with the system. |
+| `BloodFlow.files.download(name, url, { method, body, headers })` | *(app 1.1.0+)* The app downloads a URL straight to a file in the module's private folder (no size limit through the bridge, identifies as `BloodFlow/<version>`). Returns `{ status, bytes }`. |
+| `BloodFlow.files.write(name, data)` / `.read(name, as)` / `.list(prefix)` / `.remove(name)` / `.usage()` | *(1.1.0+)* Large data on disk, e.g. offline maps. `data` = string, ArrayBuffer or typed array; `as` = `'text'`, `'json'`, `'arrayBuffer'` or `'blob'`; `remove` also removes whole folders. Names: letters, digits, `. _ - /`. Files are deleted with the module's data. |
+| `BloodFlow.files.url(name)` | *(1.1.0+)* (sync) URL of a file for `fetch()`, `<img>`, `<video>`; served at `<module>/~files/<name>`. |
+| `BloodFlow.files.onProgress(fn)` | *(1.1.0+)* `fn({ name, received, total })` while `files.download` runs. |
+| `BloodFlow.net.fetch(url, { method, body, headers })` | *(1.1.0+)* Small web request made by the app (max 16 MB, no CORS limits, BloodFlow user agent). Returns `{ status, contentType, body, json() }`. |
+| `BloodFlow.location.available()` / `.get(opts)` / `.watch(fn, opts)` | *(1.1.0+)* GPS on Android/iOS (native), system location on desktop. `opts = { highAccuracy, timeout, maximumAge }`; `watch` resolves to a `stop()` function and calls `fn(position, error)`; position = `{ lat, lon, accuracy, altitude, altitudeAccuracy, heading, speed, timestamp }`. Watches stop automatically when the module or widget closes. |
 | `BloodFlow.close()` | Back to the module list. |
 | `BloodFlow.app()` | `{ version, platform, arch, mobile, portable }` |
+
+Use of the APIs marked *1.1.0+* requires `"minAppVersion": "1.1.0"` in the manifest.
 
 **CSS variables** set by the SDK (always use these): `--bf-bg`, `--bf-surface`, `--bf-surface-2`, `--bf-text`, `--bf-muted`, `--bf-border`, `--bf-accent`, `--bf-accent-text` (accent that is readable as text), `--bf-on-accent` (text on accent fills), `--bf-accent-2` (highlight/focus), `--bf-danger`, `--bf-success`, `--bf-font`, `--bf-radius`, and the layout insets `--bf-inset-top/-bottom/-left/-right`.
 
@@ -216,7 +224,7 @@ Where widgets appear:
 | --- | --- | --- |
 | **Widget board** on the Modules page | all | iframe of `entry`, created only while the board is visible |
 | **Desktop widgets** | Windows, macOS, Linux | a small borderless window that shows `entry`, on the desktop below other windows (or pinned on top). It is restored at start, and the app can start at sign-in with only widgets showing. |
-| **Home-screen widgets** | Android | a native Android widget drawn from `native.android.type`. Types: `clock` (live time and date, no updates needed); `text` (title, value, subtitle from `BloodFlow.widgets.update`); `countdown` (like `text`, with a live countdown to `endsAt`, a time in milliseconds since 1970). |
+| **Home-screen widgets** | Android | a native Android widget drawn from `native.android.type`. Types: `clock` (live time and date, no updates needed); `text` (title, value, subtitle from `BloodFlow.widgets.update`); `countdown` (like `text`, with a live countdown to `endsAt`, a time in milliseconds since 1970); `image` *(app 1.1.0+)* (a picture the module draws: `{ title, subtitle, image }`, where `image` is a PNG data URL, about 400×200 px, e.g. `canvas.toDataURL('image/png')`). |
 | iOS | (none native) | Apple allows home-screen widgets only through WidgetKit extensions, which need a paid Apple Developer account and signing. iOS uses the in-app widget board. |
 
 Widget page rules:
@@ -253,6 +261,11 @@ Declare settings in the manifest. When the module is installed, they appear auto
   - Any single colour can follow the parent, have its own value, or be linked to another colour (`"=bg"`).
   - Stored in `settings.theme.scopes`; resolved by `src/js/theme.js` (`paletteForScope`).
   - Every frame gets the palette of its own scope.
+- **App icon style** (Settings → Appearance → App icon): dark, light, OLED black or see-through.
+  - Android switches the launcher icon. The manifest has one `activity-alias` per style; `scripts/prepare-android.mjs` writes them.
+  - Windows and Linux change the window/taskbar icon, and macOS the Dock icon, while the app runs.
+  - iOS is not supported. Code: `src-tauri/src/appicon.rs`.
+- **System bars (Android)**: Android draws apps edge to edge. The native bridge measures the status bar, navigation bar and keyboard and sets `--sys-top/bottom/left/right`. The app's `--safe-*` variables use them, and the module area is padded by them, so modules never sit under the status bar.
 - **Navigation**:
   - Sidebar on desktop.
   - **Compact mode** on phones, tablets and narrow windows: one small menu button in a chosen screen corner opens a drawer, and the module bar is hidden so modules get the full screen.
@@ -339,7 +352,8 @@ bash tests/e2e/run-linux.sh         # 24 end-to-end checks of the real app (Linu
   - Linux: `~/.local/share/com.gmwester.bloodflow/`
   - Windows: `%APPDATA%\com.gmwester.bloodflow\`
   - macOS: `~/Library/Application Support/com.gmwester.bloodflow/`
-  - Folder contents: `modules/`, `module-data/`, `settings.json`, `shortcuts.json`, `desktop-widgets.json` and `cache/`.
+  - Folder contents: `modules/`, `module-data/` (SDK storage), `module-files/<id>/` (SDK files), `settings.json`, `shortcuts.json`, `desktop-widgets.json` and `cache/`.
+- **Network access for modules**: modules may fetch with normal web APIs, or ask the app to fetch through `BloodFlow.net.fetch` and `BloodFlow.files.download`, which can reach any http(s) URL. Respect the usage policies of public services: identify yourself (the app sends a BloodFlow user agent), keep requests small and serial, and back off on HTTP 429 or 503.
 - **Security model**: module iframes cannot reach Tauri IPC because the invoke key exists only in the main frame. The bridge in `src/js/bridge.js` takes the module id from the frame the app created, never from messages, so a module can only touch its own storage.
 - **Adding a backend command**:
   1. Write it in the right `src-tauri/src/*.rs` file.
@@ -392,22 +406,50 @@ Every module has one entry here. **AI agents: add your module's entry (copy the 
 - **Changelog:** 1.0.0: first release.
 
 ### BloodCalc (`bloodcalc`)
-- **Branch:** `bloodcalc`; **version:** 1.0.0; **licence:** GPL-2.0-only; **author:** GMWester
-- **What it does:** A calculator with `+ − × ÷ ^ %`, brackets, `√`, `pi`, `e`, `ans` and implied multiplication (`2(3)`, `2pi`). It does not use `eval`.
-  - Percent rules: `50+10%` = 55, `200*10%` = 20.
-  - Keyboard support.
-  - The history list is tappable to reuse results.
-- **Files:** `index.html`, `calc.js` (parser/formatter, `window.BloodCalc.evaluate(src, ans)` / `.format(v, { decimals, separator })`), `app.js`, `style.css`, `widget-calc.html`
-- **Widgets:** `quick`: "Quick calc" (wide; Android `text`). A one-line calculator that adds results to history; the Android widget shows the last result.
+- **Branch:** `bloodcalc`; **version:** 1.1.0; **licence:** GPL-2.0-only; **author:** GMWester
+- **What it does:** A scientific calculator and graphing tool with two tabs.
+  - **Calculate:**
+    - Expressions without `eval`; precedence and percent rules as before (`50+10%` = 55).
+    - Trigonometry in degrees or radians, with the toggle top right; hyperbolic functions, logs, roots.
+    - Integer functions: gcd, lcm, nCr, nPr, factorial and gamma, mod, isprime.
+    - Statistics; hex, octal and binary literals; bitwise operations.
+    - Variables `a = 5` and user functions `f(x) = …`.
+    - Calculus and solving: `diff`, `integ` (adaptive Simpson, also infinite ranges), `solve` (Newton plus bracketing), `sum` and `prod`; `x^2 = 2` solves directly.
+    - Whole results are also shown in HEX, OCT and BIN.
+  - **Graph:**
+    - Curve types: `y = f(x)`, `x = f(y)`, polar `r = f(θ)`, parametric `(x(t), y(t))`, and user functions.
+    - Pan, wheel and pinch zoom, and tracing.
+    - Automatic roots, extrema, y-intercepts and intersections.
+- **Files:**
+  - `index.html`, `app.js` (UI), `style.css`, `widget-calc.html`
+  - `calc.js`, the engine (`window.BloodCalc`):
+    - `run(src, env)` returns `{ kind: 'value'|'assign'|'fdef'|'solve', value, name }`
+    - `evaluate(src, ans, env)`, `compileGraph(src, env)` returns `{ kind, fn }`
+    - `format(v, { decimals, separator })`, `bases(v)`, `parse(src)`
+    - `env = { vars, funcs, angle: 'rad'|'deg', ans }`
+  - `graph.js`, the canvas graph (`window.BloodGraph`)
+- **Widgets:** `quick`: "Quick calc" (wide; Android `text`). A one-line calculator using the stored variables, functions and angle unit; the Android widget shows the last result.
 - **Settings:**
-  - `decimals` (number 0–15, default 10): maximum decimal places shown
-  - `separator` (toggle, default false): group thousands with commas
-  - `keepHistory` (toggle, default true)
+  - `decimals` (number 0–15, default 10)
+  - `separator` (toggle, false)
+  - `keepHistory` (toggle, true)
+  - `showBases` (toggle, true)
+  - `graphGrid` (toggle, true)
+  - `keyPoints` (toggle, true)
+  - `paramRange` (number, default 6.2832): t/θ range for polar and parametric curves
 - **Storage keys:**
-  - `history`: array of `{ e: expression, v: number }`, newest first, max 100
-  - `ans`: last result
-- **Platform notes:** none
-- **Changelog:** 1.0.0: first release.
+  - `history`: array of `{ e, v, label?, note? }`, newest first, max 200
+  - `ans`: number
+  - `vars`: `{ name: number }`
+  - `funcs`: `{ name: "f(x) = …" }` (source, re-parsed on load)
+  - `angle`: `'rad'` or `'deg'`
+  - `tab`: `'calc'` or `'graph'`
+  - `sci`: bool
+  - `graph`: `{ list: [{ src, on }], view: { cx, cy, scale }, keyPoints }`
+- **Platform notes:** none. The keyboard button (⌨) switches the input to the on-screen keyboard on phones.
+- **Changelog:**
+  - 1.1.0: graphing; new maths engine; scientific keypad; variables and functions; calculus; bases; statistics.
+  - 1.0.0: first release.
 
 ### BloodClock (`bloodclock`)
 - **Branch:** `bloodclock`; **version:** 1.0.0; **licence:** GPL-2.0-only; **author:** GMWester
@@ -431,3 +473,66 @@ Every module has one entry here. **AI agents: add your module's entry (copy the 
   - `tab`: `timers` or `stopwatch`
 - **Platform notes:** vibration only where `navigator.vibrate` exists (Android).
 - **Changelog:** 1.0.0: first release.
+
+### BleedingMaps (`bleedingmaps`)
+- **Branch:** `bleedingmaps`; **version:** 1.0.0; **licence:** GPL-2.0-only; **author:** GMWester; **minAppVersion:** 1.1.0 (uses `files`, `net`, `location`)
+- **What it does:** Offline OpenStreetMap maps.
+  - The user selects an area (a draggable box, the visible area, or 2/5/20 km around them) and the kinds of data to download (`BM.CATEGORIES`: roads, paths, transit, water, land use, leisure, buildings, addresses, places, amenities, shops, tourism, health, offices, boundaries, utilities, aeroways, barriers, or "everything" `nwr[~"."~"."]`).
+  - Data comes from Overpass in grid tiles. Tile size depends on data density (`BM.tileStep`). Tiles that are too large (Overpass `remark` runtime error, or HTTP 400) are split into quarters. Busy servers (HTTP 429/503/504) get backoff. Requests are sent one at a time with a 1 s pause, and downloads resume where they stopped.
+  - Features:
+    - canvas vector map in light and dark styles (follows the BloodFlow theme)
+    - world base map (Natural Earth 1:50m, `data/world.json`)
+    - sea areas built from OSM coastlines per tile (`js/water.js`)
+    - labels with collision avoidance
+    - GPS location and follow mode; long-press "I'm here" for manual location
+    - offline search over all named features, plus world cities, plus optional Nominatim on Enter
+    - tap any feature to see all its OSM tags
+    - saved places
+    - offline routing for foot, bike, car and wheelchair, with turn-by-turn steps, live navigation and re-routing
+    - OSM update checks: a `nwr(newer:"ts");out count;` request per area, then per tile; only changed tiles are downloaded again, on a weekly/monthly/manual schedule
+- **Files:**
+  - `index.html`, `widget.html`, `style.css`, `data/world.json`
+  - `js/geo.js`: Mercator helpers; integer coordinates `X = round(x·2^26)`
+  - `js/categories.js`: data categories, Overpass selectors, feature classes, styles
+  - `js/tiles.js`: query building, `processTile`, `downloadRegion`, update checks, server list
+  - `js/water.js`: sea polygons from coastlines
+  - `js/render.js`: `BM.MapView` and `BM.decodeTile`
+  - `js/route.js`: `BM.buildGraph`, `BM.route`, `BM.MODES`
+  - `js/app.js`: UI
+  - `js/widget.js`: the widget
+- **Tile file format** (`files: tiles/<regionId>/<tileKey>.json`):
+  - The file is `{ v: 1, key, bbox, ts, ox, oy, f: [[id, class, g, rings, tags]], refs }`.
+    - `id`: `n|w|r` plus the OSM id.
+    - `g`: 0 point, 1 line, 2 area.
+    - `rings`: delta-encoded integer coordinates relative to `(ox, oy)`.
+    - `tags`: all OSM tags.
+    - `ts`: Overpass `timestamp_osm_base`, used for updates.
+    - `refs`: tiles holding big shared features. Features larger than 4 tiles are stored once per area; the owners are listed in `files: regions/<id>/owners.json`.
+  - Search index: `files: regions/<id>/names.json` = `{ tileKey: [[name, class, lon, lat, id]] }`.
+- **Widgets:** `around-me`: "Around you" (wide; Android `image`). A live map around the GPS position at the `widgetZoom` setting. On Android it is a PNG snapshot sent by the widget page or the module every ~2 minutes, or after moving 150 m, while they run.
+- **Settings:**
+  - `units` (metric/imperial)
+  - `defaultMode` (foot/bike/car/wheelchair)
+  - `highAccuracy` (toggle, true)
+  - `labels` (toggle, true)
+  - `updateCheck` (weekly/monthly/off)
+  - `onlineSearch` (toggle, true)
+  - `server` (main/kumi/mailru/custom)
+  - `customServer` (text): custom Overpass URL
+  - `widgetZoom` (number 12–18, default 16)
+- **Storage keys:**
+  - `regions`: `[{ id, name, bbox, cats, step, created, updated, bytes, changes, error, tiles: { key: { key, bbox, done, bytes, ts, count } } }]`
+  - `favorites`: `[{ id, name, lat, lon, note, created }]`
+  - `view`: `{ lon, lat, z }`
+  - `lastCats`: last chosen categories
+  - `lastUpdateCheck`: ms timestamp
+- **Platform notes:**
+  - Location: native GPS on Android/iOS. On desktop it uses Windows Location, macOS Core Location or Linux GeoClue; WebKitGTK geolocation is allowed by the app.
+  - Downloads run only while the module is open (modules unload when closed); unfinished areas offer "Continue" on the next start.
+  - The Android home-screen widget can only refresh while BloodFlow runs.
+- **Data licence:** map data © OpenStreetMap contributors (ODbL); attribution is shown on the map. Natural Earth is public domain.
+- **Testing:** the session that built this used a mock Overpass server fed with a real OSM extract.
+  - Get the extract: `pyrosm` ships `Helsinki.osm.pbf`.
+  - Point the module at the mock: set the `customServer` setting to the mock's URL.
+- **Changelog:** 1.0.0: first release.
+

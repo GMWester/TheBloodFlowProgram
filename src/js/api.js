@@ -4,8 +4,8 @@
 const T = window.__TAURI__;
 export const inTauri = !!(T && T.core);
 
-export async function invoke(cmd, args = {}) {
-  if (inTauri) return T.core.invoke(cmd, args);
+export async function invoke(cmd, args = {}, options) {
+  if (inTauri) return options ? T.core.invoke(cmd, args, options) : T.core.invoke(cmd, args);
   return mock(cmd, args);
 }
 

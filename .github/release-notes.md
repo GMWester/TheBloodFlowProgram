@@ -1,5 +1,13 @@
 The BloodFlow Program: a small app hub. Install it, then add the modules you need from **Library** inside the app.
 
+## What's new in 1.1.0
+
+- New module **BleedingMaps**: offline OpenStreetMap maps with GPS. Download only the regions and kinds of map data you choose, search offline, save favourite places, get walking, cycling, driving and wheelchair directions, and update downloaded areas when OpenStreetMap changes. Includes an "Around you" widget.
+- **BloodCalc 1.1.0**: graphing (y = …, x = …, polar and parametric curves, with roots, minima, maxima and intersections marked) and more advanced maths (variables, your own functions, derivatives, integrals, equation solving, series, statistics, number bases and bitwise functions).
+- Android: modules are no longer drawn under the status bar; the launcher icon is no longer cropped and has no white background.
+- New setting **Appearance → App icon**: dark, light, OLED or see-through (where the platform supports it).
+- Modules can now store large files, download directly to disk, make network requests through the app and read the device location.
+
 ## Which file do I download?
 
 | Device | Installer | Portable (no install, data stays next to the app) |
