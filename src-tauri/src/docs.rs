@@ -50,6 +50,9 @@ pub struct DocInfo {
     pub folder: bool,
     pub writable: bool,
     pub url: String,
+    /// URL for <video> and <audio>: the same file where the system's media player can read
+    /// it (Linux: a loopback port, see stream.rs). Same as `url` elsewhere.
+    pub stream: String,
     /// Full path on desktops (shown to the user, e.g. in a title bar); null on phones.
     pub path: Option<String>,
 }
@@ -66,6 +69,8 @@ pub struct FolderItem {
     pub mime: String,
     pub kind: String,
     pub url: String,
+    /// URL for <video> and <audio> (see DocInfo::stream).
+    pub stream: String,
 }
 
 fn secs(t: std::io::Result<SystemTime>) -> u64 {
@@ -101,6 +106,17 @@ pub fn doc_url(token: &str, name: &str) -> String {
 fn folder_item_url(token: &str, rel: &str) -> String {
     let parts: Vec<String> = rel.split('/').map(encode_segment).collect();
     format!("{}/_doc/{}/{}", protocol::BASE_URL, token, parts.join("/"))
+}
+
+/// Where media elements read a shared file (Linux: the loopback server; otherwise `url`).
+fn stream_url(token: &str, rel: &str) -> String {
+    match crate::stream::base() {
+        Some(base) => {
+            let parts: Vec<String> = rel.split('/').map(encode_segment).collect();
+            format!("{}/_doc/{}/{}", base, token, parts.join("/"))
+        }
+        None => folder_item_url(token, rel),
+    }
 }
 
 impl DocStore {
@@ -140,6 +156,7 @@ fn info_for(token: &str, e: &DocEntry) -> DocInfo {
         folder: e.folder,
         writable: e.writable,
         url: if e.folder { folder_item_url(token, "") } else { doc_url(token, &e.name) },
+        stream: if e.folder { folder_item_url(token, "") } else { stream_url(token, &e.name) },
         path: if cfg!(mobile) { None } else { Some(e.path.to_string_lossy().to_string()) },
     }
 }
@@ -482,6 +499,7 @@ fn list_dir(root: &Path, rel: &str, token: &str) -> Result<Vec<FolderItem>, Stri
             mime: if meta.is_dir() { "inode/directory".into() } else { mime::for_name(&name).to_string() },
             kind: if meta.is_dir() { "folder".into() } else { mime::kind_of(&name).to_string() },
             url: folder_item_url(token, &path),
+            stream: stream_url(token, &path),
             folder: meta.is_dir(),
             size: meta.len(),
             modified: secs(meta.modified()),
@@ -545,6 +563,7 @@ pub async fn doc_folder_scan<R: Runtime>(
                     mime: mime::for_name(&name).to_string(),
                     kind: kind.to_string(),
                     url: folder_item_url(&token, &path),
+                    stream: stream_url(&token, &path),
                     folder: false,
                     size: meta.len(),
                     modified: secs(meta.modified()),

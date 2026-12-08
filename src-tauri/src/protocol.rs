@@ -67,7 +67,7 @@ fn ok(bytes: Vec<u8>, mime: &str, request: &Request<Vec<u8>>) -> Response<Vec<u8
     builder.status(StatusCode::OK).body(bytes).unwrap()
 }
 
-fn parse_range(value: &str, len: u64) -> Option<(u64, u64)> {
+pub(crate) fn parse_range(value: &str, len: u64) -> Option<(u64, u64)> {
     if len == 0 {
         return None;
     }

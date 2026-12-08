@@ -31,7 +31,7 @@
  *   BloodFlow.files.download(name, url, { method, body, headers }) -> { status, bytes }
  *                                     the app downloads straight to disk (no size limit
  *                                     through the bridge, identifies as BloodFlow)
- *   BloodFlow.files.write(name, data) string, ArrayBuffer or typed array
+ *   BloodFlow.files.write(name, data) string, ArrayBuffer or typed array (Blob: app 1.2.1+)
  *   BloodFlow.files.read(name, as)    as = 'text' (default) | 'json' | 'arrayBuffer' | 'blob'
  *   BloodFlow.files.url(name)         (sync) URL to use with fetch(), <img>, <video>, ...
  *   BloodFlow.files.list(prefix)      -> [{ name, bytes, modified }]
@@ -41,7 +41,10 @@
  *   Names: letters, digits, . _ - and / for folders, e.g. "tiles/r1/60_24.json".
  * Documents (the user's own files; app 1.2.0+). A document is
  *   { token, name, mime, kind: 'image'|'video'|'audio'|'model'|'folder'|'', size, modified,
- *     url, writable, folder, path }   url works with fetch(), <img>, <video> (seeking works).
+ *     url, stream, writable, folder, path }   url works with fetch(), <img>, <video> (seeking
+ *                                     works). For <video>/<audio> use `doc.stream || doc.url`
+ *                                     (app 1.2.1+: Linux plays media only from stream, a
+ *                                     loopback address; elsewhere stream equals url).
  *   BloodFlow.files.pick({ accept: ['image/*', '.bgsi'], multiple, folder, title }) -> [doc]
  *   BloodFlow.files.saveAs(data, { name: 'Picture.bgsi', types: [{ name, extensions: ['bgsi'] }] })
  *                                     -> doc, or null when the user cancelled
@@ -55,7 +58,7 @@
  *   BloodFlow.files.keep(doc, name)   copy a document into this module's files
  *   BloodFlow.files.share(name)       -> doc for one of this module's files
  *   BloodFlow.files.folder.list(doc, path) / .scan(doc, kinds, limit) -> [{ name, path, url,
- *                                     folder, size, modified, mime, kind }]
+ *                                     stream (1.2.1+), folder, size, modified, mime, kind }]
  *   BloodFlow.files.folder.open(doc, path) -> doc for a file in the folder (app 1.2.1+), to use
  *                                     with media.decodeImage, files.openWith or files.saveTo
  *   BloodFlow.files.remember(doc) / .remembered() -> [doc] / .forget(doc)   (app 1.2.1+)
@@ -349,7 +352,7 @@
         opts = opts || {};
         return call('files.download', { name: name, url: url, method: opts.method, body: opts.body, headers: opts.headers });
       },
-      write: function (name, data) { return call('files.write', { name: name, data: data }); },
+      write: function (name, data) { return toPayload(data).then(function (bytes) { return call('files.write', { name: name, data: bytes }); }); },
       read: function (name, as) {
         return fetch(window.BloodFlow.files.url(name) + '?t=' + Date.now()).then(function (r) {
           if (!r.ok) throw new Error('File not found: ' + name);

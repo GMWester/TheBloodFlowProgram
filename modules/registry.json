@@ -3,6 +3,10 @@
   "repository": "GMWester/TheBloodFlowProgram",
   "modules": [
     {
+      "id": "bleedinggallery",
+      "branch": "bleedinggallery"
+    },
+    {
       "id": "bleedingmaps",
       "branch": "bleedingmaps"
     },

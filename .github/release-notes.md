@@ -1,12 +1,12 @@
 The BloodFlow Program: a small app hub. Install it, then add the modules you need from **Library** inside the app.
 
-## What's new in 1.2.0
+## What's new in 1.2.1
 
-- **Updates install inside the app** on Windows, macOS, Linux (AppImage, .deb, .rpm), Android and portable copies: Settings → Updates downloads, checks and installs the new version and restarts. Your modules and data stay. (This works for updates after 1.2.0; iPhone/iPad still get a link.)
-- **Windows installer:** choose to install for everyone who uses the computer or only for you.
-- **Open files with BloodFlow:** double-click, "Open with" or share a file and BloodFlow opens it in the module that handles it (Settings → Files lets you choose). BloodFlow documents show their picture as the thumbnail in Explorer, Finder and Linux file managers, with a film-strip frame and the BloodFlow star.
-- **New module BloodGraphics (preview):** turns any picture into vector shapes by linking same-coloured pixels at their centres, and saves compact .bgsi documents (also exports SVG). The full vector editor follows.
-- **For modules:** file open/save dialogs, files opened from outside, camera and microphone, screenshots and screen recording, the phone's photo library, and the system's picture decoders (HEIC, camera RAW ...).
+- **New module BleedingGallery:** one gallery for photos, videos, music, 3D models and drawings, from your phone's library, your Pictures/Videos/Music folders and any folder you add. It is also the viewer BloodFlow opens these files in: zoom and photo details, video and music playback, 3D models of many formats (glTF, OBJ, STL, FBX, USDZ, Blender .blend and more) with animations, and conversion between 3D formats.
+- **BloodGraphics 1.0:** the full vector editor (drawing tools, layers, rulers, symmetry, bones, shape keys, exports). Pictures, screenshots and camera photos convert into vectors that are identical to the original at 1:1. Update it from **Library**.
+- **Linux:** videos and music in your folders now play inside modules.
+- **Fixes:** a file opened with BloodFlow while it was starting is no longer lost; folders you add to a module can be kept after a restart; files inside shared folders can be handed to other modules; 32-bit ARM Linux packages update inside the app.
+- **For modules:** `doc.stream` for `<video>`/`<audio>`, `files.folder.open`, `files.remember`, and `files.write` accepts Blobs.
 
 ## Which file do I download?
 

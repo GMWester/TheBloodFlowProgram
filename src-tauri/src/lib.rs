@@ -18,6 +18,7 @@ mod paths;
 mod protocol;
 mod settings;
 mod shortcuts;
+mod stream;
 mod update;
 mod widgets;
 
@@ -320,6 +321,8 @@ pub fn run() {
             });
             app.manage(update::UpdateState::default());
             app.manage(docs::DocStore::default());
+            // before any document is shared: their stream URLs point at it (Linux)
+            stream::start(app.handle());
             #[cfg(desktop)]
             update::cleanup_after_update();
             app.manage(capture::CaptureState::default());
