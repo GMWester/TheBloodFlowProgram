@@ -27,8 +27,20 @@ pub const MODEL_EXTS: &[&str] = &[
     "step", "stp", "gcode", "bvh", "pmx", "pmd",
 ];
 
+/// BloodFlow documents saved as "name.bgsi.png" (so phones' file managers and galleries show
+/// their picture) count as BloodFlow documents.
+pub const PNG_WRAPPED: &[&str] = &["bgsi", "bgmm", "bmproj"];
+
 pub fn ext_of(name: &str) -> String {
     let n = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let lower = n.to_ascii_lowercase();
+    if let Some(stem) = lower.strip_suffix(".png") {
+        if let Some((s, inner)) = stem.rsplit_once('.') {
+            if !s.is_empty() && PNG_WRAPPED.contains(&inner) {
+                return inner.to_string();
+            }
+        }
+    }
     match n.rsplit_once('.') {
         Some((stem, ext)) if !stem.is_empty() => ext.to_ascii_lowercase(),
         _ => String::new(),
@@ -230,6 +242,15 @@ pub fn kind_of(name: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn png_wrapped_documents() {
+        assert_eq!(super::ext_of("Photo 1.bgsi.png"), "bgsi");
+        assert_eq!(super::ext_of("dir/Model.BGMM.PNG"), "bgmm");
+        assert_eq!(super::ext_of("x.png"), "png");
+        assert_eq!(super::ext_of(".bgsi.png"), "png");
+        assert_eq!(super::kind_of("a.bgsi.png"), "image");
+    }
+
     use super::*;
 
     #[test]

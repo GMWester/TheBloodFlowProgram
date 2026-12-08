@@ -19,6 +19,81 @@ pub fn files_root(state: &AppState, id: &str) -> PathBuf {
     state.paths.root.join("module-files").join(id)
 }
 
+/// "[137,80,78,71]" -> the bytes, when the text is nothing but a JSON list of byte values.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn number_list(b: &[u8]) -> Option<Vec<u8>> {
+    let mut i = 0;
+    while i < b.len() && b[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    if b.get(i) != Some(&b'[') {
+        return None;
+    }
+    let mut out = Vec::with_capacity(b.len() / 3);
+    let mut v: i32 = -1;
+    let mut closed = false;
+    for &c in &b[i + 1..] {
+        if closed {
+            if !c.is_ascii_whitespace() {
+                return None;
+            }
+        } else if c.is_ascii_digit() {
+            v = if v < 0 { 0 } else { v * 10 } + (c - b'0') as i32;
+            if v > 255 {
+                return None;
+            }
+        } else if c == b',' || c == b']' {
+            if v < 0 {
+                if c == b']' && out.is_empty() {
+                    closed = true;
+                    continue;
+                }
+                return None;
+            }
+            out.push(v as u8);
+            v = -1;
+            closed = c == b']';
+        } else if !c.is_ascii_whitespace() {
+            return None;
+        }
+    }
+    (closed && !out.is_empty()).then_some(out)
+}
+
+/// BloodFlow 1.2.1 and older wrote module files on Android as a text list of numbers
+/// ("[137,80,78,...]", the way Tauri sends bytes there). Turns them back into bytes, once.
+#[cfg(target_os = "android")]
+pub fn repair_number_lists(state: &AppState) {
+    use std::io::Read;
+    let root = state.paths.root.join("module-files");
+    let marker = root.join(".lists-repaired");
+    if marker.exists() {
+        return;
+    }
+    fn visit(dir: &Path) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                visit(&p);
+                continue;
+            }
+            let mut head = [0u8; 2];
+            let looks = std::fs::File::open(&p).and_then(|mut f| f.read_exact(&mut head)).is_ok()
+                && head[0] == b'['
+                && head[1].is_ascii_digit();
+            if looks {
+                if let Some(bytes) = std::fs::read(&p).ok().and_then(|b| number_list(&b)) {
+                    let _ = crate::paths::write_atomic(&p, &bytes);
+                }
+            }
+        }
+    }
+    visit(&root);
+    let _ = std::fs::create_dir_all(&root);
+    let _ = std::fs::write(marker, b"1");
+}
+
 /// "tiles/r1/60_24.json" -> safe path inside the module's folder.
 pub fn file_path(state: &AppState, id: &str, name: &str) -> Result<PathBuf, String> {
     if !modules::valid_id(id) {
@@ -139,7 +214,11 @@ pub async fn module_file_download<R: Runtime>(
 /// Write a module file. Raw body = file bytes; headers `x-bf-module` and `x-bf-name`
 /// (URL-encoded) say where. Sent from the app's bridge, never directly by modules.
 #[tauri::command]
-pub fn module_file_write(state: State<'_, AppState>, request: tauri::ipc::Request<'_>) -> Result<u64, String> {
+pub fn module_file_write<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<u64, String> {
     let header = |k: &str| {
         request
             .headers()
@@ -151,11 +230,7 @@ pub fn module_file_write(state: State<'_, AppState>, request: tauri::ipc::Reques
     let id = header("x-bf-module")?;
     let name = header("x-bf-name")?;
     let target = file_path(&state, &id, &name)?;
-    let bytes: Vec<u8> = match request.body() {
-        tauri::ipc::InvokeBody::Raw(b) => b.clone(),
-        tauri::ipc::InvokeBody::Json(serde_json::Value::String(s)) => s.clone().into_bytes(),
-        tauri::ipc::InvokeBody::Json(v) => v.to_string().into_bytes(),
-    };
+    let bytes = crate::docs::body_bytes(&app, &request)?;
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -260,6 +335,18 @@ pub async fn module_http(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn number_lists() {
+        assert_eq!(super::number_list(b"[137,80, 78,71]"), Some(vec![137, 80, 78, 71]));
+        assert_eq!(super::number_list(b" [0]\n"), Some(vec![0]));
+        assert_eq!(super::number_list(b"[256]"), None);
+        assert_eq!(super::number_list(b"[1,,2]"), None);
+        assert_eq!(super::number_list(b"[1,2"), None);
+        assert_eq!(super::number_list(b"{\"a\":1}"), None);
+        assert_eq!(super::number_list(b"[1.5]"), None);
+        assert_eq!(super::number_list(b"[]"), None);
+    }
+
     #[test]
     fn names() {
         let ok = |n: &str| crate::modules::safe_relative(n).is_some() && n.chars().all(|c| c.is_ascii_alphanumeric() || "._-/ ".contains(c));

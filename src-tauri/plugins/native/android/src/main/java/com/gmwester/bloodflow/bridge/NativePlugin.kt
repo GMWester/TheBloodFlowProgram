@@ -18,7 +18,9 @@ import android.media.MediaMetadataRetriever
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Process
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.Settings
 import android.provider.OpenableColumns
@@ -63,7 +65,7 @@ class IdArgs {
 
 @TauriPlugin(
     permissions = [
-        Permission(strings = [Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO], alias = "mediaNew"),
+        Permission(strings = [Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO], alias = "mediaNew"),
         Permission(strings = [Manifest.permission.READ_EXTERNAL_STORAGE], alias = "mediaOld"),
         Permission(strings = [Manifest.permission.RECORD_AUDIO], alias = "microphone"),
     ]
@@ -84,6 +86,10 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
     override fun load(webView: WebView) {
         super.load(webView)
         this.webView = webView
+        // The page itself never zooms: pinching belongs to the module (pictures, drawings, maps).
+        webView.settings.setSupportZoom(false)
+        webView.settings.builtInZoomControls = false
+        webView.settings.displayZoomControls = false
         capture(activity.intent)
         watchInsets(webView)
     }
@@ -446,11 +452,11 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(ret)
     }
 
-    // ------------------------------------------------------------ photo and video library
+    // ------------------------------------------------------------ photo, video and music library
 
     private fun granted(p: String) = ContextCompat.checkSelfPermission(activity, p) == PackageManager.PERMISSION_GRANTED
 
-    private fun hasMediaPermission(): Boolean =
+    private fun visualGranted(): Boolean =
         if (Build.VERSION.SDK_INT >= 33) {
             granted(Manifest.permission.READ_MEDIA_IMAGES) || granted(Manifest.permission.READ_MEDIA_VIDEO) ||
                 (Build.VERSION.SDK_INT >= 34 && granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))
@@ -458,9 +464,81 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
             granted(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
 
+    private fun audioGranted(): Boolean =
+        if (Build.VERSION.SDK_INT >= 33) granted(Manifest.permission.READ_MEDIA_AUDIO) else granted(Manifest.permission.READ_EXTERNAL_STORAGE)
+
+    /** Only some photos and videos were allowed (Android 14+ "Select photos"). */
+    private fun visualPartial(): Boolean =
+        Build.VERSION.SDK_INT >= 34 && !granted(Manifest.permission.READ_MEDIA_IMAGES) && !granted(Manifest.permission.READ_MEDIA_VIDEO) &&
+            granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+
+    /** "All files" access: every file in shared storage, not only photos, videos and music. */
+    private fun allFiles(): Boolean =
+        if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        else Build.VERSION.SDK_INT < 29 && granted(Manifest.permission.READ_EXTERNAL_STORAGE)
+
+    private fun accessInfo(): JSObject {
+        val ret = JSObject()
+        ret.put("media", if (visualPartial()) "partial" else if (visualGranted()) "granted" else "denied")
+        ret.put("audio", audioGranted())
+        ret.put("allFiles", allFiles())
+        ret.put("allFilesPossible", Build.VERSION.SDK_INT >= 30)
+        return ret
+    }
+
+    @Command
+    fun mediaAccess(invoke: Invoke) {
+        invoke.resolve(accessInfo())
+    }
+
+    /**
+     * Ask for the library permissions (or, with allFiles, open Android's "All files access"
+     * page for BloodFlow). Once Android stops asking (denied twice), the app's settings page
+     * opens instead. Resolves with the same answer as mediaAccess.
+     */
+    @Command
+    fun mediaRequestAccess(invoke: Invoke) {
+        val args = invoke.getArgs()
+        if (args.optBoolean("allFiles", false) && Build.VERSION.SDK_INT >= 30) {
+            if (Environment.isExternalStorageManager()) { invoke.resolve(accessInfo()); return }
+            val intent = try {
+                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + activity.packageName))
+            } catch (e: Exception) { Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION) }
+            activity.runOnUiThread {
+                try { startActivityForResult(invoke, intent, "accessSettingsResult") }
+                catch (e: Exception) { startActivityForResult(invoke, Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), "accessSettingsResult") }
+            }
+            return
+        }
+        if (args.optBoolean("settings", false)) {
+            openAppDetails(invoke, activity.packageName)
+            return
+        }
+        if (visualGranted() && audioGranted() && !visualPartial()) { invoke.resolve(accessInfo()); return }
+        activity.runOnUiThread { requestPermissionForAlias(if (Build.VERSION.SDK_INT >= 33) "mediaNew" else "mediaOld", invoke, "accessPermissionResult") }
+    }
+
+    @PermissionCallback
+    fun accessPermissionResult(invoke: Invoke) {
+        invoke.resolve(accessInfo())
+    }
+
+    @ActivityCallback
+    fun accessSettingsResult(invoke: Invoke, result: ActivityResult) {
+        invoke.resolve(accessInfo())
+    }
+
+    private fun openAppDetails(invoke: Invoke, pkg: String) {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+        activity.runOnUiThread {
+            try { startActivityForResult(invoke, intent, "accessSettingsResult") }
+            catch (e: Exception) { invoke.reject(e.message ?: "The settings could not be opened") }
+        }
+    }
+
     @Command
     fun mediaQuery(invoke: Invoke) {
-        if (!hasMediaPermission()) {
+        if (!visualGranted() && !audioGranted() && !allFiles()) {
             activity.runOnUiThread { requestPermissionForAlias(if (Build.VERSION.SDK_INT >= 33) "mediaNew" else "mediaOld", invoke, "mediaPermissionResult") }
             return
         }
@@ -469,8 +547,8 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
 
     @PermissionCallback
     fun mediaPermissionResult(invoke: Invoke) {
-        if (hasMediaPermission()) Thread { doMediaQuery(invoke) }.start()
-        else invoke.reject("Allow BloodFlow to see your photos and videos to show them here")
+        if (visualGranted() || audioGranted() || allFiles()) Thread { doMediaQuery(invoke) }.start()
+        else invoke.reject("Allow BloodFlow to see your photos, videos and music to show them here")
     }
 
     private fun doMediaQuery(invoke: Invoke) {
@@ -478,17 +556,29 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
             val args = invoke.getArgs()
             val kinds = args.optJSONArray("kinds") ?: JSONArray()
             val wanted = (0 until kinds.length()).map { kinds.getString(it) }
-            val images = wanted.isEmpty() || wanted.contains("image")
-            val videos = wanted.isEmpty() || wanted.contains("video")
+            fun want(k: String) = wanted.isEmpty() || wanted.contains(k)
             val offset = args.optInt("offset", 0).coerceAtLeast(0)
             val limit = args.optInt("limit", 200).coerceIn(1, 500)
             val types = ArrayList<String>()
-            if (images) types.add(MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString())
-            if (videos) types.add(MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString())
+            if (want("image") && (visualGranted() || allFiles())) types.add(MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString())
+            if (want("video") && (visualGranted() || allFiles())) types.add(MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString())
+            if (want("audio") && (audioGranted() || allFiles())) types.add(MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO.toString())
+            // Other files (BloodFlow documents, 3D models) are only visible with "All files" access.
+            val others = (0 until (args.optJSONArray("extensions")?.length() ?: 0))
+                .map { args.getJSONArray("extensions").getString(it).lowercase().filter { ch -> ch.isLetterOrDigit() } }
+                .filter { it.isNotEmpty() }
+            val parts = ArrayList<String>()
+            val params = ArrayList<String>()
+            if (types.isNotEmpty()) parts.add("${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (${types.joinToString(",")})")
+            if (others.isNotEmpty() && allFiles()) {
+                val like = others.joinToString(" OR ") { "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?" }
+                others.forEach { params.add("%.$it") }
+                parts.add("(${MediaStore.Files.FileColumns.MEDIA_TYPE} = ${MediaStore.Files.FileColumns.MEDIA_TYPE_NONE} AND ($like))")
+            }
             val items = JSONArray()
-            if (types.isNotEmpty()) {
-                val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (${types.joinToString(",")})"
-                activity.contentResolver.query(MediaStore.Files.getContentUri("external"), null, selection, null,
+            if (parts.isNotEmpty()) {
+                val selection = parts.joinToString(" OR ")
+                activity.contentResolver.query(MediaStore.Files.getContentUri("external"), null, selection, params.toTypedArray(),
                     "${MediaStore.MediaColumns.DATE_MODIFIED} DESC")?.use { c ->
                     fun col(n: String) = c.getColumnIndex(n)
                     val iId = col(MediaStore.MediaColumns._ID)
@@ -506,17 +596,23 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
                     if (offset == 0 || c.moveToPosition(offset - 1)) {
                         while (items.length() < limit && c.moveToNext()) {
                             val id = c.getLong(iId)
-                            val video = iType >= 0 && c.getInt(iType) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
-                            val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                            val type = if (iType >= 0) c.getInt(iType) else MediaStore.Files.FileColumns.MEDIA_TYPE_NONE
+                            val base = when (type) {
+                                MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                                MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                                MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                                else -> MediaStore.Files.getContentUri("external")
+                            }
                             val o = JSONObject()
                             o.put("uri", ContentUris.withAppendedId(base, id).toString())
+                            // Without a readable path the app copies the file from its uri when it is opened.
                             if (iData >= 0) c.getString(iData)?.let { if (File(it).canRead()) o.put("path", it) }
                             o.put("name", if (iName >= 0) c.getString(iName) ?: "file" else "file")
                             if (iMime >= 0) o.put("mime", c.getString(iMime) ?: "")
                             if (iSize >= 0) o.put("size", c.getLong(iSize))
                             val modified = if (iMod >= 0) c.getLong(iMod) else 0L
                             o.put("modified", modified)
-                            o.put("taken", if (iTaken >= 0 && !c.isNull(iTaken)) c.getLong(iTaken) / 1000 else modified)
+                            o.put("taken", if (iTaken >= 0 && !c.isNull(iTaken) && c.getLong(iTaken) > 0) c.getLong(iTaken) / 1000 else modified)
                             if (iW >= 0) o.put("width", c.getInt(iW))
                             if (iH >= 0) o.put("height", c.getInt(iH))
                             if (iDur >= 0 && !c.isNull(iDur)) o.put("duration", c.getLong(iDur) / 1000.0)
@@ -528,10 +624,100 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
             }
             val ret = JSObject()
             ret.put("items", items)
+            ret.put("access", accessInfo())
             invoke.resolve(ret)
         } catch (e: Exception) {
             invoke.reject(e.message ?: "Could not read the photo library")
         }
+    }
+
+    // ------------------------------------------------------------ folders
+
+    /** Pick a folder; answers its real path (phone storage or memory card) when there is one. */
+    @Command
+    fun pickFolder(invoke: Invoke) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        activity.runOnUiThread { startActivityForResult(invoke, intent, "folderResult") }
+    }
+
+    @ActivityCallback
+    fun folderResult(invoke: Invoke, result: ActivityResult) {
+        val ret = JSObject()
+        val uri = result.data?.data
+        if (result.resultCode == Activity.RESULT_OK && uri != null) {
+            try { activity.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (e: Exception) { }
+            ret.put("uri", uri.toString())
+            treePath(uri)?.let { ret.put("path", it) }
+            ret.put("name", try { DocumentsContract.getTreeDocumentId(uri).substringAfter(':').substringAfterLast('/').ifEmpty { "Phone" } } catch (e: Exception) { "Folder" })
+        }
+        invoke.resolve(ret)
+    }
+
+    /** "primary:DCIM/Camera" -> /storage/emulated/0/DCIM/Camera; memory cards: /storage/<id>/... */
+    private fun treePath(uri: Uri): String? {
+        if (uri.authority != "com.android.externalstorage.documents") return null
+        return try {
+            val id = DocumentsContract.getTreeDocumentId(uri)
+            val volume = id.substringBefore(':')
+            val rel = id.substringAfter(':', "")
+            val base = if (volume.equals("primary", true)) Environment.getExternalStorageDirectory().absolutePath else "/storage/$volume"
+            if (rel.isEmpty()) base else "$base/$rel"
+        } catch (e: Exception) { null }
+    }
+
+    /** Standard folders of the phone's storage, for "All files" access. */
+    @Command
+    fun storageFolders(invoke: Invoke) {
+        val ret = JSObject()
+        val list = JSONArray()
+        if (allFiles()) {
+            val root = Environment.getExternalStorageDirectory()
+            for ((id, dir) in listOf(
+                "camera" to Environment.DIRECTORY_DCIM, "pictures" to Environment.DIRECTORY_PICTURES,
+                "videos" to Environment.DIRECTORY_MOVIES, "music" to Environment.DIRECTORY_MUSIC,
+                "downloads" to Environment.DIRECTORY_DOWNLOADS, "documents" to Environment.DIRECTORY_DOCUMENTS,
+            )) {
+                val f = File(root, dir)
+                if (f.isDirectory) list.put(JSONObject().put("id", id).put("path", f.absolutePath))
+            }
+        }
+        ret.put("folders", list)
+        invoke.resolve(ret)
+    }
+
+    // ------------------------------------------------------------ default apps
+
+    /**
+     * Which app opens files of a type now. Android lets each person choose ("Always" when it
+     * asks); when another app is the default, its settings page is where that choice is undone.
+     */
+    @Command
+    fun defaultApp(invoke: Invoke) {
+        val args = invoke.getArgs()
+        val mime = args.optString("mime", "image/jpeg")
+        val ret = JSObject()
+        try {
+            val probe = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("content://com.gmwester.bloodflow.probe/file"), mime)
+            val info = activity.packageManager.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)
+            val pkg = info?.activityInfo?.packageName ?: ""
+            val chooser = pkg.isEmpty() || pkg == "android" || info?.activityInfo?.name?.contains("ResolverActivity") == true
+            ret.put("state", if (chooser) "ask" else if (pkg == activity.packageName) "bloodflow" else "other")
+            if (!chooser && pkg != activity.packageName) {
+                ret.put("package", pkg)
+                ret.put("app", info?.loadLabel(activity.packageManager)?.toString() ?: pkg)
+            }
+        } catch (e: Exception) {
+            ret.put("state", "ask")
+        }
+        invoke.resolve(ret)
+    }
+
+    @Command
+    fun openAppSettings(invoke: Invoke) {
+        val pkg = invoke.getArgs().optString("package", activity.packageName).ifEmpty { activity.packageName }
+        openAppDetails(invoke, pkg)
     }
 
     private fun sampled(path: String, size: Int): Bitmap? {

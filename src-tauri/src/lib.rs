@@ -319,10 +319,13 @@ pub fn run() {
                 pending_route: Mutex::new(None),
                 storage_lock: Mutex::new(()),
             });
+            #[cfg(target_os = "android")]
+            files::repair_number_lists(&app.state::<AppState>());
             app.manage(update::UpdateState::default());
             app.manage(docs::DocStore::default());
             // before any document is shared: their stream URLs point at it (Linux)
             stream::start(app.handle());
+            docs::clear_uploads(app.handle());
             #[cfg(desktop)]
             update::cleanup_after_update();
             app.manage(capture::CaptureState::default());
@@ -403,6 +406,7 @@ pub fn run() {
             docs::doc_pick,
             docs::doc_save,
             docs::doc_write,
+            docs::upload_part,
             docs::doc_info,
             docs::doc_take_opened,
             docs::doc_folder_list,
@@ -423,6 +427,10 @@ pub fn run() {
             capture::screen_record_stop,
             capture::screen_recording,
             media::media_query,
+            media::media_access,
+            media::media_request_access,
+            media::default_app,
+            media::open_app_settings,
             media::media_thumbnail,
             media::image_decode_os,
             media::image_decode_os_supported,

@@ -182,27 +182,53 @@ function filesSection() {
       }
     } else if (state.info.platform === 'macos') {
       rows.push(h('p', { class: 'small muted' }, 'BloodFlow documents open here when double-clicked, and Finder shows their previews. To open other pictures or videos with BloodFlow, use Open With in Finder.'));
+    } else if (state.info.platform === 'android') {
+      // Android lets each person pick the app ("Always" when it asks). When another app is
+      // the default, its settings page is where that is undone.
+      const kinds = [['image/jpeg', 'Pictures', 'a picture'], ['video/mp4', 'Videos', 'a video'], ['audio/mpeg', 'Audio', 'a song'], ['model/gltf-binary', '3D models', 'a 3D model']];
+      rows.push(settingRow('Make BloodFlow the default app for', 'Android asks which app opens a file: choose BloodFlow and Always.',
+        h('div', { class: 'row wrap' }, kinds.map(([mime, label, one]) => h('button', {
+          class: 'btn quiet',
+          onclick: async () => {
+            try {
+              const d = await invoke('default_app', { mime });
+              if (d?.state === 'bloodflow') toast(`BloodFlow already opens ${label.toLowerCase()}.`);
+              else if (d?.state === 'other') {
+                toast(`${d.app} opens ${label.toLowerCase()} now. On its page choose "Set as default" (or "Open by default") and "Clear defaults". Then open ${one} and choose BloodFlow and Always.`);
+                await invoke('open_app_settings', { package: d.package });
+              } else toast(`Open ${one} in your file manager, choose BloodFlow, then Always.`);
+            } catch (e) { toast(errorText(e), 'error'); }
+          },
+        }, label)))));
     } else if (state.info.mobile) {
       rows.push(h('p', { class: 'small muted' }, 'Choose BloodFlow when your device asks which app should open a file, or share files to BloodFlow.'));
     }
-    // Default module per file type (only when more than one module can open it).
+    // Default module per kind of file and per document type (only when there is a choice).
+    // Without a choice files go to BleedingGallery first, which hands them on.
+    const pick = (key, label, hint, hs) => {
+      const sel = h('select', { class: 'input', onchange: (ev) => setDefaultHandler(key, ev.target.value || null) },
+        h('option', { value: '' }, 'Automatic'),
+        hs.map((x) => h('option', { value: x.module.id, selected: s.files?.defaults?.[key] === x.module.id }, `${x.module.name} (${x.role === 'viewer' ? 'view' : 'edit'})`)));
+      return h('div', { class: 'set-row' }, h('div', { class: 'text' }, h('strong', {}, label), hint ? h('span', {}, hint) : null), h('div', { class: 'control' }, sel));
+    };
+    const SAMPLE = { image: ['photo.jpg', 'image/jpeg', 'Pictures'], video: ['clip.mp4', 'video/mp4', 'Videos'], audio: ['song.mp3', 'audio/mpeg', 'Audio'], model: ['model.glb', 'model/gltf-binary', '3D models'] };
+    const kindRows = Object.entries(SAMPLE).map(([k, [name, mime, label]]) => {
+      const hs = handlersFor({ name, mime, kind: k }, 'viewer');
+      return hs.length > 1 ? pick(`kind:${k}`, label, 'All files of this kind', hs) : null;
+    }).filter(Boolean);
     const exts = new Map();
     for (const m of state.installed) {
       for (const t of m.fileTypes || []) for (const e of t.extensions || []) exts.set(e, t.name);
       for (const e of m.opens?.extensions || []) if (!exts.has(e)) exts.set(e, '');
     }
-    const choices = [...exts.keys()].sort().map((e) => {
+    const extRows = [...exts.keys()].sort().map((e) => {
       const hs = handlersFor({ name: `x.${e}`, mime: '', kind: '' }, 'viewer');
-      return hs.length > 1 ? [e, exts.get(e), hs] : null;
+      return hs.length > 1 ? pick(e, '.' + e, exts.get(e), hs) : null;
     }).filter(Boolean);
-    if (choices.length) {
+    if (kindRows.length || extRows.length) {
       rows.push(h('div', { class: 'field' }, h('label', {}, 'Which module opens files'),
-        h('div', { class: 'file-defaults' }, choices.map(([e, name, hs]) => {
-          const sel = h('select', { class: 'input', onchange: (ev) => setDefaultHandler(e, ev.target.value || null) },
-            h('option', { value: '' }, 'Automatic'),
-            hs.map((x) => h('option', { value: x.module.id, selected: s.files?.defaults?.[e] === x.module.id }, `${x.module.name} (${x.role === 'viewer' ? 'view' : 'edit'})`)));
-          return h('div', { class: 'set-row' }, h('div', { class: 'text' }, h('strong', {}, '.' + e), name ? h('span', {}, name) : null), h('div', { class: 'control' }, sel));
-        }))));
+        h('p', { class: 'small muted' }, 'Automatic: BleedingGallery shows them first, and from there you send them to another module. Without BleedingGallery the module that handles the file opens it.'),
+        h('div', { class: 'file-defaults' }, ...kindRows, ...extRows)));
     }
     if (!rows.length) rows.push(h('p', { class: 'small muted' }, 'Install a module such as BleedingGallery or BloodGraphics to open files with BloodFlow.'));
     body.replaceChildren(...rows);

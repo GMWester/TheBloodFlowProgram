@@ -82,6 +82,12 @@ async function openPending() {
   if (r) location.hash = r;
 }
 
+// The app never zooms as a page (pinching and Ctrl + scrolling belong to modules).
+window.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });
+for (const t of ['gesturestart', 'gesturechange', 'gestureend']) {
+  document.addEventListener(t, (e) => e.preventDefault(), { passive: false, capture: true });
+}
+
 async function boot() {
   state.info = await invoke('app_info');
   // Android: status/navigation bar sizes (the native side also keeps them updated).

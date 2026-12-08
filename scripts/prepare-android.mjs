@@ -87,8 +87,13 @@ if (!manifest.includes('.IconDark')) {
   );
 }
 // ------------------------------------------------------------------ opening files
+// 1.2.2 adds 3D files to the first filter: rebuild the block when it is the older one.
+if (manifest.includes('bloodflow-open-files') && !manifest.includes('.*\\\\.glb')) {
+  manifest = manifest.replace(/\s*<!-- bloodflow-open-files:[\s\S]*?<\/intent-filter>\s*<intent-filter>[\s\S]*?<\/intent-filter>/, '');
+}
 if (!manifest.includes('bloodflow-open-files')) {
-  const ours = ['bgsi', 'bgmm', 'bmproj'];
+  // BloodFlow documents and 3D files, which phones often hand over as application/octet-stream.
+  const ours = ['bgsi', 'bgmm', 'bmproj', 'glb', 'gltf', 'vrm', 'obj', 'stl', 'ply', 'fbx', 'dae', '3ds', '3mf', 'usdz', 'blend'];
   const pathPatterns = (ext) => ['.*\\\\.', '.*\\\\..*\\\\.', '.*\\\\..*\\\\..*\\\\.'].map((p) => `<data android:pathPattern="${p}${ext}" />`).join('\n                ');
   const filters = `
             <!-- bloodflow-open-files: documents and media other apps hand to BloodFlow -->

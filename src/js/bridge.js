@@ -74,6 +74,32 @@ function toBytes(d) {
 
 const enc = (v) => encodeURIComponent(String(v));
 
+function base64(bytes) {
+  if (typeof bytes.toBase64 === 'function') return Promise.resolve(bytes.toBase64());
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => { const s = String(r.result); resolve(s.slice(s.indexOf(',') + 1)); };
+    r.onerror = () => reject(r.error || new Error('Cannot read the file data'));
+    r.readAsDataURL(new Blob([bytes]));
+  });
+}
+
+// File bytes for a command. Desktop webviews pass them as they are. Android has no request
+// bodies for the app's scheme: Tauri would turn the bytes into a JSON list of numbers there,
+// so they go as base64 parts of a few MB (upload_part) and the command gets x-bf-upload.
+async function sendBytes(cmd, data, headers) {
+  const bytes = toBytes(data);
+  if (state.info?.platform !== 'android') return invoke(cmd, bytes, { headers });
+  const id = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9-]/g, '');
+  const PART = 3 << 20;
+  let at = 0;
+  do {
+    await invoke('upload_part', await base64(bytes.subarray(at, at + PART)), { headers: { 'x-bf-upload': id, 'x-bf-encoding': 'base64' } });
+    at += PART;
+  } while (at < bytes.length);
+  return invoke(cmd, '', { headers: { ...headers, 'x-bf-upload': id } });
+}
+
 function appInfo() {
   const i = state.info;
   return { version: i.version, platform: i.platform, arch: i.arch, mobile: i.mobile, portable: i.portable };
@@ -105,11 +131,11 @@ const handlers = {
     id: m.id, name: String(p.name), url: String(p.url),
     method: p.method || null, body: p.body ?? null, headers: p.headers || null,
   }),
-  'files.write': (m, p) => invoke('module_file_write', toBytes(p.data), { headers: { 'x-bf-module': m.id, 'x-bf-name': enc(p.name) } }),
+  'files.write': (m, p) => sendBytes('module_file_write', p.data, { 'x-bf-module': m.id, 'x-bf-name': enc(p.name) }),
   // ---- documents: files the user picks, saves, or opens from outside (BloodFlow.files.pick ...)
   'files.pick': (m, p) => invoke('doc_pick', { options: { accept: p.accept || [], multiple: !!p.multiple, folder: !!p.folder, title: p.title || null } }),
-  'files.saveAs': (m, p) => invoke('doc_save', toBytes(p.data), { headers: { 'x-bf-name': enc(p.name || 'Untitled'), 'x-bf-types': enc(JSON.stringify(p.types || [])) } }),
-  'files.saveTo': (m, p) => invoke('doc_write', toBytes(p.data), { headers: { 'x-bf-token': String(p.token) } }),
+  'files.saveAs': (m, p) => sendBytes('doc_save', p.data, { 'x-bf-name': enc(p.name || 'Untitled'), 'x-bf-types': enc(JSON.stringify(p.types || [])) }),
+  'files.saveTo': (m, p) => sendBytes('doc_write', p.data, { 'x-bf-token': String(p.token) }),
   'files.doc': (m, p) => invoke('doc_info', { token: String(p.token) }),
   'files.folderList': (m, p) => invoke('doc_folder_list', { token: String(p.token), path: p.path || null }),
   'files.folderScan': (m, p) => invoke('doc_folder_scan', { token: String(p.token), kinds: p.kinds || [], limit: p.limit || null }),
@@ -130,7 +156,9 @@ const handlers = {
     return openDocs([doc], { module: p.module || null, role: p.role || 'editor' }).length > 0;
   },
   // ---- media library and system codecs
-  'media.query': (m, p) => { need(m, 'media'); return invoke('media_query', { kinds: p.kinds || [], offset: p.offset || 0, limit: p.limit || 200 }); },
+  'media.query': (m, p) => { need(m, 'media'); return invoke('media_query', { kinds: p.kinds || [], offset: p.offset || 0, limit: p.limit || 200, extensions: p.extensions || [] }); },
+  'media.access': (m) => { need(m, 'media'); return invoke('media_access'); },
+  'media.requestAccess': (m, p) => { need(m, 'media'); return invoke('media_request_access', { allFiles: !!p.allFiles, settings: !!p.settings }); },
   'media.thumbnail': (m, p) => invoke('media_thumbnail', { token: String(p.token), size: p.size || 256 }),
   'media.decodeImage': (m, p) => invoke('image_decode_os', { token: String(p.token) }),
   'media.canDecode': () => invoke('image_decode_os_supported'),

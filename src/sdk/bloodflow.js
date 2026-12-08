@@ -67,8 +67,14 @@
  *   BloodFlow.files.knownFolders()    -> [{ id: 'pictures'|'videos'|..., name, doc }]
  *                                     (needs "media" in manifest permissions)
  * Media (app 1.2.0+):
- *   BloodFlow.media.query({ kinds: ['image','video'], offset, limit }) phone photo library
- *                                     (Android; needs "media"); rejects with 'unsupported' elsewhere
+ *   BloodFlow.media.query({ kinds: ['image','video','audio'], offset, limit, extensions })
+ *                                     phone library (Android; needs "media"); rejects with
+ *                                     'unsupported' elsewhere. extensions (app 1.2.2+, e.g.
+ *                                     ['bgsi','glb']) adds other files: only with "All files" access
+ *   BloodFlow.media.access()          (app 1.2.2+) Android: { media: 'granted'|'partial'|'denied',
+ *                                     audio, allFiles, allFilesPossible }; null elsewhere
+ *   BloodFlow.media.requestAccess({ allFiles, settings }) asks for the library permissions,
+ *                                     or opens Android's "All files access" / the app's settings
  *   BloodFlow.media.thumbnail(doc, size) -> data: URL or null (Android library items)
  *   BloodFlow.media.canDecode()       / BloodFlow.media.decodeImage(doc) -> PNG doc, decoded
  *                                     with the system's codecs (HEIC, camera RAW, JPEG XR on Windows)
@@ -137,6 +143,18 @@
       }, timeout || LONG[method] || 30000);
     });
   }
+
+  // The page never zooms: pinching and Ctrl + scrolling belong to the module (pictures,
+  // drawings, maps), so the whole module cannot be zoomed by accident.
+  (function noPageZoom() {
+    var st = document.createElement('style');
+    st.textContent = 'html{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}';
+    (document.head || document.documentElement).appendChild(st);
+    window.addEventListener('wheel', function (e) { if (e.ctrlKey) e.preventDefault(); }, { passive: false, capture: true });
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (t) {
+      document.addEventListener(t, function (e) { e.preventDefault(); }, { passive: false, capture: true });
+    });
+  })();
 
   function applyTheme(p) {
     if (!p) return;
@@ -410,7 +428,9 @@
       forget: function (doc) { return call('files.forget', { token: tokenOf(doc) }); }
     },
     media: {
-      query: function (opts) { opts = opts || {}; return call('media.query', { kinds: opts.kinds || [], offset: opts.offset || 0, limit: opts.limit || 200 }, 300000); },
+      query: function (opts) { opts = opts || {}; return call('media.query', { kinds: opts.kinds || [], offset: opts.offset || 0, limit: opts.limit || 200, extensions: opts.extensions || [] }, 300000); },
+      access: function () { return call('media.access'); },
+      requestAccess: function (opts) { opts = opts || {}; return call('media.requestAccess', { allFiles: !!opts.allFiles, settings: !!opts.settings }, 600000); },
       thumbnail: function (doc, size) { return call('media.thumbnail', { token: tokenOf(doc), size: size || 256 }); },
       canDecode: function () { return inApp ? call('media.canDecode') : Promise.resolve(false); },
       decodeImage: function (doc) { return call('media.decodeImage', { token: tokenOf(doc) }, 300000); }

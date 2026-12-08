@@ -154,6 +154,8 @@ fn serve<R: Runtime>(app: &tauri::AppHandle<R>, state: &AppState, request: &Requ
 
     // Documents the user opened or shared (BloodFlow.files.pick / onOpen): _doc/<token>/...
     if let Some(rest) = path.strip_prefix("_doc/") {
+        #[cfg(target_os = "android")]
+        crate::docs::materialize(app, rest);
         return match app.try_state::<crate::docs::DocStore>() {
             Some(store) => match crate::docs::resolve(&store, rest) {
                 Ok(p) => file_response(&p, request),

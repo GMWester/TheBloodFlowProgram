@@ -1,6 +1,6 @@
 //! Media helpers for modules (SDK `BloodFlow.media`):
 //!
-//! - `media_query`: the device's photo and video library on Android (MediaStore). On
+//! - `media_query`: the device's photo, video and music library on Android (MediaStore). On
 //!   desktops modules browse the user's Pictures/Videos folders instead (doc_known_folders).
 //! - `media_thumbnail`: a small JPEG preview made by Android's media database.
 //! - `image_decode_os`: decode a picture with the operating system's own codecs (HEIC,
@@ -24,25 +24,44 @@ pub struct MediaItem {
     taken: u64,
 }
 
-/// Photos and videos on the device (Android), newest first.
+/// Photos, videos and music on the device (Android), newest first. `extensions` adds other
+/// files (BloodFlow documents, 3D models), which Android only shows with "All files" access.
 #[tauri::command]
-pub async fn media_query<R: Runtime>(app: AppHandle<R>, kinds: Vec<String>, offset: usize, limit: usize) -> Result<Vec<MediaItem>, String> {
+pub async fn media_query<R: Runtime>(
+    app: AppHandle<R>,
+    kinds: Vec<String>,
+    offset: usize,
+    limit: usize,
+    extensions: Option<Vec<String>>,
+) -> Result<Vec<MediaItem>, String> {
     #[cfg(target_os = "android")]
     {
         use tauri_plugin_bloodflow_native::NativeExt;
         let app2 = app.clone();
+        let exts = extensions.unwrap_or_default();
         let r = tauri::async_runtime::spawn_blocking(move || {
-            app2.native().call("mediaQuery", serde_json::json!({ "kinds": kinds, "offset": offset, "limit": limit.min(500) }))
+            app2.native().call(
+                "mediaQuery",
+                serde_json::json!({ "kinds": kinds, "offset": offset, "limit": limit.min(500), "extensions": exts }),
+            )
         })
         .await
         .map_err(|e| e.to_string())??;
         let store = app.state::<DocStore>();
         let mut out = Vec::new();
         for it in r.get("items").and_then(|v| v.as_array()).cloned().unwrap_or_default() {
-            let Some(path) = it.get("path").and_then(|v| v.as_str()) else { continue };
-            let path = PathBuf::from(path);
+            let uri = it.get("uri").and_then(|v| v.as_str()).map(String::from);
+            // No readable path: the file is copied from its uri when it is first opened.
+            let path = it.get("path").and_then(|v| v.as_str()).map(PathBuf::from).unwrap_or_default();
+            if path.as_os_str().is_empty() && uri.is_none() {
+                continue;
+            }
             let name = it.get("name").and_then(|v| v.as_str()).unwrap_or("file").to_string();
-            let doc = store.insert(docs::DocEntry { path, name, folder: false, writable: false, uri: it.get("uri").and_then(|v| v.as_str()).map(String::from) });
+            let mut doc = store.insert(docs::DocEntry { path, name, folder: false, writable: false, uri });
+            if doc.size == 0 {
+                doc.size = it.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+                doc.modified = it.get("modified").and_then(|v| v.as_u64()).unwrap_or(0);
+            }
             out.push(MediaItem {
                 doc,
                 width: it.get("width").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
@@ -56,8 +75,87 @@ pub async fn media_query<R: Runtime>(app: AppHandle<R>, kinds: Vec<String>, offs
     }
     #[allow(unreachable_code)]
     {
-        let _ = (app, kinds, offset, limit);
+        let _ = (app, kinds, offset, limit, extensions);
         Err("unsupported".into())
+    }
+}
+
+/// What the app may see of the device's files (Android):
+/// { media: granted|partial|denied, audio, allFiles, allFilesPossible }. Elsewhere null.
+#[tauri::command]
+pub async fn media_access<R: Runtime>(app: AppHandle<R>) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_bloodflow_native::NativeExt;
+        let app2 = app.clone();
+        return tauri::async_runtime::spawn_blocking(move || app2.native().call("mediaAccess", serde_json::json!({})))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = app;
+        Ok(serde_json::Value::Null)
+    }
+}
+
+/// Ask for access (Android): the library permissions, `all_files` opens Android's
+/// "All files access" page, `settings` the app's settings page. Answers like media_access.
+#[tauri::command]
+pub async fn media_request_access<R: Runtime>(app: AppHandle<R>, all_files: bool, settings: bool) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_bloodflow_native::NativeExt;
+        let app2 = app.clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            app2.native().call("mediaRequestAccess", serde_json::json!({ "allFiles": all_files, "settings": settings }))
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = (app, all_files, settings);
+        Ok(serde_json::Value::Null)
+    }
+}
+
+/// Which app opens a kind of file now (Android): { state: bloodflow|other|ask, app, package }.
+#[tauri::command]
+pub async fn default_app<R: Runtime>(app: AppHandle<R>, mime: String) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_bloodflow_native::NativeExt;
+        let app2 = app.clone();
+        return tauri::async_runtime::spawn_blocking(move || app2.native().call("defaultApp", serde_json::json!({ "mime": mime })))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = (app, mime);
+        Ok(serde_json::Value::Null)
+    }
+}
+
+/// Open the system settings page of an app (Android), e.g. to clear its "open by default".
+#[tauri::command]
+pub async fn open_app_settings<R: Runtime>(app: AppHandle<R>, package: Option<String>) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_bloodflow_native::NativeExt;
+        let app2 = app.clone();
+        return tauri::async_runtime::spawn_blocking(move || {
+            app2.native().call("openAppSettings", serde_json::json!({ "package": package.unwrap_or_default() }))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map(|_| ());
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = (app, package);
+        Err("Only on Android".into())
     }
 }
 

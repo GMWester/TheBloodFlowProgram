@@ -133,6 +133,16 @@ impl DocStore {
         self.entries.lock().ok().and_then(|m| m.get(token).cloned())
     }
 
+    /// Point a document at another file (a copy made later, see materialize).
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub fn set_path(&self, token: &str, path: PathBuf) {
+        if let Ok(mut map) = self.entries.lock() {
+            if let Some(e) = map.get_mut(token) {
+                e.path = path;
+            }
+        }
+    }
+
     pub fn info(&self, token: &str) -> Option<DocInfo> {
         self.get(token).map(|e| info_for(token, &e))
     }
@@ -180,11 +190,80 @@ pub fn write_replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
-fn body_bytes(request: &tauri::ipc::Request<'_>) -> Vec<u8> {
+/// The bytes of a request body. Desktop webviews send them raw. Android has no request bodies
+/// on custom schemes, so Tauri sends the payload as JSON there: the bridge sends base64 text
+/// (header `x-bf-encoding: base64`); a list of numbers (what Tauri makes of a Uint8Array) is
+/// also understood.
+fn decode_body(request: &tauri::ipc::Request<'_>) -> Result<Vec<u8>, String> {
+    use base64::Engine;
+    let base64 = request
+        .headers()
+        .get("x-bf-encoding")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("base64"));
+    let b64 = |b: &[u8]| {
+        base64::engine::general_purpose::STANDARD
+            .decode(b)
+            .map_err(|e| format!("Damaged file data: {e}"))
+    };
     match request.body() {
-        tauri::ipc::InvokeBody::Raw(b) => b.clone(),
-        tauri::ipc::InvokeBody::Json(serde_json::Value::String(s)) => s.clone().into_bytes(),
-        tauri::ipc::InvokeBody::Json(v) => v.to_string().into_bytes(),
+        tauri::ipc::InvokeBody::Raw(b) if base64 => b64(b),
+        tauri::ipc::InvokeBody::Raw(b) => Ok(b.clone()),
+        tauri::ipc::InvokeBody::Json(serde_json::Value::String(s)) if base64 => b64(s.as_bytes()),
+        tauri::ipc::InvokeBody::Json(serde_json::Value::String(s)) => Ok(s.clone().into_bytes()),
+        tauri::ipc::InvokeBody::Json(serde_json::Value::Array(a)) => a
+            .iter()
+            .map(|v| v.as_u64().filter(|n| *n < 256).map(|n| n as u8))
+            .collect::<Option<Vec<u8>>>()
+            .ok_or_else(|| "Damaged file data: expected bytes".to_string()),
+        tauri::ipc::InvokeBody::Json(v) => Ok(v.to_string().into_bytes()),
+    }
+}
+
+fn upload_path<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<PathBuf, String> {
+    if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("Bad upload".into());
+    }
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("uploads");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join(id))
+}
+
+/// Removes pieces of uploads that were never finished (called when the app starts).
+pub fn clear_uploads<R: Runtime>(app: &AppHandle<R>) {
+    if let Ok(dir) = app.path().app_cache_dir() {
+        let _ = std::fs::remove_dir_all(dir.join("uploads"));
+    }
+}
+
+/// One piece of a large file the bridge sends in parts (Android, where a whole file in one
+/// message would be copied several times). Header x-bf-upload names the upload; the command
+/// that uses it gets the same header and an empty body.
+#[tauri::command]
+pub fn upload_part<R: Runtime>(app: AppHandle<R>, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    use std::io::Write;
+    let id = header(&request, "x-bf-upload").ok_or("Missing upload")?;
+    let path = upload_path(&app, &id)?;
+    let bytes = decode_body(&request)?;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|e| e.to_string())?;
+    f.write_all(&bytes).map_err(|e| e.to_string())
+}
+
+/// The bytes of a file sent by the bridge: the request body, or the parts sent before with
+/// upload_part (header x-bf-upload).
+pub(crate) fn body_bytes<R: Runtime>(app: &AppHandle<R>, request: &tauri::ipc::Request<'_>) -> Result<Vec<u8>, String> {
+    match header(request, "x-bf-upload") {
+        Some(id) => {
+            let path = upload_path(app, &id)?;
+            let bytes = std::fs::read(&path).map_err(|_| "The file data did not arrive".to_string());
+            let _ = std::fs::remove_file(&path);
+            bytes
+        }
+        None => decode_body(request),
     }
 }
 
@@ -259,6 +338,26 @@ fn android_import<R: Runtime>(app: &AppHandle<R>, uri: &str) -> Result<DocEntry,
     })
 }
 
+/// Library items the app may not read as files (Android gives no path for them) are copied
+/// from their content:// address the first time they are needed.
+#[cfg(target_os = "android")]
+pub fn materialize<R: Runtime>(app: &AppHandle<R>, rest: &str) {
+    use tauri_plugin_bloodflow_native::NativeExt;
+    let token = rest.split_once('/').map(|(t, _)| t).unwrap_or(rest);
+    let Some(store) = app.try_state::<DocStore>() else { return };
+    let Some(entry) = store.get(token) else { return };
+    if entry.folder || entry.path.is_file() {
+        return;
+    }
+    let Some(uri) = entry.uri.clone() else { return };
+    let dir = app.state::<AppState>().paths.cache.join("library").join(token);
+    if let Ok(r) = app.native().call("importUri", serde_json::json!({ "uri": uri, "dir": dir.to_string_lossy() })) {
+        if let Some(p) = r.get("path").and_then(|v| v.as_str()) {
+            store.set_path(token, PathBuf::from(p));
+        }
+    }
+}
+
 #[cfg(target_os = "android")]
 fn android_export<R: Runtime>(app: &AppHandle<R>, uri: &str, path: &Path) -> Result<(), String> {
     use tauri_plugin_bloodflow_native::NativeExt;
@@ -290,7 +389,19 @@ pub async fn doc_pick<R: Runtime>(app: AppHandle<R>, options: PickOptions) -> Re
     {
         use tauri_plugin_bloodflow_native::NativeExt;
         if options.folder {
-            return Err("Choosing folders is not available on Android; pick files instead".into());
+            let app2 = app.clone();
+            let r = tauri::async_runtime::spawn_blocking(move || app2.native().call("pickFolder", serde_json::json!({})))
+                .await
+                .map_err(|e| e.to_string())??;
+            if r.get("uri").is_none() {
+                return Ok(Vec::new());
+            }
+            let path = r.get("path").and_then(|v| v.as_str()).map(PathBuf::from);
+            let Some(path) = path.filter(|p| p.is_dir()) else {
+                return Err("Choose a folder on the phone or its memory card. To see every file in it, allow BloodFlow \"All files\" access (BleedingGallery offers it).".into());
+            };
+            let name = r.get("name").and_then(|v| v.as_str()).unwrap_or("Folder").to_string();
+            return Ok(vec![store.insert(DocEntry { name, path, folder: true, writable: false, uri: None })]);
         }
         let exts = mime::accept_extensions(&options.accept);
         let mut mimes: Vec<String> = exts.iter().map(|e| mime::for_ext(e).to_string()).collect();
@@ -368,7 +479,7 @@ pub async fn doc_pick<R: Runtime>(app: AppHandle<R>, options: PickOptions) -> Re
 /// headers: x-bf-name (suggested name), x-bf-types (JSON [{name, extensions}]).
 #[tauri::command]
 pub async fn doc_save<R: Runtime>(app: AppHandle<R>, request: tauri::ipc::Request<'_>) -> Result<Option<DocInfo>, String> {
-    let bytes = body_bytes(&request);
+    let bytes = body_bytes(&app, &request)?;
     let name = clean_name(&header(&request, "x-bf-name").unwrap_or_else(|| "Untitled".into()));
     let types: Vec<serde_json::Value> = header(&request, "x-bf-types")
         .and_then(|t| serde_json::from_str(&t).ok())
@@ -377,7 +488,8 @@ pub async fn doc_save<R: Runtime>(app: AppHandle<R>, request: tauri::ipc::Reques
     #[cfg(target_os = "android")]
     {
         use tauri_plugin_bloodflow_native::NativeExt;
-        let mime_type = mime::for_name(&name).to_string();
+        // "Drawing.bgsi.png" is saved as a PNG picture, so file managers and galleries show it.
+        let mime_type = if name.to_ascii_lowercase().ends_with(".png") { "image/png".to_string() } else { mime::for_name(&name).to_string() };
         let app2 = app.clone();
         let n2 = name.clone();
         let r = tauri::async_runtime::spawn_blocking(move || {
@@ -446,7 +558,7 @@ pub async fn doc_write<R: Runtime>(app: AppHandle<R>, request: tauri::ipc::Reque
     if entry.folder || !entry.writable {
         return Err("This document cannot be changed".into());
     }
-    let bytes = body_bytes(&request);
+    let bytes = body_bytes(&app, &request)?;
     write_replace(&entry.path, &bytes)?;
     #[cfg(target_os = "android")]
     if let Some(uri) = entry.uri.clone() {
@@ -603,6 +715,40 @@ pub fn doc_known_folders<R: Runtime>(app: AppHandle<R>, store: State<'_, DocStor
             ("desktop", "Desktop", p.desktop_dir().ok()),
             ("documents", "Documents", p.document_dir().ok()),
         ]);
+    }
+    // Android: the phone's own folders, when the user allowed "All files" access (photos,
+    // videos and music come from the media library otherwise).
+    #[cfg(target_os = "android")]
+    let android_dirs: Vec<(String, PathBuf)> = {
+        use tauri_plugin_bloodflow_native::NativeExt;
+        app.native()
+            .call("storageFolders", serde_json::json!({}))
+            .ok()
+            .and_then(|r| r.get("folders").and_then(|v| v.as_array()).cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|f| Some((f.get("id")?.as_str()?.to_string(), PathBuf::from(f.get("path")?.as_str()?))))
+            .collect()
+    };
+    #[cfg(target_os = "android")]
+    for (id, dir) in &android_dirs {
+        let label = match id.as_str() {
+            "camera" => "Camera",
+            "pictures" => "Pictures",
+            "videos" => "Videos",
+            "music" => "Music",
+            "downloads" => "Downloads",
+            _ => "Documents",
+        };
+        let id: &'static str = match id.as_str() {
+            "camera" => "camera",
+            "pictures" => "pictures",
+            "videos" => "videos",
+            "music" => "music",
+            "downloads" => "downloads",
+            _ => "documents",
+        };
+        list.push((id, label, Some(dir.clone())));
     }
     list.push(("bloodflow", "BloodFlow", Some(app_documents_dir(&app))));
     let mut out = Vec::new();
