@@ -25,11 +25,16 @@ try {
   check('starts with empty state', await (await b.$('.empty h2')).isExisting());
 
   await (await b.$('a[data-nav="library"]')).click();
-  await b.waitUntil(async () => (await b.$$('.lib-item')).length === 3, { timeout: 15000, timeoutMsg: 'library did not load' });
-  check('library lists 3 modules from registry', true);
-  for (let i = 0; i < 3; i++) {
-    const btn = await b.$('button=Install');
-    if (await btn.isExisting()) { await btn.click(); await sleep(1500); }
+  await b.waitUntil(async () => (await b.$$('.lib-item')).length >= 3, { timeout: 15000, timeoutMsg: 'library did not load' });
+  check('library lists the modules from the registry', true);
+  // the three starter modules, by name (the library has more modules and lists them by name)
+  for (const name of ['BloodNotes', 'BloodCalc', 'BloodClock']) {
+    for (const it of await b.$$('.lib-item')) {
+      if (!(await it.getText()).includes(name)) continue;
+      const btn = await it.$('button=Install');
+      if (await btn.isExisting()) { await btn.click(); await sleep(1500); }
+      break;
+    }
   }
   await b.waitUntil(async () => (await b.$$('a=Open')).length === 3, { timeout: 20000, timeoutMsg: 'modules did not install' });
   check('installs all 3 modules', true);
