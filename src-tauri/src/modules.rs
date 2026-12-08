@@ -686,6 +686,7 @@ pub fn module_uninstall<R: Runtime>(
     if purge_data {
         let _ = std::fs::remove_file(state.paths.module_storage_file(&id));
         let _ = std::fs::remove_dir_all(crate::files::files_root(&state, &id));
+        crate::docs::forget_module(&app, &id);
     }
     Ok(())
 }

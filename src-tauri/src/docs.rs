@@ -728,6 +728,73 @@ pub fn insert_file<R: Runtime>(app: &AppHandle<R>, path: PathBuf) -> DocInfo {
 }
 
 /// Protocol: `_doc/<token>/<name or relative path>`.
+// ---------------------------------------------------------------- remembered folders
+// A folder (or file) the user picked for a module stays shared with that module after
+// BloodFlow restarts: the module asks once with files.remember(doc).
+
+fn remembered_path<R: Runtime>(app: &AppHandle<R>, id: &str) -> PathBuf {
+    app.state::<crate::AppState>().paths.root.join("remembered").join(format!("{id}.json"))
+}
+fn remembered_list<R: Runtime>(app: &AppHandle<R>, id: &str) -> Vec<String> {
+    std::fs::read(remembered_path(app, id)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+fn save_remembered<R: Runtime>(app: &AppHandle<R>, id: &str, list: &[String]) -> Result<(), String> {
+    let p = remembered_path(app, id);
+    if let Some(dir) = p.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    write_replace(&p, &serde_json::to_vec_pretty(list).map_err(|e| e.to_string())?)
+}
+/// Forget everything a module remembered (when it is removed with its data).
+pub fn forget_module<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    let _ = std::fs::remove_file(remembered_path(app, id));
+}
+
+#[tauri::command]
+pub fn doc_remember<R: Runtime>(app: AppHandle<R>, store: State<'_, DocStore>, id: String, token: String) -> Result<(), String> {
+    if !modules::valid_id(&id) {
+        return Err("Invalid module id".into());
+    }
+    let entry = store.get(&token).ok_or("This document is no longer open")?;
+    if entry.uri.is_some() {
+        return Err("Files shared by another app cannot be remembered".into());
+    }
+    let path = entry.path.to_string_lossy().to_string();
+    let mut list = remembered_list(&app, &id);
+    if !list.contains(&path) {
+        list.push(path);
+        save_remembered(&app, &id, &list)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn doc_remembered<R: Runtime>(app: AppHandle<R>, store: State<'_, DocStore>, id: String) -> Vec<DocInfo> {
+    if !modules::valid_id(&id) {
+        return Vec::new();
+    }
+    remembered_list(&app, &id)
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|p| p.exists())
+        .map(|p| {
+            let folder = p.is_dir();
+            store.insert(DocEntry { name: file_name_of(&p), path: p, folder, writable: true, uri: None })
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn doc_forget<R: Runtime>(app: AppHandle<R>, store: State<'_, DocStore>, id: String, token: String) -> Result<(), String> {
+    if !modules::valid_id(&id) {
+        return Err("Invalid module id".into());
+    }
+    let entry = store.get(&token).ok_or("This document is no longer open")?;
+    let path = entry.path.to_string_lossy().to_string();
+    let list: Vec<String> = remembered_list(&app, &id).into_iter().filter(|p| *p != path).collect();
+    save_remembered(&app, &id, &list)
+}
+
 /// A file inside a shared folder as a document of its own (so modules can decode it with
 /// the system, hand it to another module, or save over it when the folder is writable).
 #[tauri::command]

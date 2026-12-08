@@ -215,6 +215,7 @@ All functions return promises unless noted. Call `await BloodFlow.ready()` first
 | `BloodFlow.files.keep(doc, name)` / `.share(name)` | *(1.2.0+)* Copy a document into the module's files; turn one of the module's files into a document (to hand it to another module). |
 | `BloodFlow.files.folder.list(doc, path)` / `.scan(doc, kinds, limit)` / `BloodFlow.files.knownFolders()` | *(1.2.0+)* Browse a shared folder; find all images/videos/audio/models in it; the user's standard folders (needs `media`). |
 | `BloodFlow.files.folder.open(doc, path)` | *(1.2.1+)* A file inside a shared folder as a document of its own, for `media.decodeImage`, `files.openWith` or `files.saveTo` (writable when the folder is). |
+| `BloodFlow.files.remember(doc)` / `.remembered()` / `.forget(doc)` | *(1.2.1+)* Keep a folder or file the user picked shared with your module after BloodFlow restarts (desktop). `remembered()` returns fresh documents each start; removing the module with its data forgets them. |
 | `BloodFlow.media.query({ kinds, offset, limit })` / `.thumbnail(doc, size)` | *(1.2.0+, needs `media`)* Android photo/video library (newest first) and system thumbnails. Rejects with `unsupported` on other platforms (use folders there). |
 | `BloodFlow.media.canDecode()` / `.decodeImage(doc)` | *(1.2.0+)* Decode a picture with the OS codecs (WIC, ImageIO, gdk-pixbuf, Android) into a PNG document: HEIC, camera RAW, JPEG XR on Windows, ... |
 | `BloodFlow.screen.capabilities()` | *(1.2.0+, needs `screen`)* `{ screenshot, recordWebview, recordNative, audio, note }`. |

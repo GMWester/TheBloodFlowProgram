@@ -58,6 +58,9 @@
  *                                     folder, size, modified, mime, kind }]
  *   BloodFlow.files.folder.open(doc, path) -> doc for a file in the folder (app 1.2.1+), to use
  *                                     with media.decodeImage, files.openWith or files.saveTo
+ *   BloodFlow.files.remember(doc) / .remembered() -> [doc] / .forget(doc)   (app 1.2.1+)
+ *                                     keep a picked folder or file shared with this module after
+ *                                     BloodFlow restarts (desktop; fresh documents each start)
  *   BloodFlow.files.knownFolders()    -> [{ id: 'pictures'|'videos'|..., name, doc }]
  *                                     (needs "media" in manifest permissions)
  * Media (app 1.2.0+):
@@ -398,7 +401,10 @@
         list: function (doc, path) { return call('files.folderList', { token: tokenOf(doc), path: path || null }); },
         scan: function (doc, kinds, limit) { return call('files.folderScan', { token: tokenOf(doc), kinds: kinds || [], limit: limit || null }, 300000); },
         open: function (doc, path) { return call('files.folderOpen', { token: tokenOf(doc), path: path }); }
-      }
+      },
+      remember: function (doc) { return call('files.remember', { token: tokenOf(doc) }); },
+      remembered: function () { return inApp ? call('files.remembered', {}) : Promise.resolve([]); },
+      forget: function (doc) { return call('files.forget', { token: tokenOf(doc) }); }
     },
     media: {
       query: function (opts) { opts = opts || {}; return call('media.query', { kinds: opts.kinds || [], offset: opts.offset || 0, limit: opts.limit || 200 }, 300000); },
