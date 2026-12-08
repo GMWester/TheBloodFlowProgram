@@ -396,6 +396,7 @@ pub fn run() {
             system_insets,
             system_bars_style,
             files::module_file_download,
+            files::module_file_download_cancel,
             files::module_file_write,
             files::module_file_list,
             files::module_file_remove,

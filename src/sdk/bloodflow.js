@@ -28,7 +28,10 @@
  *   BloodFlow.settings.open()         jump to this module's section in the app's Settings
  *
  * Files (large data kept on disk, e.g. offline maps; removed with the module's data):
- *   BloodFlow.files.download(name, url, { method, body, headers }) -> { status, bytes }
+ *   BloodFlow.files.download(name, url, { method, body, headers, resume }) -> { status, bytes }
+ *                                     resume (app 1.2.2+): an interrupted download continues
+ *                                     where it stopped (the server must answer ranges)
+ *   BloodFlow.files.cancelDownload(name) (app 1.2.2+) stops a download of that file
  *                                     the app downloads straight to disk (no size limit
  *                                     through the bridge, identifies as BloodFlow)
  *   BloodFlow.files.write(name, data) string, ArrayBuffer or typed array (Blob: app 1.2.1+)
@@ -131,7 +134,7 @@
   };
 
   // Picking files, saving and screen capture wait for the user: those calls get long timeouts.
-  var LONG = { 'files.pick': 3600000, 'screen.screenshot': 120000, 'screen.recordStart': 300000, 'screen.recordStop': 120000 };
+  var LONG = { 'files.pick': 3600000, 'files.download': 21600000, 'screen.screenshot': 120000, 'screen.recordStart': 300000, 'screen.recordStop': 120000 };
   function call(method, params, timeout) {
     if (!inApp) return Promise.reject(new Error('Not running inside BloodFlow'));
     return new Promise(function (resolve, reject) {
@@ -368,8 +371,9 @@
       },
       download: function (name, url, opts) {
         opts = opts || {};
-        return call('files.download', { name: name, url: url, method: opts.method, body: opts.body, headers: opts.headers });
+        return call('files.download', { name: name, url: url, method: opts.method, body: opts.body, headers: opts.headers, resume: !!opts.resume });
       },
+      cancelDownload: function (name) { return call('files.cancelDownload', { name: name }); },
       write: function (name, data) { return toPayload(data).then(function (bytes) { return call('files.write', { name: name, data: bytes }); }); },
       read: function (name, as) {
         return fetch(window.BloodFlow.files.url(name) + '?t=' + Date.now()).then(function (r) {

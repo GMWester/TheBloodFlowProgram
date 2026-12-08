@@ -164,31 +164,61 @@ pub async fn module_file_download<R: Runtime>(
     method: Option<String>,
     body: Option<String>,
     headers: Option<HashMap<String, String>>,
+    resume: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     check_url(&url)?;
     let target = file_path(&state, &id, &name)?;
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
+    let key = format!("{id}/{name}");
+    cancelled().lock().map(|mut c| c.remove(&key)).ok();
+    let part = target.with_extension("part");
+    // resume: continue a .part left by an interrupted download (servers that answer ranges)
+    let resume = resume.unwrap_or(false);
+    let mut headers = headers.unwrap_or_default();
+    let have = if resume && !headers.keys().any(|k| k.eq_ignore_ascii_case("range")) {
+        std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0)
+    } else {
+        0
+    };
+    if have > 0 {
+        headers.insert("Range".into(), format!("bytes={have}-"));
+    }
     let client = modules::http_client()?;
-    let mut resp = build_request(&client, &url, method.as_deref(), body, headers)?
+    let mut resp = build_request(&client, &url, method.as_deref(), body, Some(headers))?
         .send()
         .await
         .map_err(|e| format!("Cannot reach {url}: {e}"))?;
-    let status = resp.status().as_u16();
-    let total = resp.content_length();
-    let part = target.with_extension("part");
-    let mut file = std::fs::File::create(&part).map_err(|e| e.to_string())?;
-    let mut received: u64 = 0;
+    let mut status = resp.status().as_u16();
+    // 206 to our own range: append; anything else starts over
+    let appending = have > 0 && status == 206;
+    if appending {
+        status = 200;
+    }
+    let total = resp.content_length().map(|n| if appending { n + have } else { n });
+    let mut file = if appending {
+        std::fs::OpenOptions::new().append(true).open(&part).map_err(|e| e.to_string())?
+    } else {
+        std::fs::File::create(&part).map_err(|e| e.to_string())?
+    };
+    let mut received: u64 = if appending { have } else { 0 };
     let mut last_emit: u64 = 0;
     let _ = app.emit("module-file-progress", FileProgress { id: &id, name: &name, received, total });
     loop {
+        if cancelled().lock().map(|mut c| c.remove(&key)).unwrap_or(false) {
+            drop(file);
+            let _ = std::fs::remove_file(&part);
+            return Err("Download cancelled".into());
+        }
         let chunk = match resp.chunk().await {
             Ok(Some(c)) => c,
             Ok(None) => break,
             Err(e) => {
                 drop(file);
-                let _ = std::fs::remove_file(&part);
+                if !resume {
+                    let _ = std::fs::remove_file(&part);
+                }
                 return Err(format!("Download interrupted: {e}"));
             }
         };
@@ -209,6 +239,19 @@ pub async fn module_file_download<R: Runtime>(
     std::fs::rename(&part, &target).map_err(|e| e.to_string())?;
     let _ = app.emit("module-file-progress", FileProgress { id: &id, name: &name, received, total: Some(received) });
     Ok(serde_json::json!({ "status": status, "bytes": received }))
+}
+
+fn cancelled() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    static C: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// Stop a module's download of `name` (its .part file is removed).
+#[tauri::command]
+pub fn module_file_download_cancel(id: String, name: String) {
+    if let Ok(mut c) = cancelled().lock() {
+        c.insert(format!("{id}/{name}"));
+    }
 }
 
 /// Write a module file. Raw body = file bytes; headers `x-bf-module` and `x-bf-name`

@@ -129,8 +129,9 @@ const handlers = {
   // ---- files: large data on disk, read back with fetch(<module>/~files/<name>)
   'files.download': (m, p) => invoke('module_file_download', {
     id: m.id, name: String(p.name), url: String(p.url),
-    method: p.method || null, body: p.body ?? null, headers: p.headers || null,
+    method: p.method || null, body: p.body ?? null, headers: p.headers || null, resume: !!p.resume,
   }),
+  'files.cancelDownload': (m, p) => invoke('module_file_download_cancel', { id: m.id, name: String(p.name) }),
   'files.write': (m, p) => sendBytes('module_file_write', p.data, { 'x-bf-module': m.id, 'x-bf-name': enc(p.name) }),
   // ---- documents: files the user picks, saves, or opens from outside (BloodFlow.files.pick ...)
   'files.pick': (m, p) => invoke('doc_pick', { options: { accept: p.accept || [], multiple: !!p.multiple, folder: !!p.folder, title: p.title || null } }),
