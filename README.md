@@ -74,5 +74,6 @@ drawn on it mirrored, live:
   **JPEG** and **WebP**.
 - Work is saved automatically in the background and offered back after a crash.
 
-Licensed under the GNU GPL v2.0 (see `LICENSE`). Developer notes are in the Module catalog of
-`AI_GUIDE.md` on the `main` branch.
+Licensed under the GNU GPL v2.0 (see `LICENSE`). Third-party code and its notices are listed in
+`THIRD_PARTY.md`. Developer notes are in the Module catalog of `AI_GUIDE.md` on the `main`
+branch.
