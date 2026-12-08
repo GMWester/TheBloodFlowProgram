@@ -88,7 +88,21 @@
       }
       return out;
     };
-    const countries = w.countries.map(([name, iso, bbox, rings]) => ({ name, iso, bbox, rings: rings.map(ring) }));
+    const countries = w.countries.map(([name, iso, bbox, rings]) => {
+      const rr = rings.map(ring);
+      // label at the middle of the biggest piece of land (not of the bounding box, which
+      // overseas territories or the date line stretch across the map)
+      let best = null, bestA = -1;
+      for (const r of rr) {
+        let a = 0, cx = 0, cy = 0;
+        for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+          const f = r[j] * r[i + 1] - r[i] * r[j + 1];
+          a += f; cx += (r[j] + r[i]) * f; cy += (r[j + 1] + r[i + 1]) * f;
+        }
+        if (Math.abs(a) > bestA && a !== 0) { bestA = Math.abs(a); best = [cx / (3 * a), cy / (3 * a)]; }
+      }
+      return { name, iso, bbox, rings: rr, label: best, labelArea: bestA / 2 };
+    });
     const land = new Path2D();
     for (const c of countries) for (const r of c.rings) { land.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) land.lineTo(r[i], r[i + 1]); land.closePath(); }
     const lakes = new Path2D();
@@ -429,11 +443,12 @@
           text(p.name, sx, sy - 8, p.rank <= 1 ? 13 : 12, p.rank <= 2 ? 700 : 600, S.text, { dot: true });
         }
         if (z < 6) {
+          const ws2 = this.worldSize * this.worldSize;
           for (const c of this.world.countries) {
-            if (!c.bbox || c.bbox.length < 4) continue;
-            const [sx, sy] = this.screenOf((c.bbox[0] + c.bbox[2]) / 2, (c.bbox[1] + c.bbox[3]) / 2);
-            const [x0] = this.screenOf(c.bbox[0], 0), [x1] = this.screenOf(c.bbox[2], 0);
-            if (x1 - x0 < 60) continue;
+            if (!c.label) continue;
+            // only countries big enough on screen for their name
+            if (c.labelArea * ws2 < 2500) continue;
+            const [sx, sy] = this.toScreen(c.label[0], c.label[1]);
             text(c.name, sx, sy, 11, 600, S.country);
           }
         }

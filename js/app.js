@@ -148,7 +148,7 @@
     });
     const mine = OFF.list();
     body(
-      h('p', { class: 'muted small' }, 'Download a country or region, or a part of a big one: about as small as other offline map apps (Sweden 830 MB, or a part of 90–240 MB). They work without internet, with search and directions.'),
+      h('p', { class: 'muted small' }, 'Download a country or region, or a part of a big one: about as small as other offline map apps (Sweden 792 MB, or a part of 86–231 MB). They work without internet, with search and directions.'),
       h('div', { class: 'row' },
         h('button', { class: 'bf-btn primary', onclick: () => openPanel('getmaps') }, 'Download maps'),
         mine.length || regions.length ? h('button', { class: 'bf-btn', onclick: () => checkUpdates(true) }, 'Check for map updates') : null),
@@ -258,8 +258,9 @@
     });
     body(
       h('p', { class: 'muted small' }, 'Countries and regions from OpenStreetMap, ready made by the Mapsforge project. Big ones also come in parts, so you only download what you need.'),
-      here.length ? [h('h4', {}, 'For the place on the map'), h('ul', { class: 'list' }, here.map((c) => row(c.path, c.part, c.name, c.size, c.part === null ? OFF.folderOf(c.path) : null)))] : null,
       h('input', { class: 'bf-input', type: 'search', placeholder: 'Find a country or region', value: gmFilter, oninput: (e) => { gmFilter = e.target.value; clearTimeout(drawGetMaps.t); drawGetMaps.t = setTimeout(() => { drawGetMaps(); const i = $('panel-body').querySelector('input[type=search]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 200); } }),
+      here.length && !q ? [h('h4', {}, 'For the place on the map'), h('ul', { class: 'list' }, here.map((c) => row(c.path, c.part, c.name, c.size, c.part === null ? OFF.folderOf(c.path) : null)))] : null,
+      !q ? h('h4', {}, 'All countries and regions') : null,
       groups.filter(Boolean),
       h('p', { class: 'muted small' }, `Map list of ${new Date(OFF.catalog().made * 1000).toLocaleDateString()}; maps are updated about once a month.`));
   }

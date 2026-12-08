@@ -4,7 +4,7 @@ Offline OpenStreetMap maps for [The BloodFlow Program](https://github.com/GMWest
 
 - **Countries and regions, like other offline map apps.** Maps → Download maps lists every
   country and region of the world (continents → countries → states and provinces), with their
-  sizes. Big ones also come in parts (Sweden: 5 parts of 90–240 MB instead of 830 MB for the
+  sizes. Big ones also come in parts (Sweden: 5 parts of 86–231 MB instead of 792 MB for the
   whole country), planned so cities are not cut in two. The map for the place you are looking
   at is offered right on the map. Downloads continue where they stopped after a lost
   connection (BloodFlow 1.2.2+) and can be stopped.
