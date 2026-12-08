@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- A framed picture of mountains and the sun, with a play button: photos and videos -->
+  <rect x="10" y="10" width="80" height="80" rx="14" fill="#000"/>
+  <rect x="20" y="22" width="60" height="46" rx="5" fill="none" stroke="#ff6b00" stroke-width="5"/>
+  <circle cx="62" cy="36" r="6" fill="#ff6b00"/>
+  <path d="M24 64L40 43L51 56L59 48L76 64Z" fill="#ff2100"/>
+  <circle cx="70" cy="74" r="12" fill="#ff0000"/>
+  <path d="M66 68L77 74L66 80Z" fill="#000"/>
+</svg>

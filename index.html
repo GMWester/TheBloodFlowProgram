@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>BleedingGallery</title>
+  <link rel="stylesheet" href="/_sdk/bloodflow.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="/_sdk/bloodflow.js"></script>
+  <script src="lib/fflate.js"></script>
+  <script src="lib/lzma.js"></script>
+  <script src="lib/geom.js"></script>
+  <script src="lib/bfdoc.js"></script>
+  <script src="lib/symmetry.js"></script>
+  <script src="lib/bgsi.js"></script>
+  <script src="lib/bgmm.js"></script>
+  <script src="lib/three-bundle.js"></script>
+  <script src="lib/blend.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="1.2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.2"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2"/><path d="M10.5 18.5h3"/></symbol>
+      <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="1.5"/><path d="M16 10l5-3v10l-5-3z"/></symbol>
+      <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="currentColor"/></symbol>
+      <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 2.5l8.5 4.8v9.4L12 21.5l-8.5-4.8V7.3z"/><path d="M3.5 7.3L12 12l8.5-4.7M12 12v9.5"/></symbol>
+      <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20c4-11 9-11 16-14"/><circle cx="4" cy="20" r="1.6"/><circle cx="20" cy="6" r="1.6"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+      <symbol id="i-turn" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></symbol>
+      <symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+      <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9"/><path d="M18.5 3v4.5H14M5.5 21v-4.5H10"/></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l1.2-4.6L16 4.6a2 2 0 0 1 2.8 0l.6.6a2 2 0 0 1 0 2.8L8.6 18.8z"/></symbol>
+      <symbol id="i-slides" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="1.5"/><path d="M10 8.5l5 2.5-5 2.5z" fill="currentColor"/><path d="M8 21h8"/></symbol>
+      <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="bf-header top">
+    <button class="iconbtn" id="btn-src" title="Places" aria-label="Places"><svg class="ic"><use href="#i-menu"/></svg></button>
+    <strong class="name">BleedingGallery</strong>
+    <nav class="filters" aria-label="Show">
+      <button class="chip on" data-filter="all">All</button>
+      <button class="chip" data-filter="photo">Photos</button>
+      <button class="chip" data-filter="video">Videos</button>
+      <button class="chip" data-filter="audio">Music</button>
+      <button class="chip" data-filter="model">3D</button>
+      <button class="chip" data-filter="drawing">Drawings</button>
+    </nav>
+    <span class="grow"></span>
+    <input type="search" id="search" placeholder="Search names" aria-label="Search names">
+    <select id="sort" aria-label="Order">
+      <option value="new">Newest first</option><option value="old">Oldest first</option><option value="name">By name</option><option value="size">Largest first</option>
+    </select>
+    <input type="range" id="zoom-tiles" min="90" max="320" step="10" value="150" title="Picture size" aria-label="Picture size">
+    <button class="iconbtn" id="btn-refresh" title="Look for new files" aria-label="Refresh"><svg class="ic"><use href="#i-refresh"/></svg></button>
+    <button class="bf-btn" id="btn-open" title="Open pictures, videos, music or 3D models"><svg class="ic"><use href="#i-open"/></svg><span>Open files</span></button>
+    <button class="bf-btn primary" id="btn-add" title="Add a folder to the gallery"><svg class="ic"><use href="#i-plus"/></svg><span>Add folder</span></button>
+  </header>
+  <div class="main">
+    <aside class="sources" id="sources" aria-label="Places"></aside>
+    <section class="grid-wrap" id="grid-wrap">
+      <div class="grid" id="grid"></div>
+      <div class="empty" id="empty" hidden>
+        <svg class="ic big"><use href="#i-grid"/></svg>
+        <p id="empty-text">Looking for photos, videos, music and 3D models…</p>
+        <p class="muted small">Photos, videos and music from your device, 3D models (glTF, OBJ, STL, FBX, Blender .blend, USDZ and more) and BloodGraphics drawings.</p>
+      </div>
+    </section>
+  </div>
+  <footer class="bf-footer status" id="status"></footer>
+
+  <div class="viewer" id="viewer" hidden>
+    <div class="v-top">
+      <button class="iconbtn" id="v-close" title="Back to the gallery (Esc)" aria-label="Close"><svg class="ic"><use href="#i-prev"/></svg></button>
+      <span class="v-name" id="v-name"></span>
+      <span class="muted v-count" id="v-count"></span>
+      <span class="grow"></span>
+      <span class="v-zoom" id="v-zoom"></span>
+      <button class="bf-btn" id="v-fit" title="Fit (0)">Fit</button>
+      <button class="bf-btn" id="v-one" title="Actual pixels (1)">1:1</button>
+      <button class="iconbtn" id="v-turn" title="Turn (R)" aria-label="Turn"><svg class="ic"><use href="#i-turn"/></svg></button>
+      <button class="iconbtn" id="v-play" title="Slideshow (Space)" aria-label="Slideshow"><svg class="ic"><use href="#i-slides"/></svg></button>
+      <button class="iconbtn" id="v-edit" title="Edit in another module" aria-label="Edit"><svg class="ic"><use href="#i-edit"/></svg></button>
+      <button class="iconbtn" id="v-info-btn" title="Details (I)" aria-label="Details"><svg class="ic"><use href="#i-info"/></svg></button>
+    </div>
+    <div class="v-body">
+      <div class="v-stage" id="v-stage"></div>
+      <aside class="v-panel" id="v-panel" hidden></aside>
+      <aside class="v-info" id="v-info" hidden></aside>
+      <button class="v-nav v-prev" id="v-prev" title="Previous (←)" aria-label="Previous"><svg class="ic"><use href="#i-prev"/></svg></button>
+      <button class="v-nav v-next" id="v-next" title="Next (→)" aria-label="Next"><svg class="ic"><use href="#i-next"/></svg></button>
+    </div>
+  </div>
+
+  <script src="js/exif.js"></script>
+  <script src="js/decoders.js"></script>
+  <script src="js/model3d.js"></script>
+  <script src="js/thumbs.js"></script>
+  <script src="js/gallery.js"></script>
+  <script src="js/viewer.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
