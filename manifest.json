@@ -1,8 +1,8 @@
 {
   "id": "bloodgraphics",
   "name": "BloodGraphics",
-  "version": "0.9.1",
-  "description": "Vector images. This preview turns pictures (PNG, JPEG, BMP, GIF, WebP ...), screenshots and camera photos into vector shapes by linking same-coloured pixels at their centres; with exact colours the result is identical to the original pixel for pixel at 1:1. Opens and saves .bgsi documents. The full editor (layers, rulers, symmetry, skeletons, shape keys) is coming in 1.0.",
+  "version": "1.0.0",
+  "description": "Vector image editor. Draw with the pen, pencil, pressure brush, shapes and text in layers; real-world units with side rulers and guides; perspective (1, 2 or 3 point), straight, curved, ellipse and formula rulers that your strokes follow; symmetry (mirror, radial, and bending axes with joints, perspective convergence points and splits); skeletons with posing; shape keys. Turns pictures, screenshots and camera photos into vector shapes, identical to the original at 1:1. Saves .bgsi; exports SVG, PDF, PNG, JPEG and WebP.",
   "entry": "index.html",
   "icon": "icon.svg",
   "author": "GMWester",

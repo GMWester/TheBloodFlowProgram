@@ -11,88 +11,121 @@
   <script src="lib/lzma.js"></script>
   <script src="lib/geom.js"></script>
   <script src="lib/bfdoc.js"></script>
+  <script src="lib/symmetry.js"></script>
   <script src="lib/bgsi.js"></script>
+  <script src="lib/calc.js"></script>
+  <script src="js/units.js"></script>
+  <script src="js/rulers.js"></script>
 </head>
 <body>
-  <header class="bf-header bar">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-select" viewBox="0 0 24 24"><path d="M6 3l12 9-5.5 1.2L15.5 20l-2.6 1.2-3-6.7L6 18z"/></symbol>
+      <symbol id="i-node" viewBox="0 0 24 24"><path d="M4 18C8 6 16 6 20 18"/><rect x="2.5" y="16.5" width="3" height="3"/><rect x="18.5" y="16.5" width="3" height="3"/><circle cx="12" cy="9" r="1.6"/><path d="M6 6h12"/><circle cx="6" cy="6" r="1.3"/><circle cx="18" cy="6" r="1.3"/></symbol>
+      <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 3l6 9-6 9-6-9z"/><path d="M12 3v8"/><circle cx="12" cy="13" r="1.6"/></symbol>
+      <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1.2-4.6L16 4.6a2 2 0 0 1 2.8 0l.6.6a2 2 0 0 1 0 2.8L8.6 18.8z"/><path d="M14 6.6l3.4 3.4"/></symbol>
+      <symbol id="i-brush" viewBox="0 0 24 24"><path d="M20 4L11 13"/><path d="M11 13c-3-1-6 1-6 4 0 1.5-1 2.6-2 3 3 1 8 0 9-4.5"/></symbol>
+      <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1"/></symbol>
+      <symbol id="i-ellipse" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="8.5" ry="6.5"/></symbol>
+      <symbol id="i-polygon" viewBox="0 0 24 24"><path d="M12 3.5l8 5.8-3 9.4H7l-3-9.4z"/></symbol>
+      <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></symbol>
+      <symbol id="i-line" viewBox="0 0 24 24"><path d="M5 19L19 5"/><circle cx="5" cy="19" r="1.4"/><circle cx="19" cy="5" r="1.4"/></symbol>
+      <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/></symbol>
+      <symbol id="i-eyedropper" viewBox="0 0 24 24"><path d="M14.5 5.5l4 4"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3l-2 2-3-3z"/><path d="M15 9L6.5 17.5 4 20l2.5-2.5L15 9"/><path d="M14.5 8.5l-9 9V20h2.5l9-9"/></symbol>
+      <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 13V6a1.5 1.5 0 0 1 3 0v5V4.5a1.5 1.5 0 0 1 3 0V11V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7-2.2 0-3.6-1-5-3l-2.6-4a1.4 1.4 0 0 1 2.4-1.5z"/></symbol>
+      <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/><path d="M8 10.5h5M10.5 8v5"/></symbol>
+      <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M3 16.5L16.5 3 21 7.5 7.5 21z"/><path d="M7 12.5l1.8 1.8M10 9.5l1.8 1.8M13 6.5l1.8 1.8M8.5 11l.9.9"/></symbol>
+      <symbol id="i-perspective" viewBox="0 0 24 24"><path d="M2 9h20"/><circle cx="12" cy="9" r="1.4"/><path d="M12 9L3 21M12 9l9 12M12 9v12"/></symbol>
+      <symbol id="i-symmetry" viewBox="0 0 24 24"><path d="M12 2v20" stroke-dasharray="2.5 2"/><path d="M9 6L3 12l6 6z"/><path d="M15 6l6 6-6 6z"/></symbol>
+      <symbol id="i-bone" viewBox="0 0 24 24"><circle cx="5" cy="19" r="2.2"/><circle cx="19" cy="5" r="1.6"/><path d="M6.6 17.4L9.5 10.5l8-4.1-4.1 8z"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 16l9 5 9-5"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.2c.5-.1 1-.2 1.4-.2 6.4 0 10 6 10 6a17 17 0 0 1-3 3.6M6.6 7.4C3.8 9.2 2 12 2 12s3.6 6.5 10 6.5c1.6 0 3-.4 4.2-1"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+      <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+      <symbol id="i-magnet" viewBox="0 0 24 24"><path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z"/><path d="M6 8h4M14 8h4"/></symbol>
+      <symbol id="i-magnet-off" viewBox="0 0 24 24"><path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z" opacity=".45"/><path d="M3 3l18 18"/></symbol>
+      <symbol id="i-toggle-on" viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10" rx="5"/><circle cx="16.5" cy="12" r="3" fill="currentColor"/></symbol>
+      <symbol id="i-toggle-off" viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10" rx="5"/><circle cx="7.5" cy="12" r="3"/></symbol>
+      <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></symbol>
+      <symbol id="i-flip-h" viewBox="0 0 24 24"><path d="M12 3v18" stroke-dasharray="2.5 2"/><path d="M9 7L3 17h6zM15 7l6 10h-6z"/></symbol>
+      <symbol id="i-flip-v" viewBox="0 0 24 24"><path d="M3 12h18" stroke-dasharray="2.5 2"/><path d="M7 9L17 3v6zM7 15l10 6v-6z"/></symbol>
+      <symbol id="i-align-left" viewBox="0 0 24 24"><path d="M4 3v18"/><rect x="7" y="6" width="12" height="4"/><rect x="7" y="14" width="7" height="4"/></symbol>
+      <symbol id="i-align-center" viewBox="0 0 24 24"><path d="M12 3v18"/><rect x="5" y="6" width="14" height="4"/><rect x="8" y="14" width="8" height="4"/></symbol>
+      <symbol id="i-align-right" viewBox="0 0 24 24"><path d="M20 3v18"/><rect x="5" y="6" width="12" height="4"/><rect x="10" y="14" width="7" height="4"/></symbol>
+      <symbol id="i-align-top" viewBox="0 0 24 24"><path d="M3 4h18"/><rect x="6" y="7" width="4" height="12"/><rect x="14" y="7" width="4" height="7"/></symbol>
+      <symbol id="i-align-middle" viewBox="0 0 24 24"><path d="M3 12h18"/><rect x="6" y="5" width="4" height="14"/><rect x="14" y="8" width="4" height="8"/></symbol>
+      <symbol id="i-align-bottom" viewBox="0 0 24 24"><path d="M3 20h18"/><rect x="6" y="5" width="4" height="12"/><rect x="14" y="10" width="4" height="7"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></symbol>
+      <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></symbol>
+      <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h3l1.5-2h6l1.5 2h3A1.5 1.5 0 0 1 21 8.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/><circle cx="12" cy="13" r="3.6"/></symbol>
+      <symbol id="i-screenshot" viewBox="0 0 24 24"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4"/><rect x="7" y="8" width="10" height="8" rx="1"/></symbol>
+      <symbol id="i-record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4" fill="currentColor"/></symbol>
+      <symbol id="i-panels" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M14 4v16M16.5 8h2.5M16.5 11h2.5"/></symbol>
+      <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v13.5A1.5 1.5 0 0 1 17.5 21h-11A1.5 1.5 0 0 1 5 19.5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/></symbol>
+      <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 14v5.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V14"/></symbol>
+      <symbol id="i-picture" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5"/><circle cx="9" cy="10" r="2"/><path d="M3 17l5-4 4 3 3-2 6 5"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="bf-header topbar">
+    <button class="iconbtn" id="menu-btn" title="Menu" aria-label="Menu"><svg class="ic"><use href="#i-menu"/></svg></button>
     <strong class="name">BloodGraphics</strong>
-    <span class="tag">preview</span>
+    <span class="docname" id="docname"></span>
     <span class="grow"></span>
-    <button class="bf-btn" id="open-pic" title="Turn a picture into vector shapes">Picture</button>
-    <button class="bf-btn" id="shot" title="Take a screenshot as vector shapes, identical to the screen">Screenshot</button>
-    <button class="bf-btn" id="camera" title="Take a photo straight into vector shapes">Camera</button>
-    <button class="bf-btn" id="open-doc">Open</button>
-    <button class="bf-btn primary" id="save" disabled>Save .bgsi</button>
-    <button class="bf-btn" id="svg" disabled>Export SVG</button>
+    <button class="iconbtn" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg class="ic"><use href="#i-undo"/></svg></button>
+    <button class="iconbtn" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg class="ic"><use href="#i-redo"/></svg></button>
+    <span class="sep"></span>
+    <button class="iconbtn" id="tb-perspective" title="Lines from the pointer to the vanishing points" aria-label="Perspective lines"><svg class="ic"><use href="#i-perspective"/></svg></button>
+    <button class="iconbtn" id="tb-picture" title="Turn a picture into vector shapes" aria-label="Picture"><svg class="ic"><use href="#i-picture"/></svg></button>
+    <button class="iconbtn" id="tb-shot" title="Screenshot as vector shapes (identical to the screen)" aria-label="Screenshot"><svg class="ic"><use href="#i-screenshot"/></svg></button>
+    <button class="iconbtn" id="tb-record" title="Record the screen" aria-label="Record the screen"><svg class="ic"><use href="#i-record"/></svg></button>
+    <button class="iconbtn" id="tb-camera" title="Camera: photos as vector shapes" aria-label="Camera"><svg class="ic"><use href="#i-camera"/></svg></button>
+    <button class="iconbtn" id="tb-export" title="Export (Ctrl+E)" aria-label="Export"><svg class="ic"><use href="#i-export"/></svg></button>
+    <button class="bf-btn primary" id="save" title="Save (Ctrl+S)">Save</button>
+    <button class="iconbtn" id="panels-btn" title="Panels" aria-label="Panels"><svg class="ic"><use href="#i-panels"/></svg></button>
   </header>
-  <section class="opts">
-    <label>Mode
-      <select id="mode">
-        <option value="linked">Linked pixels (same colours linked at their centres)</option>
-        <option value="squares">Exact squares</option>
-      </select>
-    </label>
-    <label>Colours
-      <select id="colors">
-        <option value="0">Exact (identical)</option><option value="256">256</option><option value="64">64</option><option value="16">16</option><option value="8">8</option><option value="4">4</option>
-      </select>
-    </label>
-    <label>Smooth
-      <select id="smooth"><option value="0">Off</option><option value="1">Light</option><option value="2">Medium</option><option value="3">Strong</option></select>
-    </label>
-    <label>Merge specks
-      <select id="specks"><option value="0">Off</option><option value="4">Under 4 px</option><option value="8">Under 8 px</option><option value="16">Under 16 px</option><option value="32">Under 32 px</option></select>
-    </label>
-    <label>Pixel size
-      <select id="scale"><option value="1">1 px</option><option value="2">2 px</option><option value="4">4 px</option><option value="8">8 px</option></select>
-    </label>
-    <button class="bf-btn" id="again" disabled>Convert again</button>
-  </section>
-  <main id="stage">
-    <canvas id="view"></canvas>
-    <div id="empty" class="empty">
-      <p><strong>Turn any picture, screenshot or photo into vector shapes.</strong></p>
-      <p>Every pixel becomes a point at the centre of where it was, with its colour; pixels of exactly the same colour that touch are linked, and the shapes are saved as a .bgsi document you can scale to any size.</p>
-      <p>With exact colours nothing is lost: at 1:1 the drawing is identical to the original, pixel for pixel.</p>
-      <p>Pick a picture, drop one here, take a screenshot or a photo, or open a picture with BloodFlow from your files.</p>
-      <p class="muted">The full editor (layers, perspective and formula rulers, symmetry, skeletons, shape keys) arrives with BloodGraphics 1.0.</p>
-    </div>
-    <div class="zoom" id="zoom" hidden>
-      <button class="bf-btn" id="z-out" title="Zoom out">−</button>
-      <span id="z-label">100%</span>
-      <button class="bf-btn" id="z-in" title="Zoom in">+</button>
-      <button class="bf-btn" id="z-fit" title="Fit to the window">Fit</button>
-      <button class="bf-btn" id="z-one" title="Actual pixels: one picture pixel per screen pixel, identical to the original">1:1</button>
-    </div>
-    <div id="count" class="count" hidden></div>
-    <div id="busy" class="busy" hidden><div class="bar-track"><i id="busy-bar"></i></div><span id="busy-text">Converting</span></div>
-  </main>
-
-  <!-- screenshot -->
-  <div id="shot-dlg" class="modal" hidden>
-    <div class="card">
-      <h3>Screenshot</h3>
-      <p class="muted">The whole screen becomes vector shapes with exact colours, identical to the screen pixel for pixel at 1:1.</p>
-      <label class="row">Delay
-        <select id="shot-delay"><option value="0">None</option><option value="3">3 seconds</option><option value="5">5 seconds</option><option value="10">10 seconds</option></select>
-      </label>
-      <p class="muted small">Use a delay to switch to another window first; otherwise BloodFlow itself is in the picture.</p>
-      <p id="shot-note" class="muted small" hidden></p>
-      <div class="actions"><button class="bf-btn" id="shot-cancel">Cancel</button><button class="bf-btn primary" id="shot-go">Take screenshot</button></div>
-    </div>
+  <div class="optbar" id="optbar"></div>
+  <div class="work">
+    <nav class="toolbar" id="toolbar" aria-label="Tools"></nav>
+    <main id="stage">
+      <button class="ruler-unit" id="ruler-unit" title="Units">px</button>
+      <canvas id="ruler-top"></canvas>
+      <canvas id="ruler-left"></canvas>
+      <canvas id="view" tabindex="0"></canvas>
+      <div class="zoom" id="zoom">
+        <button class="bf-btn" id="z-out" title="Zoom out">−</button>
+        <button class="bf-btn zl" id="z-label" title="Zoom (1:1 = one picture pixel per screen pixel)">100%</button>
+        <button class="bf-btn" id="z-in" title="Zoom in">+</button>
+        <button class="bf-btn" id="z-fit" title="Fit (0)">Fit</button>
+        <button class="bf-btn" id="z-one" title="Actual pixels (1)">1:1</button>
+      </div>
+      <div id="count" class="count" hidden></div>
+      <div id="busy" class="busy" hidden><div class="bar-track"><i id="busy-bar"></i></div><span id="busy-text">Working</span></div>
+    </main>
+    <aside class="panel" id="panel">
+      <div class="tabs" id="tabs" role="tablist">
+        <button data-tab="layers" title="Layers"><svg class="ic"><use href="#i-layers"/></svg><span>Layers</span></button>
+        <button data-tab="style" title="Style and selection"><svg class="ic"><use href="#i-brush"/></svg><span>Style</span></button>
+        <button data-tab="rulers" title="Rulers"><svg class="ic"><use href="#i-ruler"/></svg><span>Rulers</span></button>
+        <button data-tab="symmetry" title="Symmetry"><svg class="ic"><use href="#i-symmetry"/></svg><span>Symmetry</span></button>
+        <button data-tab="skeleton" title="Skeleton"><svg class="ic"><use href="#i-bone"/></svg><span>Bones</span></button>
+        <button data-tab="keys" title="Shape keys"><svg class="ic"><use href="#i-node"/></svg><span>Keys</span></button>
+        <button data-tab="document" title="Page and units"><svg class="ic"><use href="#i-rect"/></svg><span>Page</span></button>
+      </div>
+      <div class="tab-body" id="tab-body"></div>
+    </aside>
   </div>
+  <footer class="bf-footer statusbar"><span id="status">Ready</span><span class="grow"></span><span id="pos"></span></footer>
 
-  <!-- SVG export -->
-  <div id="svg-dlg" class="modal" hidden>
-    <div class="card">
-      <h3>Export SVG</h3>
-      <label class="check"><input type="checkbox" id="svg-crisp"> Sharp edges</label>
-      <p class="muted small">Other programs draw converted pictures with smoothed edges, which blends colours along slanted edges. With sharp edges they show the exact pixels at 100% (edges look stepped when zoomed in).</p>
-      <div class="actions"><button class="bf-btn" id="svg-cancel">Cancel</button><button class="bf-btn primary" id="svg-go">Export</button></div>
-    </div>
-  </div>
+  <div id="menu" class="menu" hidden></div>
+  <div id="modal" class="modal" hidden><div class="card" id="modal-card"></div></div>
 
-  <!-- camera -->
   <div id="cam" class="cam" hidden>
     <div class="cam-view">
       <video id="cam-video" autoplay playsinline muted></video>
@@ -105,19 +138,10 @@
       <button class="bf-btn" id="cam-close">Close</button>
       <label>Camera <select id="cam-dev"><option value="">Default</option></select></label>
       <button class="bf-btn" id="cam-flip" title="Front or back camera">Flip</button>
-      <label>Size
-        <select id="cam-res"><option value="640x480">640 × 480</option><option value="1280x720" selected>1280 × 720</option><option value="1920x1080">1920 × 1080</option></select>
-      </label>
-      <label>Look
-        <select id="cam-look">
-          <option value="exact">Exact (every pixel, large file)</option>
-          <option value="detailed">Detailed (256 colours)</option>
-          <option value="balanced" selected>Balanced (64 colours)</option>
-          <option value="poster">Poster (16 colours)</option>
-          <option value="ink">Ink (6 colours)</option>
-        </select>
-      </label>
+      <label>Size <select id="cam-res"><option value="640x480">640 × 480</option><option value="1280x720" selected>1280 × 720</option><option value="1920x1080">1920 × 1080</option></select></label>
+      <label>Look <select id="cam-look"><option value="exact">Exact (every pixel, large file)</option><option value="detailed">Detailed (256 colours)</option><option value="balanced" selected>Balanced (64 colours)</option><option value="poster">Poster (16 colours)</option><option value="ink">Ink (8 colours)</option></select></label>
       <label>Timer <select id="cam-timer"><option value="0">Off</option><option value="3">3 s</option><option value="10">10 s</option></select></label>
+      <label>Into <select id="cam-where"><option value="new">A new drawing</option><option value="layer">This drawing</option></select></label>
       <label class="check"><input type="checkbox" id="cam-live" checked> Vector look</label>
       <span class="grow"></span>
       <span id="cam-info" class="muted small"></span>
@@ -125,7 +149,11 @@
     </div>
   </div>
 
-  <footer class="bf-footer status" id="status">No picture yet</footer>
+  <script src="js/editor.js"></script>
+  <script src="js/view.js"></script>
+  <script src="js/tools.js"></script>
+  <script src="js/panels.js"></script>
+  <script src="js/io.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
