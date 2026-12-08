@@ -31,6 +31,7 @@
   let panel = null;             // current panel id
   let selection = null;         // download bbox
   let pickTarget = null;        // 'from' | 'to' while choosing a point on the map
+  let dismissedSuggest = false; // "offline map for this place" closed for this visit
   const directions = { from: { type: 'me' }, to: null, mode: settings.defaultMode || 'foot', result: null, nav: false, step: 0 };
   const units = () => settings.units || 'metric';
   const saveRegions = () => S.set('regions', regions);
@@ -41,20 +42,26 @@
   const world = await fetch('data/world.json').then((r) => r.json());
   const index = () => regions.flatMap((r) => Object.values(r.tiles).filter((t) => t.done).map((t) => ({ key: t.key, region: r.id, bbox: t.bbox })));
   const scheme = () => (BloodFlow.theme.current() && BloodFlow.theme.current().scheme) || 'dark';
+  const OFF = BM.offline;
+  const blocks = (b, z) => OFF.blocksFor(b, z);
+  const loadBlock = (e) => OFF.load(e);
   const map = new BM.MapView($('map'), {
-    world, index, scheme, labels: settings.labels !== false,
+    world, index, scheme, labels: settings.labels !== false, blocks, loadBlock,
     load: (e) => BloodFlow.files.read(`tiles/${e.region}/${e.key}.json`, 'json'),
     onTap, onLongPress,
     onMove: (v, byUser) => {
       if (byUser && follow) setFollow(false);
       clearTimeout(onMoveT);
-      onMoveT = setTimeout(() => S.set('view', v), 500);
+      onMoveT = setTimeout(() => { S.set('view', v); suggestMap(); }, 500);
       drawScale();
     },
     onSelection: (b) => { selection = b; if (panel === 'download') drawDownloadStats(); },
   });
   let onMoveT = null;
   map.setView(view0.lon, view0.lat, view0.z);
+  await OFF.init(map.world).catch((e) => BloodFlow.toast(`Country maps: ${e.message || e}`, { kind: 'error' }));
+  OFF.onChange(() => { map.invalidate(); if (panel === 'areas') drawAreas(); if (panel === 'getmaps') drawGetMaps(); suggestMap(); });
+  map.invalidate();
   const drawRegionsOverlay = () => map.setOverlay('regions', regions.map((r) => ({ bbox: r.bbox })));
   drawRegionsOverlay();
   map.setOverlay('favorites', favorites);
@@ -92,9 +99,9 @@
     $('panel').hidden = false;
     document.body.classList.add('panel-open');
     document.querySelectorAll('[data-panel]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.panel === id)));
-    $('panel-title').textContent = title || { areas: 'Offline maps', download: 'Download an area', saved: 'Saved places', directions: 'Directions', info: 'Place' }[id] || '';
+    $('panel-title').textContent = title || { areas: 'Offline maps', getmaps: 'Download maps', download: 'Download a detailed area', saved: 'Saved places', directions: 'Directions', info: 'Place' }[id] || '';
     if (id !== 'download' && selection) { selection = null; map.overlays.selectionEditable = false; map.setOverlay('selection', null); }
-    ({ areas: drawAreas, download: drawDownload, saved: drawSaved, directions: drawDirections }[id] || (() => {}))();
+    ({ areas: drawAreas, getmaps: drawGetMaps, download: drawDownload, saved: drawSaved, directions: drawDirections }[id] || (() => {}))();
   }
   function closePanel() {
     panel = null;
@@ -139,14 +146,164 @@
           h('button', { class: 'bf-btn btn-s quiet', onclick: () => { const n = prompt('Name of this area', r.name); if (n && n.trim()) { r.name = n.trim(); saveRegions(); drawAreas(); } } }, 'Rename'),
           h('button', { class: 'bf-btn btn-s quiet danger', onclick: () => deleteRegion(r) }, 'Delete')));
     });
+    const mine = OFF.list();
     body(
-      h('p', { class: 'muted small' }, 'Download the areas you need, with the kinds of map data you choose. They work without internet, including search and directions.'),
+      h('p', { class: 'muted small' }, 'Download a country or region, or a part of a big one: about as small as other offline map apps (Sweden 830 MB, or a part of 90–240 MB). They work without internet, with search and directions.'),
       h('div', { class: 'row' },
-        h('button', { class: 'bf-btn primary', onclick: () => openPanel('download') }, 'Download an area'),
-        regions.length ? h('button', { class: 'bf-btn', onclick: () => checkUpdates(true) }, 'Check for map updates') : null),
-      regions.length ? h('ul', { class: 'list' }, items) : h('p', { class: 'muted' }, 'No offline maps yet.'),
-      h('p', { class: 'muted small' }, `Offline maps use ${G.fmtBytes(usage)} on this device. Map data © OpenStreetMap contributors (ODbL).`));
+        h('button', { class: 'bf-btn primary', onclick: () => openPanel('getmaps') }, 'Download maps'),
+        mine.length || regions.length ? h('button', { class: 'bf-btn', onclick: () => checkUpdates(true) }, 'Check for map updates') : null),
+      mine.length ? h('ul', { class: 'list' }, mine.map(countryItem)) : h('p', { class: 'muted' }, 'No country or region maps yet.'),
+      h('h4', {}, 'Detailed areas'),
+      h('p', { class: 'muted small' }, 'Every detail OpenStreetMap has for a small area you draw (opening hours, phone numbers, all tags), downloaded live and updated part by part.'),
+      h('div', { class: 'row' }, h('button', { class: 'bf-btn', onclick: () => openPanel('download') }, 'Download a detailed area')),
+      regions.length ? h('ul', { class: 'list' }, items) : null,
+      h('p', { class: 'muted small' }, `Offline maps use ${G.fmtBytes(usage)} on this device. Map data © OpenStreetMap contributors (ODbL); country maps by the Mapsforge project (download.mapsforge.org).`));
   }
+
+  // ------------------------------------------------------------------ country and region maps
+  function countryItem(m) {
+    const act = OFF.active();
+    const busy = act && act.id === m.id;
+    const status = busy ? `Downloading ${m.progress ? Math.round(m.progress * 100) + ' %' : '…'} of ${G.fmtBytes(m.size || 0)}`
+      : m.state === 'done' ? `${G.fmtBytes(m.size || 0)}, map of ${new Date(m.date || m.created).toLocaleDateString()}${m.newer ? ', a newer map is available' : ''}${indexProgress.has(m.id) ? `, preparing search ${Math.round(indexProgress.get(m.id) * 100)} %` : ''}`
+        : m.state === 'error' ? `Stopped: ${m.error}` : `Not finished (${G.fmtBytes(m.size || 0)})`;
+    return h('li', { class: 'item' },
+      h('span', { class: 'ic' }, '🗺'),
+      h('span', { class: 't' }, m.name),
+      h('span'),
+      h('span', { class: 's' + (m.state === 'error' ? ' danger' : '') }, status),
+      busy ? h('div', { class: 'progress' }, h('i', { style: `width:${Math.round((m.progress || 0) * 100)}%` })) : null,
+      h('div', { class: 'acts' },
+        h('button', { class: 'bf-btn btn-s', onclick: () => { map.fitBounds(m.bbox); if (window.innerWidth < 720) closePanel(); } }, 'Show'),
+        busy ? h('button', { class: 'bf-btn btn-s', onclick: () => OFF.cancel() }, 'Stop')
+          : m.state !== 'done' ? h('button', { class: 'bf-btn btn-s primary', onclick: () => getMap(m.path, m.part ?? null) }, 'Continue')
+            : h('button', { class: 'bf-btn btn-s' + (m.newer ? ' primary' : ''), onclick: () => updateCountry(m) }, m.newer ? 'Update now' : 'Update'),
+        h('button', { class: 'bf-btn btn-s quiet danger', onclick: async () => { if (confirm(`Delete the map "${m.name}"?`)) { await OFF.remove(m); BloodFlow.toast(`${m.name} deleted`); } } }, 'Delete')));
+  }
+
+  async function getMap(path, part) {
+    const name = part === null ? OFF.nameOf(path) : OFF.partName(path, part);
+    if (panel !== 'areas') openPanel('areas');
+    const off = OFF.onChange(() => {
+      const a = OFF.active();
+      if (!a) return;
+      const m = OFF.list().find((x) => x.id === a.id);
+      banner([h('div', { class: 'txt' }, h('b', {}, name), h('span', {}, `Downloading ${m && m.progress ? Math.round(m.progress * 100) + ' %' : '…'}${m && m.size ? ` of ${G.fmtBytes(m.size)}` : ''}`)),
+        h('button', { class: 'bf-btn btn-s', onclick: () => OFF.cancel() }, 'Stop')]);
+    });
+    try {
+      await OFF.download(path, part);
+      banner(null);
+      BloodFlow.toast(`${name} is ready to use offline`);
+      graphCache.clear();
+      mfPlaces.clear();
+      indexMaps();
+    } catch (e) {
+      banner(null);
+      if ((e.message || '') !== 'cancelled') BloodFlow.toast(`${name}: ${e.message || e}`, { kind: 'error' });
+    } finally { off(); }
+  }
+
+  async function updateCountry(m) {
+    try {
+      await OFF.update(m);
+      BloodFlow.toast(`${m.name} is up to date`);
+      graphCache.clear();
+      mfPlaces.clear();
+    } catch (e) { if ((e.message || '') !== 'cancelled') BloodFlow.toast(e.message || String(e), { kind: 'error' }); }
+  }
+
+  let gmFilter = '';
+  let gmOpen = new Set();
+  function drawGetMaps() {
+    const v = map.getView();
+    const here = OFF.covering(v.lon, v.lat).slice(0, 6);
+    const have = new Set(OFF.list().map((m) => m.id));
+    const idOf = (path, part) => (part === null ? path : `${path}#${part + 1}`);
+    const row = (path, part, name, size, sub) => h('li', { class: 'item' },
+      h('span', { class: 'ic' }, part === null ? '🗺' : '◧'),
+      h('span', { class: 't' }, name),
+      h('span', { class: 'small muted' }, G.fmtBytes(size)),
+      sub ? h('span', { class: 's' }, sub) : null,
+      h('div', { class: 'acts' },
+        have.has(idOf(path, part)) ? h('span', { class: 'small muted' }, 'Downloaded')
+          : h('button', { class: 'bf-btn btn-s primary', disabled: OFF.active() ? true : null, onclick: () => getMap(path, part) }, 'Download'),
+        h('button', { class: 'bf-btn btn-s quiet', onclick: () => { const e = OFF.catalog().maps[path]; const p = part === null ? null : e.parts[part]; map.fitBounds(p ? [e.bbox[0], p[0], e.bbox[2], p[1]] : e.bbox); if (window.innerWidth < 720) closePanel(); } }, 'Show')));
+    const mapEntry = (it) => {
+      const kids = [];
+      if (it.parts) it.parts.forEach((p, i) => kids.push(row(it.path, i, OFF.partName(it.path, i), p[2])));
+      for (const c of it.children || []) {
+        kids.push(row(c.path, null, c.name, c.size, c.parts ? `${c.parts.length} parts` : null));
+        if (c.parts && gmOpen.has(c.path)) c.parts.forEach((p, i) => kids.push(row(c.path, i, OFF.partName(c.path, i), p[2])));
+      }
+      const open = gmOpen.has(it.path) || !!gmFilter;
+      return [
+        h('li', { class: 'item' },
+          h('span', { class: 'ic' }, it.folder ? '📁' : '🗺'),
+          h('span', { class: 't' }, it.name),
+          h('span', { class: 'small muted' }, it.folder ? '' : G.fmtBytes(it.size)),
+          h('span', { class: 's' }, [it.parts ? `${it.parts.length} parts` : '', it.children && it.children.length ? `${it.children.length} regions` : ''].filter(Boolean).join(', ')),
+          h('div', { class: 'acts' },
+            !it.folder ? (have.has(it.path) ? h('span', { class: 'small muted' }, 'Downloaded') : h('button', { class: 'bf-btn btn-s primary', disabled: OFF.active() ? true : null, onclick: () => getMap(it.path, null) }, it.parts || (it.children && it.children.length) ? 'Download all' : 'Download')) : null,
+            kids.length ? h('button', { class: 'bf-btn btn-s quiet', onclick: () => { if (gmOpen.has(it.path)) gmOpen.delete(it.path); else gmOpen.add(it.path); drawGetMaps(); } }, open ? 'Hide parts' : it.parts ? 'Parts' : 'Regions') : null)),
+        open ? h('ul', { class: 'list sub' }, kids) : null];
+    };
+    const q = gmFilter.trim().toLowerCase();
+    const groups = OFF.tree().map((g) => {
+      const items = g.items.filter((it) => !q || it.name.toLowerCase().includes(q) || (it.children || []).some((c) => c.name.toLowerCase().includes(q)));
+      if (!items.length) return null;
+      const open = gmOpen.has('@' + g.name) || !!q;
+      return [h('button', { class: 'group', 'aria-expanded': String(open), onclick: () => { if (gmOpen.has('@' + g.name)) gmOpen.delete('@' + g.name); else gmOpen.add('@' + g.name); drawGetMaps(); } }, `${open ? '▾' : '▸'} ${g.name}`, h('span', { class: 'small muted' }, ` ${items.length}`)),
+        open ? h('ul', { class: 'list' }, items.map(mapEntry)) : null];
+    });
+    body(
+      h('p', { class: 'muted small' }, 'Countries and regions from OpenStreetMap, ready made by the Mapsforge project. Big ones also come in parts, so you only download what you need.'),
+      here.length ? [h('h4', {}, 'For the place on the map'), h('ul', { class: 'list' }, here.map((c) => row(c.path, c.part, c.name, c.size, c.part === null ? OFF.folderOf(c.path) : null)))] : null,
+      h('input', { class: 'bf-input', type: 'search', placeholder: 'Find a country or region', value: gmFilter, oninput: (e) => { gmFilter = e.target.value; clearTimeout(drawGetMaps.t); drawGetMaps.t = setTimeout(() => { drawGetMaps(); const i = $('panel-body').querySelector('input[type=search]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 200); } }),
+      groups.filter(Boolean),
+      h('p', { class: 'muted small' }, `Map list of ${new Date(OFF.catalog().made * 1000).toLocaleDateString()}; maps are updated about once a month.`));
+  }
+
+  // Search everywhere in a map: its names are gathered once, in the background.
+  const indexProgress = new Map();
+  let indexing = false;
+  async function indexMaps() {
+    if (indexing) return;
+    indexing = true;
+    for (const m of OFF.list()) {
+      if (m.state !== 'done' || OFF.indexed(m)) continue;
+      while (OFF.active()) await new Promise((r) => setTimeout(r, 5000));
+      try {
+        indexProgress.set(m.id, 0);
+        let last = 0;
+        await OFF.index(m, (f) => { indexProgress.set(m.id, f); if (panel === 'areas' && Date.now() - last > 1500) { last = Date.now(); drawAreas(); } });
+        mfPlaces.delete(m.id);
+      } catch (e) { console.warn('index', m.id, e); }
+      indexProgress.delete(m.id);
+      if (panel === 'areas') drawAreas();
+    }
+    indexing = false;
+  }
+  setTimeout(indexMaps, 6000);
+
+  /** Offer the map for the place being looked at when there is none. */
+  function suggestMap() {
+    const el = $('suggest');
+    if (!el) return;
+    const v = map.getView();
+    const covered = OFF.list().some((m) => m.state === 'done' && G.bboxContains(m.bbox, v.lon, v.lat)) || regions.some((r) => G.bboxContains(r.bbox, v.lon, v.lat));
+    if (covered || v.z < 7 || OFF.active() || dismissedSuggest) { el.hidden = true; return; }
+    const c = OFF.covering(v.lon, v.lat);
+    if (!c.length) { el.hidden = true; return; }
+    const best = c.find((x) => x.part !== null) || c[0];
+    el.hidden = false;
+    el.replaceChildren(
+      h('span', {}, `Offline map: ${best.name}, ${G.fmtBytes(best.size)}`),
+      h('button', { class: 'bf-btn btn-s primary', onclick: () => getMap(best.path, best.part) }, 'Download'),
+      h('button', { class: 'bf-btn btn-s quiet', onclick: () => openPanel('getmaps') }, 'More'),
+      h('button', { class: 'bf-btn btn-s quiet', 'aria-label': 'Not now', onclick: () => { dismissedSuggest = true; el.hidden = true; } }, '×'));
+  }
+
 
   async function deleteRegion(r) {
     if (!confirm(`Delete the offline map "${r.name}"?`)) return;
@@ -296,8 +453,9 @@
 
   // ------------------------------------------------------------------ map updates
   async function checkUpdates(manual) {
-    if (!regions.length) return;
+    if (!regions.length && !OFF.list().length) return;
     let found = 0;
+    for (const u of await OFF.checkUpdates().catch(() => [])) { u.m.newer = u.date; found++; }
     if (manual) banner(h('div', { class: 'txt' }, h('b', {}, 'Checking OpenStreetMap for changes…')));
     for (const r of regions) {
       if (!Object.values(r.tiles).every((t) => t.done)) continue;
@@ -313,7 +471,7 @@
     saveRegions();
     if (panel === 'areas') drawAreas();
     if (found) {
-      banner([h('div', { class: 'txt' }, h('b', {}, 'Map updates available'), h('span', {}, found === 1 ? '1 offline map has changes on OpenStreetMap.' : `${found} offline maps have changes on OpenStreetMap.`)),
+      banner([h('div', { class: 'txt' }, h('b', {}, 'Map updates available'), h('span', {}, found === 1 ? '1 offline map has a newer version.' : `${found} offline maps have newer versions.`)),
         h('button', { class: 'bf-btn btn-s primary', onclick: () => { banner(null); openPanel('areas'); } }, 'Show')]);
     } else if (manual) {
       banner(h('div', { class: 'txt' }, h('b', {}, 'Your offline maps are up to date')));
@@ -388,7 +546,7 @@
     if (!snapView) {
       const holder = h('div', { style: 'position:absolute;left:-10000px;top:0;width:400px;height:200px' }, h('canvas'));
       document.body.append(holder);
-      snapView = new BM.MapView(holder.firstChild, { world, index, scheme, labels: true, interactive: false, load: (e) => BloodFlow.files.read(`tiles/${e.region}/${e.key}.json`, 'json') });
+      snapView = new BM.MapView(holder.firstChild, { world, index, scheme, labels: true, interactive: false, blocks, loadBlock, load: (e) => BloodFlow.files.read(`tiles/${e.region}/${e.key}.json`, 'json') });
     }
     snapView.overlays.location = { lat: loc.lat, lon: loc.lon };
     snapView.setView(loc.lon, loc.lat, z);
@@ -399,8 +557,14 @@
 
   // ------------------------------------------------------------------ search
   const namesCache = new Map(); // region -> [[name, cls, lon, lat, id]]
+  const mfPlaces = new Map(); // country map id -> places
   async function allNames() {
     const out = [];
+    for (const m of OFF.list()) {
+      if (m.state !== 'done') continue;
+      if (!mfPlaces.has(m.id)) mfPlaces.set(m.id, (OFF.indexed(m) ? OFF.index(m) : OFF.places(m)).catch(() => []));
+      out.push(...await mfPlaces.get(m.id));
+    }
     for (const r of regions) {
       if (!namesCache.has(r.id)) {
         try {
@@ -439,18 +603,28 @@
     const rows = [];
     if (coordMatch) rows.push({ name: q, desc: 'Coordinates', lat: +coordMatch[1], lon: +coordMatch[3] });
     const seen = new Set();
-    for (const n of await allNames()) {
+    const v0 = map.getView();
+    const near = OFF.has() ? await OFF.namesNear(v0.lon, v0.lat, 4).catch(() => []) : [];
+    for (const n of near.concat(await allNames())) {
       const nn = norm(n[0]);
       const i = nn.indexOf(nq);
-      if (i < 0 || seen.has(n[4])) continue;
+      const near300 = `${nn}|${n[1]}|${Math.round(n[3] * 300)}|${Math.round(n[2] * 150)}`;
+      if (i < 0 || seen.has(n[4]) || seen.has(near300)) continue;
       seen.add(n[4]);
+      seen.add(near300);
       const cls = BM.CLASSES[n[1]].id;
       const d = G.distance(here.lat, here.lon, n[3], n[2]);
       const score = (i === 0 ? 0 : 1) + (cls.startsWith('place') ? -1 : 0) + Math.log10(1 + d) / 3;
-      rows.push({ name: n[0], desc: `${cls.replace(/^(poi|place|road|land)-/, '').replace(/-/g, ' ')}, ${G.fmtDistance(d, units())} away`, lat: n[3], lon: n[2], score, id: n[4] });
+      rows.push({ name: n[0], kind: kindWord(cls), desc: `${kindWord(cls)}, ${G.fmtDistance(d, units())} away`, lat: n[3], lon: n[2], score, id: n[4], d });
     }
     rows.sort((a, b) => (a.score ?? -9) - (b.score ?? -9));
-    const offline = rows.slice(0, 25);
+    // the same street or place found in several pieces: keep the nearest piece
+    const kept = [];
+    for (const r of rows) {
+      if (r.kind && kept.some((k) => k.kind === r.kind && k.name === r.name && G.distance(k.lat, k.lon, r.lat, r.lon) < 1500)) continue;
+      kept.push(r);
+    }
+    const offline = kept.slice(0, 25);
     const parts = [];
     if (offline.length) parts.push(h('h4', {}, 'On your offline maps'), offline.map(resultRow));
     // places of the world (no download needed)
@@ -480,6 +654,18 @@
       }
     }
   }
+  function kindWord(cls) {
+    if (cls.startsWith('road')) return 'Street';
+    if (cls.startsWith('path')) return 'Path';
+    if (cls === 'place-city') return 'City';
+    if (cls === 'place-town') return 'Town';
+    if (cls === 'place-village') return 'Village';
+    if (cls.startsWith('place')) return 'Place';
+    return { 'poi-food': 'Food and drink', 'poi-shop': 'Shop', 'poi-transport': 'Transport', 'poi-health': 'Health', 'poi-tourism': 'Sight', 'poi-education': 'Education',
+      water: 'Water', park: 'Park', 'land-forest': 'Forest', building: 'Building', rail: 'Railway', 'waterway-river': 'River', 'waterway-stream': 'Stream', address: 'Address' }[cls]
+      || cls.replace(/^(poi|land|line|point|amenity)-/, '').replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  }
+
   function resultRow(r) {
     return h('button', {
       onclick: () => {
@@ -538,7 +724,8 @@
     if (t.website || t['contact:website']) links.push(h('button', { class: 'bf-btn btn-s', onclick: () => BloodFlow.openUrl(t.website || t['contact:website']) }, 'Website'));
     if (t.phone || t['contact:phone']) links.push(h('button', { class: 'bf-btn btn-s', onclick: () => BloodFlow.openUrl('tel:' + (t.phone || t['contact:phone']).replace(/\s/g, '')) }, `Call ${t.phone || t['contact:phone']}`));
     const osmType = { n: 'node', w: 'way', r: 'relation' }[f.id[0]];
-    links.push(h('button', { class: 'bf-btn btn-s quiet', onclick: () => BloodFlow.openUrl(`https://www.openstreetmap.org/${osmType}/${f.id.slice(1)}`) }, 'Open on openstreetmap.org'));
+    if (osmType) links.push(h('button', { class: 'bf-btn btn-s quiet', onclick: () => BloodFlow.openUrl(`https://www.openstreetmap.org/${osmType}/${f.id.slice(1)}`) }, 'Open on openstreetmap.org'));
+    else links.push(h('button', { class: 'bf-btn btn-s quiet', onclick: () => BloodFlow.openUrl(`https://www.openstreetmap.org/#map=18/${hit.lat.toFixed(5)}/${hit.lon.toFixed(5)}`) }, 'See on openstreetmap.org'));
     const dist = location ? `${G.fmtDistance(G.distance(location.lat, location.lon, hit.lat, hit.lon), units())} from you` : '';
     body(
       h('div', { class: 'info-title' }, name),
@@ -549,7 +736,7 @@
       links.length ? h('div', { class: 'row' }, links) : null,
       h('details', {}, h('summary', {}, `All OpenStreetMap data (${Object.keys(t).length})`),
         h('table', { class: 'tags' }, Object.entries(t).sort().map(([k, v]) => h('tr', {}, h('td', {}, k), h('td', {}, v))))),
-      h('p', { class: 'small muted' }, `${G.fmtCoord(hit.lat, hit.lon)}, OSM ${osmType} ${f.id.slice(1)}`));
+      h('p', { class: 'small muted' }, osmType ? `${G.fmtCoord(hit.lat, hit.lon)}, OSM ${osmType} ${f.id.slice(1)}` : G.fmtCoord(hit.lat, hit.lon)));
   }
 
   function addFavorite(p) {
@@ -634,7 +821,17 @@
   async function graphFor(mode, pts) {
     // every downloaded tile of the areas containing the start and end
     const regs = regions.filter((r) => pts.some((p) => G.bboxContains(r.bbox, p.lon, p.lat)));
-    if (!regs.length) throw new Error('Directions need a downloaded map covering the start and destination.');
+    if (!regs.length) {
+      // country maps: the roads around both points and the main roads between them
+      const key = mode + ':mf:' + pts.map((p) => p.lat.toFixed(4) + ',' + p.lon.toFixed(4)).join(';');
+      if (graphCache.has(key)) return graphCache.get(key);
+      const tiles = await OFF.routeTiles(pts, mode, (f) => banner(h('div', { class: 'txt' }, h('b', {}, 'Finding a route…'), h('span', {}, `Reading the roads ${Math.round(f * 100)} %`))));
+      if (!tiles) throw new Error('Directions need a downloaded map covering the start and destination.');
+      const g = BM.buildGraph(tiles, mode);
+      graphCache.clear();
+      graphCache.set(key, g);
+      return g;
+    }
     const key = mode + ':' + regs.map((r) => r.id + ':' + r.updated).join(',');
     if (graphCache.has(key)) return graphCache.get(key);
     const tiles = [];
@@ -708,9 +905,10 @@
     const last = await S.get('lastUpdateCheck', 0);
     if (every && regions.length && Date.now() - last > every * 86400000) setTimeout(() => checkUpdates(false), 4000);
   }
-  if (!regions.length && !view0.visited) {
+  if (!regions.length && !OFF.list().length && !view0.visited) {
     S.set('view', { ...view0, visited: true });
-    openPanel('areas');
+    openPanel('getmaps');
   }
+  suggestMap();
   allNames(); // warm the search index
 })();

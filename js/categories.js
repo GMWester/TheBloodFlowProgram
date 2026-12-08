@@ -56,8 +56,13 @@
     ['place-city', 'point', 6], ['place-town', 'point', 9], ['place-village', 'point', 12], ['place-suburb', 'point', 12], ['place-other', 'point', 14],
     ['poi-food', 'point', 16], ['poi-shop', 'point', 16], ['poi-transport', 'point', 15], ['poi-health', 'point', 15], ['poi-tourism', 'point', 15],
     ['poi-education', 'point', 16], ['poi-other', 'point', 17], ['address', 'point', 18], ['point-other', 'point', 18],
+    // country maps (Mapsforge): the sea and the land on top of it, drawn before everything
+    // else (added last so the numbers of the classes above stay the same in saved areas)
+    ['sea', 'area', 0], ['nosea', 'area', 0],
   ];
   BM.CLASSES = C.map(([id, g, z], i) => ({ id, g, z, i }));
+  /** Drawing order: sea and land first, then the classes as listed. */
+  BM.DRAW_ORDER = [BM.CLASSES.find((c) => c.id === 'sea'), BM.CLASSES.find((c) => c.id === 'nosea')].concat(BM.CLASSES.filter((c) => c.id !== 'sea' && c.id !== 'nosea'));
   const byId = Object.fromEntries(BM.CLASSES.map((c) => [c.id, c.i]));
   BM.classId = (name) => byId[name];
 
@@ -141,6 +146,7 @@
     'land-farm': { fill: '#eef0d5' }, 'land-grass': { fill: '#cdebb0' }, 'land-forest': { fill: '#add19e' }, 'land-sand': { fill: '#f5e9c6' },
     'land-wetland': { fill: '#d6e9de' }, 'land-glacier': { fill: '#ddecec' }, 'land-other': { fill: '#ece9e2' }, military: { fill: '#f3d3cf' },
     cemetery: { fill: '#c8dcc0' }, park: { fill: '#c8facc' }, pitch: { fill: '#aae0cb' }, water: { fill: '#aad3df' },
+    sea: { fill: '#aad3df' }, nosea: { fill: '#f2efe9' },
     'aeroway-area': { fill: '#e9d1ff' }, 'amenity-area': { fill: '#ece5dc', stroke: '#d4cbbf' }, building: { fill: '#d9d0c9', stroke: '#c4b6ab' },
     coastline: { stroke: '#7eb8c9', w: 1.5 }, 'waterway-river': { stroke: '#aad3df', w: 6 }, 'waterway-stream': { stroke: '#aad3df', w: 2 },
     boundary: { stroke: '#a06bb0', w: 1.5, dash: [8, 5] }, barrier: { stroke: '#a09a92', w: 1 }, 'power-line': { stroke: '#9d9d9d', w: 1 },
@@ -160,6 +166,7 @@
     'land-farm': { fill: '#30332a' }, 'land-grass': { fill: '#2c3a28' }, 'land-forest': { fill: '#26381f' }, 'land-sand': { fill: '#3d3929' },
     'land-wetland': { fill: '#283632' }, 'land-glacier': { fill: '#3a4444' }, 'land-other': { fill: '#2f2e2c' }, military: { fill: '#3e2b2a' },
     cemetery: { fill: '#2d3a2b' }, park: { fill: '#26402a' }, pitch: { fill: '#24453b' }, water: { fill: '#1c3a4a' },
+    sea: { fill: '#1c3a4a' }, nosea: { fill: '#2b2b2b' },
     'aeroway-area': { fill: '#352c40' }, 'amenity-area': { fill: '#34312d', stroke: '#45403a' }, building: { fill: '#45403b', stroke: '#575049' },
     coastline: { stroke: '#2f6378', w: 1.5 }, 'waterway-river': { stroke: '#1f4a5e', w: 6 }, 'waterway-stream': { stroke: '#1f4a5e', w: 2 },
     boundary: { stroke: '#9a6aa8', w: 1.5, dash: [8, 5] }, barrier: { stroke: '#6b665f', w: 1 }, 'power-line': { stroke: '#6e6e6e', w: 1 },

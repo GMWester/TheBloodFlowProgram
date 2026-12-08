@@ -99,3 +99,9 @@ details summary { cursor: pointer; font-weight: 650; padding: 0.25rem 0; }
   .controls { bottom: 2.25rem; }
   body.panel-open .controls { display: none; }
 }
+
+/* country and region maps */
+.suggest { position: absolute; left: 50%; bottom: calc(var(--bf-inset-bottom, 0px) + 46px); transform: translateX(-50%); z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: calc(100% - 24px); padding: 6px 8px 6px 12px; border-radius: 12px; background: var(--bf-surface); border: 1px solid var(--bf-border); box-shadow: 0 6px 22px rgba(0, 0, 0, .3); font-size: .9rem; }
+.suggest span { flex: 1 1 180px; }
+.group { display: flex; align-items: center; gap: 4px; width: 100%; margin: 6px 0 2px; padding: 8px 6px; border: 0; border-radius: 8px; background: var(--bf-surface-2); color: inherit; font: inherit; font-weight: 650; text-align: left; cursor: pointer; }
+.list.sub { margin: 0 0 6px 18px; padding-left: 8px; border-left: 2px solid var(--bf-border); }

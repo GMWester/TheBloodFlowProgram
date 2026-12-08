@@ -1,13 +1,13 @@
 {
   "id": "bleedingmaps",
   "name": "BleedingMaps",
-  "version": "1.0.0",
-  "description": "Offline OpenStreetMap maps: download only the areas and kinds of data you want, see where you are with GPS, search, save favourite places and get walking, cycling, driving and wheelchair directions without internet. Updates when OpenStreetMap changes.",
+  "version": "1.1.0",
+  "description": "Offline OpenStreetMap maps like other offline map apps: download a whole country or region (Sweden 830 MB) or only a part of a big one (90\u2013250 MB), from a list of every country and region in the world. The map, search for streets and places anywhere in your maps, your location and walking, cycling, driving and wheelchair directions all work without internet. For small areas you can also download every detail OpenStreetMap has, and keep it up to date.",
   "entry": "index.html",
   "icon": "icon.svg",
   "author": "GMWester",
   "license": "GPL-2.0-only",
-  "minAppVersion": "1.1.0",
+  "minAppVersion": "1.2.0",
   "permissions": [
     "location",
     "network",
@@ -139,8 +139,8 @@
       "key": "customServer",
       "type": "text",
       "label": "Own Overpass server address",
-      "description": "Used when the server is set to “My own server”, e.g. https://example.org/api/interpreter",
-      "placeholder": "https://…/api/interpreter",
+      "description": "Used when the server is set to \u201cMy own server\u201d, e.g. https://example.org/api/interpreter",
+      "placeholder": "https://\u2026/api/interpreter",
       "default": ""
     },
     {

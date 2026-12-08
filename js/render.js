@@ -7,8 +7,10 @@
   const TILE_MIN_Z = 11; // below this the map shows the world base and area outlines
   const MAX_TILES_IN_VIEW = 48;
   const CACHE_TILES = 72;
+  const CACHE_BLOCKS = 420; // country-map blocks are many at low zoom, small each
 
   // ------------------------------------------------------------------ tile decoding
+  const SEPARATE = new Set([BM.classId('sea'), BM.classId('nosea')]);
   function decodeTile(raw) {
     const feats = [];
     const batches = new Map(); // class -> Path2D
@@ -29,6 +31,15 @@
       const f = { id, cls, g, rings: dec, tags, bb: [minx, miny, maxx, maxy], name: BM.nameOf(tags) };
       feats.push(f);
       if (g === 0) continue;
+      // sea and land areas of country maps overlap each other: each is filled on its own
+      if (SEPARATE.has(cls)) {
+        const one = new Path2D();
+        for (const a of dec) { if (a.length < 4) continue; one.moveTo(a[0], a[1]); for (let i = 2; i < a.length; i += 2) one.lineTo(a[i], a[i + 1]); one.closePath(); }
+        let list = batches.get(cls);
+        if (!list) { list = []; batches.set(cls, list); }
+        list.push(one);
+        continue;
+      }
       let p = batches.get(cls);
       if (!p) { p = new Path2D(); batches.set(cls, p); }
       for (const a of dec) {
@@ -40,7 +51,7 @@
       if (BM.CLASSES[cls].id === 'coastline') for (const a of dec) { const pts = []; for (let i = 0; i < a.length; i += 2) pts.push([a[i], a[i + 1]]); coastChains.push(pts); }
     }
     const [tx1, ty1] = [Math.round(G.lon2x(raw.bbox[2]) * Q) - raw.ox, Math.round(G.lat2y(raw.bbox[1]) * Q) - raw.oy];
-    return { key: raw.key, bbox: raw.bbox, ox: raw.ox, oy: raw.oy, refs: raw.refs || [], feats, batches, coastChains, rect: [0, 0, tx1, ty1], sea: null, ts: raw.ts };
+    return { key: raw.key, bbox: raw.bbox, ox: raw.ox, oy: raw.oy, refs: raw.refs || [], feats, batches, coastChains, rect: [0, 0, tx1, ty1], sea: null, ts: raw.ts, mf: !!raw.mf };
   }
 
   /** Join coastline ways that continue each other. */
@@ -180,23 +191,26 @@
 
     // ---------------------------------------------------------------- tiles
     neededTiles() {
-      if (this.view.z < TILE_MIN_Z - 0.01) return { list: [], tooMany: false };
       const vb = this.viewBBox();
       const pad = [(vb[2] - vb[0]) * 0.15, (vb[3] - vb[1]) * 0.15];
       const b = [vb[0] - pad[0], vb[1] - pad[1], vb[2] + pad[0], vb[3] + pad[1]];
+      // country maps (Mapsforge) have data for every zoom level
+      const blocks = this.opts.blocks ? this.opts.blocks([vb[0] - pad[0] / 3, vb[1] - pad[1] / 3, vb[2] + pad[0] / 3, vb[3] + pad[1] / 3], this.view.z) : { list: [], tooMany: false };
+      if (this.view.z < TILE_MIN_Z - 0.01) return blocks;
       const list = this.opts.index().filter((t) => G.bboxIntersects(t.bbox, b));
-      return list.length > MAX_TILES_IN_VIEW ? { list: [], tooMany: true } : { list, tooMany: false };
+      if (list.length > MAX_TILES_IN_VIEW) return { list: blocks.list, tooMany: true };
+      return { list: blocks.list.concat(list), tooMany: blocks.tooMany };
     }
     async _load(entry) {
       const id = entry.region + '/' + entry.key;
       if (this.cache.has(id) || this.loading.has(id)) return;
       this.loading.add(id);
       try {
-        const raw = await this.opts.load(entry);
+        const raw = entry.mf && this.opts.loadBlock ? await this.opts.loadBlock(entry) : await this.opts.load(entry);
         const t = decodeTile(raw);
         t.region = entry.region;
         this.cache.set(id, t);
-        while (this.cache.size > CACHE_TILES) this.cache.delete(this.cache.keys().next().value);
+        while (this.cache.size > (this.opts.blocks ? CACHE_BLOCKS : CACHE_TILES)) this.cache.delete(this.cache.keys().next().value);
         // tiles holding big shared features (forests, lakes) this tile refers to
         for (const ref of t.refs) {
           const owner = this.opts.index().find((x) => x.region === entry.region && x.key === ref);
@@ -261,6 +275,7 @@
         ctx.setTransform(...tf(t));
         ctx.fillStyle = S.land;
         ctx.fillRect(t.rect[0], t.rect[1], t.rect[2], t.rect[3]);
+        if (t.mf) continue; // country maps carry their own sea and land areas
         if (!t.sea) {
           const cx = (t.ox + t.rect[2] / 2) / Q, cy = (t.oy + t.rect[3] / 2) / Q;
           // Open sea only if the coarse world map says so AND the tile has nothing that lives
@@ -276,7 +291,7 @@
         ctx.fill(t.sea, 'evenodd');
       }
       // features, class by class (areas, then lines; roads get casings first)
-      const classes = BM.CLASSES;
+      const classes = BM.DRAW_ORDER || BM.CLASSES;
       for (const pass of ['area', 'casing', 'line']) {
         for (const c of classes) {
           if (c.g === 'point' || z < c.z) continue;
@@ -290,7 +305,10 @@
             const p = t.batches.get(c.i);
             if (!p) continue;
             ctx.setTransform(...tf(t));
-            if (pass === 'area') {
+            if (pass === 'area' && Array.isArray(p)) {
+              ctx.fillStyle = st.fill;
+              for (const one of p) ctx.fill(one, 'evenodd');
+            } else if (pass === 'area') {
               ctx.fillStyle = st.fill;
               ctx.fill(p, 'evenodd');
               if (st.stroke && z >= 16) { ctx.strokeStyle = st.stroke; ctx.lineWidth = 0.8 / a; ctx.setLineDash([]); ctx.stroke(p); }
@@ -402,7 +420,7 @@
         if (text(f.name, cd.sx, cd.sy, c.id === 'water' ? 12 : 11, c.id === 'water' ? 600 : 500, c.id === 'water' ? '#3a7ea3' : S.text)) n++;
       }
       // world places / countries when zoomed out or outside detailed data
-      if (this.world && z < 13) {
+      if (this.world && z < 13 && !(z >= 5 && tiles.some((t) => t.mf))) {
         const maxRank = z < 3 ? 1 : z < 4 ? 2 : z < 5 ? 3 : z < 6 ? 5 : z < 7 ? 6 : 10;
         for (const p of this.world.places) {
           if (p.rank > maxRank) continue;

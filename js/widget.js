@@ -12,7 +12,10 @@
     world, index, interactive: false, labels: true,
     scheme: () => (BloodFlow.theme.current() && BloodFlow.theme.current().scheme) || 'dark',
     load: (e) => BloodFlow.files.read(`tiles/${e.region}/${e.key}.json`, 'json'),
+    blocks: (b, z) => BM.offline.blocksFor(b, z), loadBlock: (e) => BM.offline.load(e),
   });
+  await BM.offline.init(map.world).catch(() => {});
+  map.invalidate();
   BloodFlow.theme.onChange(() => map.redraw());
   BloodFlow.settings.onChange((s) => { settings = s; });
   const v = await BloodFlow.storage.get('view', { lon: 15, lat: 35, z: 2 });
@@ -20,7 +23,7 @@
   $('w').addEventListener('click', () => BloodFlow.openModule());
 
   let lastPush = 0;
-  const covered = (loc) => regions.some((r) => G.bboxContains(r.bbox, loc.lon, loc.lat));
+  const covered = (loc) => regions.some((r) => G.bboxContains(r.bbox, loc.lon, loc.lat)) || BM.offline.list().some((m) => m.state === 'done' && G.bboxContains(m.bbox, loc.lon, loc.lat));
   try {
     await BloodFlow.location.watch((pos, err) => {
       if (err) { $('where').textContent = 'Location unavailable'; return; }

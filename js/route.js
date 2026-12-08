@@ -87,6 +87,7 @@
   BM.buildGraph = function (tiles, mode) {
     const g = new Graph();
     const done = new Set();
+    const pieces = []; // roads of country maps, cut at tile edges: joined again below
     for (const t of tiles) {
       for (const f of t.feats) {
         if (f.g !== 1 || !f.tags.highway || done.has(f.id)) continue;
@@ -97,6 +98,7 @@
         g.ways.push({ name: f.tags.name || '', ref: f.tags.ref || '', highway: f.tags.highway });
         for (const ring of f.rings) {
           let prev = -1;
+          const nodes = t.mf ? [] : null;
           for (let i = 0; i < ring.length; i += 2) {
             const X = t.ox + ring[i], Y = t.oy + ring[i + 1];
             const n = g.node(X, Y);
@@ -106,11 +108,14 @@
               if (r.fwd) g.adj[prev].push([n, cost, m, wi]);
               if (r.back) g.adj[n].push([prev, cost, m, wi]);
             }
+            if (nodes && prev !== n) nodes.push(n);
             prev = n;
           }
+          if (nodes && nodes.length > 1) pieces.push({ nodes, wi, r, key: `${f.tags.highway}|${f.tags.name || ''}|${f.tags.ref || ''}` });
         }
       }
     }
+    if (pieces.length) stitch(g, pieces);
     // spatial grid for snapping
     g.grid = new Map();
     const cell = 2048; // ~1.2 km at the equator
@@ -123,6 +128,67 @@
     g.mode = mode;
     return g;
   };
+
+  /**
+   * Country maps (Mapsforge) store a road in every tile it crosses, cut a little beyond the
+   * tile's edge, so the pieces of one road do not always share a point. Each loose end of a
+   * piece is joined to the piece of the same road it lies on (within 30 m), keeping one-way
+   * rules.
+   */
+  function stitch(g, pieces) {
+    const uses = new Map();
+    for (const p of pieces) for (const n of p.nodes) uses.set(n, (uses.get(n) || 0) + 1);
+    const cell = 512; // about 150 m in Mercator units at mid latitudes
+    const grid = new Map();
+    const key = (cx, cy) => cx * 1048576 + cy;
+    pieces.forEach((p, pi) => {
+      for (let i = 1; i < p.nodes.length; i++) {
+        const a = p.nodes[i - 1], b = p.nodes[i];
+        const x0 = Math.floor(Math.min(g.x[a], g.x[b]) / cell), x1 = Math.floor(Math.max(g.x[a], g.x[b]) / cell);
+        const y0 = Math.floor(Math.min(g.y[a], g.y[b]) / cell), y1 = Math.floor(Math.max(g.y[a], g.y[b]) / cell);
+        if ((x1 - x0 + 1) * (y1 - y0 + 1) > 400) continue;
+        for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) {
+          const k = key(cx, cy);
+          let list = grid.get(k);
+          if (!list) grid.set(k, (list = []));
+          list.push(pi, i);
+        }
+      }
+    });
+    const link = (from, to, r, wi) => {
+      const m = Math.hypot(g.x[to] - g.x[from], g.y[to] - g.y[from]) * metresPerUnit(g.y[from]);
+      g.adj[from].push([to, (m / (r.speed / 3.6)) * r.penalty, m, wi]);
+    };
+    pieces.forEach((p, pi) => {
+      for (const end of [p.nodes[0], p.nodes[p.nodes.length - 1]]) {
+        if (uses.get(end) !== 1) continue; // already joined to other roads
+        const px = g.x[end], py = g.y[end];
+        const maxU = 30 / metresPerUnit(py);
+        let best = null;
+        const cx = Math.floor(px / cell), cy = Math.floor(py / cell);
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+          const list = grid.get(key(cx + dx, cy + dy));
+          if (!list) continue;
+          for (let j = 0; j < list.length; j += 2) {
+            const q = pieces[list[j]];
+            if (list[j] === pi || q.key !== p.key) continue;
+            const a = q.nodes[list[j + 1] - 1], b = q.nodes[list[j + 1]];
+            if (a === end || b === end) continue;
+            const vx = g.x[b] - g.x[a], vy = g.y[b] - g.y[a];
+            const len2 = vx * vx + vy * vy || 1;
+            const t = Math.max(0, Math.min(1, ((px - g.x[a]) * vx + (py - g.y[a]) * vy) / len2));
+            const d = Math.hypot(g.x[a] + vx * t - px, g.y[a] + vy * t - py);
+            if (d <= maxU && (!best || d < best.d)) best = { d, q, a, b };
+          }
+        }
+        if (!best) continue;
+        // the loose end lies between a and b on the other piece: a -> end -> b along it
+        const { q, a, b } = best;
+        if (q.r.fwd) { link(a, end, q.r, q.wi); link(end, b, q.r, q.wi); }
+        if (q.r.back) { link(b, end, q.r, q.wi); link(end, a, q.r, q.wi); }
+      }
+    });
+  }
 
   function nearest(g, lon, lat, maxM) {
     const X = G.lon2x(lon) * Q, Y = G.lat2y(lat) * Q;

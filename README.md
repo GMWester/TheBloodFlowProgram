@@ -2,15 +2,31 @@
 
 Offline OpenStreetMap maps for [The BloodFlow Program](https://github.com/GMWester/TheBloodFlowProgram).
 
-- **Download only what you need.** Choose an area on the map (or "around me"), then choose which OpenStreetMap data to download:
-  - roads, paths, public transport, water, land use, parks, buildings, addresses and place names
-  - amenities, shops, tourism, health, offices, boundaries, power lines, airports and barriers
-  - or **everything** OpenStreetMap has there.
-- **Works offline.** The map, search and directions all run on your device once an area is downloaded.
+- **Countries and regions, like other offline map apps.** Maps → Download maps lists every
+  country and region of the world (continents → countries → states and provinces), with their
+  sizes. Big ones also come in parts (Sweden: 5 parts of 90–240 MB instead of 830 MB for the
+  whole country), planned so cities are not cut in two. The map for the place you are looking
+  at is offered right on the map. Downloads continue where they stopped after a lost
+  connection (BloodFlow 1.2.2+) and can be stopped.
+  - The maps are OpenStreetMap data prepared by the Mapsforge project (download.mapsforge.org,
+    with a mirror as fallback), about once a month; BleedingMaps tells you when a newer map is
+    available and downloads it while the old one stays usable.
+  - They have every zoom level: from the whole country down to buildings, house numbers,
+    shops and paths.
+- **Detailed areas.** For a small area you choose (or "around me"), download every detail
+  OpenStreetMap has, live from the Overpass API: roads, paths, public transport, water, land
+  use, parks, buildings, addresses, amenities, shops, tourism, health, offices, boundaries,
+  power lines, airports, barriers, or **everything**; with all tags (opening hours, phone
+  numbers …) and updates of only the parts that changed.
+- **Works offline.** The map, search and directions all run on your device once a map is
+  downloaded. Search finds streets, places, shops and stops anywhere in your maps (the names
+  are gathered once, in the background, after a download).
 - **Your location.** GPS on phones and tablets, system location on computers. You can also long-press the map and choose "I'm here".
 - **Saved places.** Star any place, or your own location, and get directions to it.
 - **Directions** for walking, cycling, driving and wheelchair:
-  - They are calculated on the device from the downloaded roads and paths.
+  - They are calculated on the device from the downloaded roads and paths (on country maps:
+    every road near the start and the destination, and the main roads along the way between
+    them, so longer trips by car work too).
   - They respect one-way streets, access rules, steps and speed limits.
   - They come with turn-by-turn steps and follow-along navigation that re-routes when you leave the route.
 - **Everything about a place.** Tap anything on the map to see all of its OpenStreetMap data (every tag), opening hours, website and phone.
@@ -26,7 +42,10 @@ Offline OpenStreetMap maps for [The BloodFlow Program](https://github.com/GMWest
 ## Data and fair use
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the ODbL.
-- Data is downloaded from the public Overpass API in small parts, one at a time, with pauses. It waits and retries when the server is busy, following the Overpass usage policy.
+- Country and region maps are the free Mapsforge maps from download.mapsforge.org (or its
+  mirror at ftp-stud.hs-esslingen.de), read by BleedingMaps' own reader of the published
+  Mapsforge file format. A part of a map is downloaded as byte ranges of the same file.
+- Detailed areas are downloaded from the public Overpass API in small parts, one at a time, with pauses. It waits and retries when the server is busy, following the Overpass usage policy.
 - The online search (optional) uses OpenStreetMap Nominatim, only when you press Enter.
 - The world base map is from Natural Earth (public domain).
 
