@@ -61,7 +61,7 @@ pub fn for_ext(ext: &str) -> &'static str {
         // BloodFlow module documents (PNG files with the document inside)
         "bgsi" => "image/x-bgsi",
         "bgmm" => "model/x-bgmm",
-        "bsproj" => "application/x-bloodstream",
+        "bmproj" => "application/x-bloodmedia",
         // images
         "png" | "apng" => "image/png",
         "jpg" | "jpeg" | "jpe" | "jfif" => "image/jpeg",
@@ -199,7 +199,7 @@ pub fn accept_extensions(accept: &[String]) -> Vec<String> {
             list.iter().for_each(|e| push(e));
         } else if a.contains('/') {
             let all = IMAGE_EXTS.iter().chain(VIDEO_EXTS).chain(AUDIO_EXTS).chain(MODEL_EXTS);
-            for e in all.chain(["bgsi", "bgmm", "bsproj"].iter()) {
+            for e in all.chain(["bgsi", "bgmm", "bmproj"].iter()) {
                 if for_ext(e) == a {
                     push(e);
                 }

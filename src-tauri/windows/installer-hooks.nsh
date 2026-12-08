@@ -21,7 +21,7 @@
     ; File types BloodFlow registered for this user while it ran (src-tauri/src/filetypes.rs)
     !insertmacro BLOODFLOW_FORGET_TYPE "bgsi"
     !insertmacro BLOODFLOW_FORGET_TYPE "bgmm"
-    !insertmacro BLOODFLOW_FORGET_TYPE "bsproj"
+    !insertmacro BLOODFLOW_FORGET_TYPE "bmproj"
     DeleteRegKey HKCU "Software\Classes\BloodFlow.File"
     DeleteRegKey HKCU "Software\Classes\Applications\bloodflow.exe"
     DeleteRegKey HKCU "Software\BloodFlow"

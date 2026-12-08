@@ -18,8 +18,8 @@
     </dict>
   </array>
 	<key>NSCameraUsageDescription</key>
-	<string>Modules such as BloodStream use the camera for face tracking and recording.</string>
+	<string>Modules such as BloodMedia use the camera for face tracking and recording.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Modules such as BloodStream use the microphone for lip sync and recording.</string>
+	<string>Modules such as BloodMedia use the microphone for lip sync and recording.</string>
 </dict>
 </plist>

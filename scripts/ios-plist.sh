@@ -14,8 +14,8 @@ set_bool() {
   /usr/libexec/PlistBuddy -c "Add :$1 bool $2" "$plist"
 }
 set_string NSLocationWhenInUseUsageDescription "Modules such as BleedingMaps show where you are on the map."
-set_string NSCameraUsageDescription "Modules such as BloodStream use the camera for face tracking and recording."
-set_string NSMicrophoneUsageDescription "Modules such as BloodStream use the microphone for lip sync and recording."
+set_string NSCameraUsageDescription "Modules such as BloodMedia use the camera for face tracking and recording."
+set_string NSMicrophoneUsageDescription "Modules such as BloodMedia use the microphone for lip sync and recording."
 set_string NSPhotoLibraryUsageDescription "Modules such as BleedingGallery show your photos and videos."
 set_string NSPhotoLibraryAddUsageDescription "Modules can save pictures and videos you create to your photo library."
 # Files saved by modules appear in the Files app under On My iPhone > BloodFlow.

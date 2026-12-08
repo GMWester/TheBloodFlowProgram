@@ -40,15 +40,15 @@
       },
       {
         "ext": [
-          "bsproj"
+          "bmproj"
         ],
-        "name": "BloodStream Project",
-        "description": "BloodStream animation and video project",
+        "name": "BloodMedia Project",
+        "description": "BloodMedia animation, video and recording project",
         "role": "Editor",
         "rank": "Owner",
-        "mimeType": "application/x-bloodstream",
+        "mimeType": "application/x-bloodmedia",
         "exportedType": {
-          "identifier": "com.gmwester.bloodflow.bsproj",
+          "identifier": "com.gmwester.bloodflow.bmproj",
           "conformsTo": [
             "public.png",
             "public.image",

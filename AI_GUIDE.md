@@ -84,7 +84,7 @@ tests/e2e/                  end-to-end test of the real desktop app (Linux, taur
 
 ## 3. Rules every module must follow
 
-1. **Name**: the display `name` must contain "Blood" or "Bleed", for example BloodNotes, Bloodstream Radio or Bleeding Edge News. The validator enforces this.
+1. **Name**: the display `name` must contain "Blood" or "Bleed", for example BloodNotes, Bloodline Radio or Bleeding Edge News. The validator enforces this.
 2. **Id = branch name**: 2–48 characters, lowercase letters, digits and dashes, no dash at either end (for example `bloodnotes` or `bleeding-edge`).
 3. **One orphan branch per module**, named after the id. It holds only the module's own files, at the branch root.
 4. **Licence: GNU GPL v2.0.** Every module branch has a `LICENSE` file containing the full GPL-2.0 text, and `"license": "GPL-2.0-only"` (or `"GPL-2.0-or-later"`) in its manifest. The main app's licence does **not** apply to modules.
@@ -225,7 +225,7 @@ All functions return promises unless noted. Call `await BloodFlow.ready()` first
 
 Use of the APIs marked *1.1.0+* or *1.2.0+* requires that `minAppVersion` in the manifest.
 
-## 5b. Document files (`.bgsi`, `.bgmm`, `.bsproj` and new module formats)
+## 5b. Document files (`.bgsi`, `.bgmm`, `.bmproj` and new module formats)
 
 Module documents are **PNG files with the document inside**, written by `lib/bfdoc.js` (on the `bloodgraphics`
 branch; copy it into your module). The PNG picture is the document's preview, so Windows Explorer, macOS Finder,

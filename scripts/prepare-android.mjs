@@ -12,7 +12,7 @@
 //  3. Icons: launcher icons from src-tauri/icons/icon-manifest.json (logo inside the
 //     adaptive-icon safe zone, on the app's dark #262626 background, never cropped).
 //  5. Opening files: MainActivity accepts "Open with" / "Share" for BloodFlow documents
-//     (.bgsi, .bgmm, .bsproj) and for pictures, videos, audio and 3D models, which the app
+//     (.bgsi, .bgmm, .bmproj) and for pictures, videos, audio and 3D models, which the app
 //     hands to the module that opens them. Reading the photo library by file path also
 //     needs requestLegacyExternalStorage on Android 10.
 import { readFileSync, writeFileSync, existsSync, readdirSync, copyFileSync } from 'node:fs';
@@ -88,7 +88,7 @@ if (!manifest.includes('.IconDark')) {
 }
 // ------------------------------------------------------------------ opening files
 if (!manifest.includes('bloodflow-open-files')) {
-  const ours = ['bgsi', 'bgmm', 'bsproj'];
+  const ours = ['bgsi', 'bgmm', 'bmproj'];
   const pathPatterns = (ext) => ['.*\\\\.', '.*\\\\..*\\\\.', '.*\\\\..*\\\\..*\\\\.'].map((p) => `<data android:pathPattern="${p}${ext}" />`).join('\n                ');
   const filters = `
             <!-- bloodflow-open-files: documents and media other apps hand to BloodFlow -->
@@ -112,7 +112,7 @@ if (!manifest.includes('bloodflow-open-files')) {
                 <data android:mimeType="model/*" />
                 <data android:mimeType="image/x-bgsi" />
                 <data android:mimeType="model/x-bgmm" />
-                <data android:mimeType="application/x-bloodstream" />
+                <data android:mimeType="application/x-bloodmedia" />
                 <data android:mimeType="application/x-blender" />
             </intent-filter>`;
   manifest = manifest.replace(/(android:name="\.MainActivity"[\s\S]*?>)/, `$1${filters}`);

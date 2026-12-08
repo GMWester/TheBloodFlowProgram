@@ -42,9 +42,9 @@
                 <data android:pathPattern=".*\\.bgmm" />
                 <data android:pathPattern=".*\\..*\\.bgmm" />
                 <data android:pathPattern=".*\\..*\\..*\\.bgmm" />
-                <data android:pathPattern=".*\\.bsproj" />
-                <data android:pathPattern=".*\\..*\\.bsproj" />
-                <data android:pathPattern=".*\\..*\\..*\\.bsproj" />
+                <data android:pathPattern=".*\\.bmproj" />
+                <data android:pathPattern=".*\\..*\\.bmproj" />
+                <data android:pathPattern=".*\\..*\\..*\\.bmproj" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -56,7 +56,7 @@
                 <data android:mimeType="model/*" />
                 <data android:mimeType="image/x-bgsi" />
                 <data android:mimeType="model/x-bgmm" />
-                <data android:mimeType="application/x-bloodstream" />
+                <data android:mimeType="application/x-bloodmedia" />
                 <data android:mimeType="application/x-blender" />
             </intent-filter>
         </activity>
