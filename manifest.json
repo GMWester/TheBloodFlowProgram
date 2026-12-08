@@ -1,17 +1,44 @@
 {
   "id": "bloodgraphics",
   "name": "BloodGraphics",
-  "version": "0.9.0",
-  "description": "Vector images. This preview converts pictures (PNG, JPEG, BMP, GIF, WebP ...) into vector shapes by linking same-coloured pixels at their centres, and opens and saves .bgsi documents. The full editor (layers, rulers, symmetry, skeletons, shape keys) is coming in 1.0.",
+  "version": "0.9.1",
+  "description": "Vector images. This preview turns pictures (PNG, JPEG, BMP, GIF, WebP ...), screenshots and camera photos into vector shapes by linking same-coloured pixels at their centres; with exact colours the result is identical to the original pixel for pixel at 1:1. Opens and saves .bgsi documents. The full editor (layers, rulers, symmetry, skeletons, shape keys) is coming in 1.0.",
   "entry": "index.html",
   "icon": "icon.svg",
   "author": "GMWester",
   "license": "GPL-2.0-only",
   "minAppVersion": "1.2.0",
-  "permissions": ["files"],
-  "platforms": ["all"],
-  "fileTypes": [
-    { "id": "bgsi", "name": "BloodGraphics Scalable Image", "extensions": ["bgsi"], "mime": "image/x-bgsi", "icon": "filetype-bgsi.svg", "role": "editor", "preview": "png" }
+  "permissions": [
+    "files",
+    "screen",
+    "camera"
   ],
-  "opens": { "role": "editor", "mime": ["image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/svg+xml"], "extensions": [] }
+  "platforms": [
+    "all"
+  ],
+  "fileTypes": [
+    {
+      "id": "bgsi",
+      "name": "BloodGraphics Scalable Image",
+      "extensions": [
+        "bgsi"
+      ],
+      "mime": "image/x-bgsi",
+      "icon": "filetype-bgsi.svg",
+      "role": "editor",
+      "preview": "png"
+    }
+  ],
+  "opens": {
+    "role": "editor",
+    "mime": [
+      "image/png",
+      "image/jpeg",
+      "image/gif",
+      "image/webp",
+      "image/bmp",
+      "image/svg+xml"
+    ],
+    "extensions": []
+  }
 }

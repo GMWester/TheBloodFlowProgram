@@ -18,3 +18,29 @@ body { display: flex; flex-direction: column; background: var(--bf-bg); color: v
 .bar-track i { display: block; height: 100%; width: 0; background: var(--bf-accent); transition: width .15s; }
 .status { padding: .4rem .75rem; border-top: 1px solid var(--bf-border); font-size: .8rem; color: var(--bf-muted); }
 .drop #stage { outline: 3px dashed var(--bf-accent); outline-offset: -6px; }
+.zoom { position: absolute; right: .75rem; bottom: .75rem; display: flex; align-items: center; gap: .35rem; background: var(--bf-surface); border: 1px solid var(--bf-border); border-radius: .75rem; padding: .3rem .4rem; box-shadow: 0 4px 18px #0005; }
+.zoom .bf-btn { min-width: 2.2rem; padding: .25rem .5rem; }
+.zoom span { min-width: 3.6rem; text-align: center; font-variant-numeric: tabular-nums; font-size: .85rem; }
+.count { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 6rem; font-weight: 700; color: #fff; text-shadow: 0 4px 24px #000a; pointer-events: none; }
+.modal { position: fixed; inset: 0; background: #0008; display: flex; align-items: center; justify-content: center; z-index: 20; padding: 1rem; }
+.modal .card { background: var(--bf-surface); color: var(--bf-text); border: 1px solid var(--bf-border); border-radius: 1rem; padding: 1rem 1.25rem; width: min(28rem, 100%); box-shadow: 0 12px 40px #0008; }
+.modal h3 { margin: 0 0 .5rem; }
+.modal .row { display: flex; align-items: center; gap: .75rem; margin: .75rem 0 .25rem; }
+.modal select { background: var(--bf-surface-2, var(--bf-bg)); color: var(--bf-text); border: 1px solid var(--bf-border); border-radius: .5rem; padding: .35rem .5rem; }
+.small { font-size: .8rem; line-height: 1.4; }
+.check { display: flex; align-items: center; gap: .4rem; flex-direction: row !important; }
+.actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
+.cam { position: fixed; inset: 0; z-index: 15; display: flex; flex-direction: column; background: #000; color: #fff; }
+.cam-view { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.cam-view video, .cam-view canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.cam-view video.mirror { transform: scaleX(-1); }
+.cam-view canvas { pointer-events: none; }
+.cam-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 2rem; line-height: 1.5; }
+.flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .35s; }
+.flash.on { opacity: .85; transition: none; }
+.cam-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .6rem .75rem; background: #111; border-top: 1px solid #333; }
+.cam-bar label { display: flex; align-items: center; gap: .35rem; font-size: .8rem; color: #ccc; }
+.cam-bar select { background: #222; color: #fff; border: 1px solid #444; border-radius: .5rem; padding: .3rem .4rem; max-width: 14rem; }
+.shutter { width: 3.4rem; height: 3.4rem; border-radius: 50%; border: 4px solid #fff; background: var(--bf-accent, #e5484d); box-shadow: 0 0 0 3px #0008; cursor: pointer; flex: none; }
+.shutter:active { transform: scale(.94); }
+.shutter:disabled { opacity: .4; cursor: default; }
