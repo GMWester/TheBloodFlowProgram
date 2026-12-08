@@ -21,7 +21,9 @@ touch and pens).
   paper presets (A3–A5, Letter, Legal ...). Pictures that store their resolution come in at their
   real size.
 - **Side rulers** in the page's units with numbers and marks every distance you choose; drag
-  from them to place guides. Optional grid.
+  from them to place guides. Optional grid. Every unit is exact at every zoom (96 px per inch,
+  25.4 mm per inch); the position under the pointer is shown as precisely as the zoom allows.
+  Zoom 100% (1:1) shows one picture pixel per screen pixel.
 - **Drawing rulers** your strokes follow (hold Alt to draw freely):
   - *Horizon / perspective* with 1, 2 or 3 vanishing points you place yourself. Lines from the
     pointer to every vanishing point are always shown (the toolbar button hides them).
@@ -72,6 +74,10 @@ drawn on it mirrored, live:
 - Export **SVG** (optionally with sharp edges, which show converted pictures exactly at 100% in
   other programs), **PDF** (vector), **PNG** (converted pictures come out identical at scale 1),
   **JPEG** and **WebP**.
+- **Phones:** drawings are saved as `name.bgsi.png` (setting), because file managers and
+  galleries on phones only show pictures of files ending in .png. BloodFlow still knows them as
+  drawings. Files that BloodFlow 1.2.1 damaged on Android (saved as a list of numbers) are
+  repaired when opened.
 - Work is saved automatically in the background and offered back after a crash.
 
 Licensed under the GNU GPL v2.0 (see `LICENSE`). Third-party code and its notices are listed in

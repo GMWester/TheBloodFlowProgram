@@ -94,11 +94,30 @@
   };
 
   function label(v, step) {
-    if (Math.abs(v) < 1e-9) return '0';
-    var d = step >= 1 ? 0 : Math.min(4, Math.ceil(-Math.log10(step)) + (step * Math.pow(10, Math.ceil(-Math.log10(step))) % 1 ? 1 : 0));
-    var t = v.toFixed(d);
-    return t.indexOf('.') >= 0 ? t.replace(/\.?0+$/, '') : t;
+    if (Math.abs(v) < step * 1e-6) return '0';
+    var t = Math.abs(v).toFixed(decimalsOf(step));
+    t = t.indexOf('.') >= 0 ? t.replace(/\.?0+$/, '') : t;
+    // a real minus sign: wider than a hyphen, so negative positions are easy to tell apart
+    return v < 0 ? '\u2212' + t : t;
   }
+  /** Decimals that show every multiple of `step` exactly (0.25 -> 2, 0.02 -> 2, 5 -> 0). */
+  function decimalsOf(step) {
+    for (var d = 0; d < 8; d++) {
+      var k = step * Math.pow(10, d);
+      if (Math.abs(k - Math.round(k)) < 1e-6 * Math.max(1, k)) return d;
+    }
+    return 8;
+  }
+  U.decimalsOf = decimalsOf;
+
+  /**
+   * Decimals for a position read at this zoom (scale = screen px per document px): one
+   * screen pixel changes the last digit, like the side rulers.
+   */
+  U.decimalsAt = function (unit, scale) {
+    var perScreenPx = 1 / (B.toPx(1, unit) * Math.max(scale, 1e-9));
+    return Math.max(0, Math.min(6, Math.ceil(-Math.log10(perScreenPx))));
+  };
 
   /** Paper sizes for the new-document dialog (width x height in their unit). */
   U.PRESETS = [

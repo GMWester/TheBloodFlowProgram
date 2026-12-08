@@ -7,7 +7,7 @@
   'use strict';
   var E = root.BGEditor, V = root.BGView, P = root.BGPanels, B = root.BGSI, G = root.BGeom, U = root.BGUnits, BF = root.BFDoc;
   var h = P.h;
-  var IO = { VERSION: '1.0.0' };
+  var IO = { VERSION: '1.0.2' };
   function $(id) { return document.getElementById(id); }
   function toast(t, err) { BloodFlow.toast(t, err ? { kind: 'error' } : undefined); }
   function fail(prefix) { return function (e) { IO.busy(false); toast(prefix + (e && e.message ? e.message : e), true); }; }
@@ -87,13 +87,20 @@
       return IO.openBytes(new Uint8Array(ab), d.name, d);
     }).catch(fail('Could not open: '));
   };
-  function baseName(n) { return String(n || 'Untitled').replace(/\.[^.]+$/, ''); }
+  /** "Drawing.bgsi" and "Drawing.bgsi.png" (phones) -> "Drawing". */
+  function baseName(n) { return String(n || 'Untitled').replace(/\.(bgsi|bgmm|bmproj)\.png$/i, '').replace(/\.[^.]+$/, ''); }
+  IO.baseName = baseName;
   IO.openBytes = function (bytes, name, fileDoc) {
     var kind = BF.sniff(bytes);
     if (kind.kind === 'bfdoc') {
       var o = BF.open(bytes, ['bgsi']);
-      E.setDoc(o.doc, baseName(name), /\.bgsi$/i.test(name || '') && fileDoc && fileDoc.writable ? fileDoc : null);
+      // the drawing's own file is saved back to (also "name.bgsi.png" and a PNG that is a drawing)
+      var own = fileDoc && fileDoc.writable && /\.(bgsi|png)$/i.test(name || '') ? fileDoc : null;
+      E.setDoc(o.doc, baseName(name), own);
       IO.status('Opened ' + name + (o.notes.length ? ' — ' + o.notes.join(' ') : ''));
+      // files damaged by BloodFlow 1.2.1 on Android are written back as they should be
+      if (o.repaired && own) BloodFlow.files.saveTo(own, o.bytes).then(function () { toast('Repaired ' + name); }, function () { E.dirty = true; });
+      else if (o.repaired) { E.dirty = true; toast('This file was damaged by an older BloodFlow on Android. Save it to keep the repaired drawing.'); }
       return;
     }
     if (kind.kind === 'svg') {
@@ -112,7 +119,11 @@
     return B.save(E.doc, { module: 'BloodGraphics ' + IO.VERSION }).then(function (bytes) {
       IO.busy(false);
       var write = E.file && E.file.writable && !as ? BloodFlow.files.saveTo(E.file, bytes)
-        : BloodFlow.files.saveAs(bytes, { name: E.name + '.bgsi', types: [{ name: 'BloodGraphics Scalable Image', extensions: ['bgsi'] }] });
+        : IO.pngNames().then(function (png) {
+          return BloodFlow.files.saveAs(bytes, png
+            ? { name: E.name + '.bgsi.png', types: [{ name: 'BloodGraphics Scalable Image (shown as a picture)', extensions: ['png'] }] }
+            : { name: E.name + '.bgsi', types: [{ name: 'BloodGraphics Scalable Image', extensions: ['bgsi'] }] });
+        });
       return write.then(function (d) {
         if (!d) return;
         E.file = d;
@@ -124,6 +135,18 @@
         toast('Saved ' + d.name);
       });
     }).catch(fail('Could not save: '));
+  };
+
+  /**
+   * Phones: file managers and galleries only show pictures of files that end in .png, so
+   * drawings are saved as "name.bgsi.png" there (setting; BloodFlow knows them by the .bgsi).
+   */
+  IO.pngNames = function () {
+    return Promise.resolve(BloodFlow.app ? BloodFlow.app() : null).then(function (app) {
+      var phone = app && (app.platform === 'android' || app.platform === 'ios');
+      if (!phone) return false;
+      return Promise.resolve(BloodFlow.settings && BloodFlow.settings.get ? BloodFlow.settings.get('pngNames') : true).then(function (v) { return v !== false; }, function () { return true; });
+    }).catch(function () { return false; });
   };
 
   // ------------------------------------------------------------------ pictures -> vectors

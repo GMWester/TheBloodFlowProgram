@@ -151,8 +151,9 @@
   function updateZoom() { $('z-label').textContent = V.zoomPercent() + '%'; }
   E.on('cursor', function (p) {
     if (!E.doc) return;
-    var u = E.doc.canvas.unit || 'px';
-    $('pos').textContent = U.format(p.x, u) + ', ' + U.format(p.y, u);
+    var u = E.doc.canvas.unit || 'px', d = U.decimalsAt(u, V.cam.s);
+    var n = function (v) { var t = B.fromPx(v, u).toFixed(d); return t.indexOf('.') >= 0 ? t.replace(/\.?0+$/, '') : t; };
+    $('pos').textContent = n(p.x) + ', ' + n(p.y) + ' ' + u;
   });
   E.on('view', updateZoom);
   ['change', 'doc', 'saved', 'recording'].forEach(function (ev) { E.on(ev, App.syncButtons); });

@@ -436,7 +436,8 @@
       x.stroke();
       t.major.forEach(function (m) {
         var s = m.pos * V.cam.s + off;
-        if (vertical) { x.save(); x.translate(thick - 4, s + 3); x.rotate(-Math.PI / 2); x.textAlign = 'left'; x.fillText(m.label, 0, 0); x.restore(); }
+        // the number starts just past its mark, so a minus sign is never hidden by the mark
+        if (vertical) { x.save(); x.translate(thick - 4, s - 3); x.rotate(-Math.PI / 2); x.textAlign = 'left'; x.fillText(m.label, 0, 0); x.restore(); }
         else x.fillText(m.label, s + 3, 10);
       });
       if (V.cursor) {
