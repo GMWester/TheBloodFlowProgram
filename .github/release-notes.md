@@ -9,7 +9,7 @@ The BloodFlow Program: a small app hub. Install it, then add the modules you nee
 - **File previews on phones:** drawings, models and projects are saved as `name.bgsi.png` (and `.bgmm.png`, `.bmproj.png`), so file managers and gallery apps show their picture; BloodFlow still knows them as drawings.
 - **Default app on Android:** Settings › Files › "Make BloodFlow the default app for" tells you which app opens pictures, videos, music or 3D models now and takes you to the place where Android lets you change it. More file types can be opened with BloodFlow (3D models).
 - **Modules:** big downloads (offline maps) continue where they stopped and can be cancelled.
-- **Module updates (in Library):** BleedingMaps 1.1 (offline maps of whole countries or parts of them, like other offline map apps: Sweden 830 MB or 5 parts of 90–240 MB), BleedingGallery 1.1, BloodGraphics 1.0.2 (rulers show negative numbers correctly), BloodMedia 1.0.1.
+- **Module updates (in Library):** BleedingMaps 1.1 (offline maps of whole countries or parts of them, like other offline map apps: Sweden 792 MB or 5 parts of 86–231 MB), BleedingGallery 1.1, BloodGraphics 1.0.2 (rulers show negative numbers correctly), BloodMedia 1.0.1.
 
 ## Which file do I download?
 
