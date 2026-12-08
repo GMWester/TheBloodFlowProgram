@@ -84,6 +84,7 @@
     return U.fetchBytes(d.url).then(function (ab) {
       var o = P.load(new Uint8Array(ab));
       if (o.notes && o.notes.length) U.toast(o.notes.join(' '));
+      U.repaired(o, d, d.name);
       return MD.unpack(o.project).then(function () { return o.project; });
     }).then(function (p) {
       U.busy(null);
@@ -123,7 +124,7 @@
       delete p.embed;
       U.busy(null);
       if (A.doc && A.doc.writable && !as && !withMedia) return BloodFlow.files.saveTo(A.doc, bytes).then(function () { return A.doc; });
-      return U.saveAs(bytes, p.title + '.bmproj', 'BloodMedia Project', 'bmproj');
+      return U.saveDoc(bytes, p.title, 'BloodMedia Project', 'bmproj');
     }).then(function (d) {
       if (!d) return;
       if (!withMedia) A.doc = d;

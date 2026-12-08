@@ -49,8 +49,14 @@
     return parts.reduce(function (a, b) { return a * 60 + b; }, 0);
   };
   U.bytes = function (n) { return n >= 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n >= 1e3 ? Math.round(n / 1e3) + ' KB' : n + ' bytes'; };
-  U.ext = function (name) { var m = /\.([^.\/\\]+)$/.exec(String(name || '')); return m ? m[1].toLowerCase() : ''; };
-  U.stem = function (name) { return String(name || '').replace(/\.[^.]+$/, ''); };
+  /** File extension; "Project.bmproj.png" (saved so phones show the picture) counts as bmproj. */
+  U.ext = function (name) {
+    var n = String(name || '').toLowerCase(), w = /.\.(bgsi|bgmm|bmproj)\.png$/.exec(n);
+    if (w) return w[1];
+    var m = /\.([^.\/\\]+)$/.exec(n);
+    return m ? m[1] : '';
+  };
+  U.stem = function (name) { return String(name || '').replace(/\.(bgsi|bgmm|bmproj)\.png$/i, '').replace(/\.[^.]+$/, ''); };
 
   // ------------------------------------------------------------------ keyframes
   U.EASES = { linear: 'Even', inOut: 'Smooth', in: 'Speed up', out: 'Slow down', hold: 'Jump' };
@@ -179,6 +185,25 @@
   /** Save bytes with the system dialog: Promise<doc|null> */
   U.saveAs = function (data, name, typeName, ext) {
     return BloodFlow.files.saveAs(data, { name: name, types: [{ name: typeName, extensions: [ext] }] });
+  };
+  /**
+   * Save a BloodFlow document (.bmproj, .bgmm). Phones: file managers and galleries only show
+   * pictures of files that end in .png, so it is saved as "name.bmproj.png" there (setting).
+   */
+  U.saveDoc = function (data, title, typeName, ext) {
+    return Promise.resolve(BloodFlow.app ? BloodFlow.app() : null).then(function (app) {
+      var phone = app && (app.platform === 'android' || app.platform === 'ios');
+      if (!phone) return false;
+      return Promise.resolve(BloodFlow.settings && BloodFlow.settings.get ? BloodFlow.settings.get('pngNames') : true).then(function (v) { return v !== false; }, function () { return true; });
+    }).catch(function () { return false; }).then(function (png) {
+      return png ? U.saveAs(data, title + '.' + ext + '.png', typeName + ' (shown as a picture)', 'png') : U.saveAs(data, title + '.' + ext, typeName, ext);
+    });
+  };
+  /** Files BloodFlow 1.2.1 damaged on Android: write the repaired bytes back when possible. */
+  U.repaired = function (o, doc, name) {
+    if (!o || !o.repaired) return;
+    if (doc && doc.writable && o.bytes) BloodFlow.files.saveTo(doc, o.bytes).then(function () { U.toast('Repaired ' + name); }, function () { /* kept as it was */ });
+    else U.toast('This file was damaged by an older BloodFlow on Android. Save it again to keep it repaired.');
   };
   root.BMU = U;
 })(typeof self !== 'undefined' ? self : this);

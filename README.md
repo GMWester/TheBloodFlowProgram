@@ -21,6 +21,9 @@ A BloodFlow module for video editing, animation, VTubing and recording.
   they are missing, the video is recorded while it plays). Save a single frame as a picture.
 - **Projects** (`.bmproj`): a PNG preview with the project inside; "Save with its media files"
   packs everything into one file for another device. Unsaved work is offered back after a crash.
+  On phones projects and models are saved as `name.bmproj.png` / `name.bgmm.png` (setting), so
+  file managers and galleries show their picture. Files that BloodFlow 1.2.1 damaged on Android
+  are repaired when opened.
 
 ## Stage: VTubing
 - Your model full size on a green, blue, coloured, transparent or picture background, moved
@@ -58,7 +61,7 @@ Space play/pause, ← → one frame (Shift: one second), Home/End, S split, Dele
 undo/redo, Ctrl+C / Ctrl+V, Ctrl+A, Ctrl+S save, Ctrl+E export, Ctrl+I import, L repeat, + and - zoom.
 
 ## Settings
-Size and frames per second of new projects.
+Size and frames per second of new projects; on phones, file names ending in .png.
 
 ## Permissions
 `files`, `media` (standard folders), `screen` (screenshots and screen recording), `camera` and

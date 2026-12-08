@@ -142,7 +142,7 @@
   /** Open .bmproj bytes: { project, notes } (notes: messages about older/newer files) */
   P.load = function (bytes) {
     var o = BF.open(bytes, ['bmproj']);
-    return { project: o.doc, notes: o.notes };
+    return { project: o.doc, notes: o.notes, repaired: !!o.repaired, bytes: o.bytes || null };
   };
 
   // ------------------------------------------------------------------ undo

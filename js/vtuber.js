@@ -109,7 +109,7 @@
     U.busy('Opening ' + d.name + '…');
     return U.fetchBytes(d.url).then(function (ab) {
       var bytes = new Uint8Array(ab);
-      if (ext === 'bgmm') { var o = root.BGMM.load(bytes); if (o.notes && o.notes.length) U.toast(o.notes.join(' ')); return { model: o.model, doc: d.writable ? d : null }; }
+      if (ext === 'bgmm') { var o = root.BGMM.load(bytes); if (o.notes && o.notes.length) U.toast(o.notes.join(' ')); U.repaired(o, d, d.name); return { model: o.model, doc: d.writable ? d : null }; }
       if (ext === 'bgsi') { var m = root.BGMM.empty('2d', name); m.doc2d = root.BGSI.load(bytes).doc; return { model: m }; }
       var m3 = root.BGMM.empty('3d', name);
       if (ext === 'glb' || ext === 'vrm') { m3.glb = bytes; return { model: m3 }; }
@@ -135,7 +135,7 @@
     m.name = $('rig-name').value.trim() || m.name;
     return preview().then(function (png) { return root.BGMM.save(m, { preview: png, module: 'bloodmedia' }); }).then(function (bytes) {
       if (VT.doc && VT.doc.writable && !as) return BloodFlow.files.saveTo(VT.doc, bytes).then(function () { return VT.doc; });
-      return U.saveAs(bytes, m.name + '.bgmm', 'BloodGraphics Movable Model', 'bgmm');
+      return U.saveDoc(bytes, m.name, 'BloodGraphics Movable Model', 'bgmm');
     }).then(function (d) { if (!d) return; VT.doc = d; VT.dirty = false; U.toast('Saved ' + d.name); cfg.modelSaved(); }).catch(U.fail('Could not save: '));
   };
   /** Convert the 3D model to another format. */

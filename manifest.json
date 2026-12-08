@@ -1,7 +1,7 @@
 {
   "id": "bloodmedia",
   "name": "BloodMedia",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Video editing, animation, VTubing and recording. Edit videos, sound, pictures, titles, BloodGraphics drawings and 3D models on a timeline with keyframes, and export MP4 or WebM. Animate drawings by their shape keys and bones. Be a VTuber with 2D or 3D models (.bgmm, VRM, glTF, Blender .blend and more) that follow your face, voice and triggers. Record the screen, the camera, your voice and the stage; take screenshots.",
   "entry": "index.html",
   "icon": "icon.svg",
@@ -74,23 +74,23 @@
       "options": [
         {
           "value": "1920x1080",
-          "label": "Full HD 1920 × 1080"
+          "label": "Full HD 1920 \u00d7 1080"
         },
         {
           "value": "1280x720",
-          "label": "HD 1280 × 720"
+          "label": "HD 1280 \u00d7 720"
         },
         {
           "value": "3840x2160",
-          "label": "4K 3840 × 2160"
+          "label": "4K 3840 \u00d7 2160"
         },
         {
           "value": "1080x1920",
-          "label": "Upright 1080 × 1920"
+          "label": "Upright 1080 \u00d7 1920"
         },
         {
           "value": "1080x1080",
-          "label": "Square 1080 × 1080"
+          "label": "Square 1080 \u00d7 1080"
         }
       ]
     },
@@ -121,6 +121,12 @@
           "label": "60"
         }
       ]
+    },
+    {
+      "key": "pngNames",
+      "label": "On phones: save projects and models as name.bmproj.png / name.bgmm.png, so file managers and galleries show their picture",
+      "type": "toggle",
+      "default": true
     }
   ]
 }
