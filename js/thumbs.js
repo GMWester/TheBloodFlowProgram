@@ -30,7 +30,9 @@
   TH.fill = function (it, img, tile) {
     if (it.thumb) { img.src = it.thumb; return; }
     if (it.thumbFailed) { tile.classList.add('noimg'); return; }
-    if (it.src && it.src.kind === 'library' && BloodFlow.media.thumbnail) {
+    // the phone's own previews for its photos, videos and music; drawings, models and
+    // projects from "All files" access are drawn here like files from folders
+    if (it.src && it.src.kind === 'library' && BloodFlow.media.thumbnail && (it.type === 'photo' || it.type === 'video' || it.type === 'audio' || /\.png$/i.test(it.name))) {
       BloodFlow.media.thumbnail(it.doc, SIZE).then(function (u) { if (u) { it.thumb = u; img.src = u; } else tile.classList.add('noimg'); }).catch(function () { tile.classList.add('noimg'); });
       return;
     }

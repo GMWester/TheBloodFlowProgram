@@ -11,12 +11,20 @@
 
   // ------------------------------------------------------------------ kinds
   var WEB_IMAGE = { png: 1, apng: 1, jpg: 1, jpeg: 1, jpe: 1, jfif: 1, gif: 1, webp: 1, bmp: 1, dib: 1, ico: 1, cur: 1, svg: 1, avif: 1 };
-  GA.ext = function (name) { var m = /\.([^.\/\\]+)$/.exec(String(name || '')); return m ? m[1].toLowerCase() : ''; };
+  /** File extension; "Drawing.bgsi.png" (saved so phones show the picture) counts as bgsi. */
+  GA.ext = function (name) {
+    var n = String(name || '').toLowerCase();
+    var w = /.\.(bgsi|bgmm|bmproj)\.png$/.exec(n);
+    if (w) return w[1];
+    var m = /\.([^.\/\\]+)$/.exec(n);
+    return m ? m[1] : '';
+  };
   /** photo | video | audio | model | drawing */
   var VIDEO_EXT = { mp4: 1, m4v: 1, mov: 1, qt: 1, webm: 1, mkv: 1, avi: 1, ogv: 1, '3gp': 1, '3g2': 1, wmv: 1, flv: 1, mpg: 1, mpeg: 1, m2ts: 1, mts: 1 };
   var AUDIO_EXT = { mp3: 1, m4a: 1, aac: 1, ogg: 1, oga: 1, opus: 1, wav: 1, flac: 1, weba: 1, wma: 1, aif: 1, aiff: 1, amr: 1, caf: 1, mid: 1, midi: 1 };
   GA.kindOf = function (it) {
     var e = it.ext;
+    if (e === 'bmproj') return 'project';
     if (e === 'bgsi' || e === 'svg' || e === 'svgz') return 'drawing';
     if (e === 'bgmm' || it.kind === 'model' || (root.Model3D && root.Model3D.handles(e))) return 'model';
     if (it.kind === 'video' || (!it.kind && VIDEO_EXT[e])) return 'video';
@@ -74,13 +82,15 @@
       });
     } else if (src.kind === 'library') {
       src.items = [];
+      // other files (drawings, 3D models, projects) come along with "All files" access (app 1.2.2+)
+      var others = ['bgsi', 'bgmm', 'bmproj'].concat(root.Model3D && root.Model3D.FORMATS ? root.Model3D.FORMATS.filter(function (e) { return e !== 'bgmm'; }) : []);
       var page = function (offset) {
-        return BloodFlow.media.query({ kinds: ['image', 'video', 'audio'], offset: offset, limit: 500 }).then(function (list) {
-          list.forEach(function (m) { src.items.push(itemFromDoc(src, m.doc, m)); });
+        return BloodFlow.media.query({ kinds: ['image', 'video', 'audio'], offset: offset, limit: 500, extensions: others }).then(function (list) {
+          list.forEach(function (m) { var it = itemFromDoc(src, m.doc, m); if (GA.showable(it)) src.items.push(it); });
           if (list.length === 500 && offset < 100000) { GA.collect(); return page(offset + 500); }
         });
       };
-      p = page(0);
+      p = page(0).then(GA.checkAccess, function (e) { return GA.checkAccess().then(function () { throw e; }); });
     } else p = Promise.resolve();
     return p.then(function () { src.loading = false; src.error = null; GA.collect(); }, function (e) { src.loading = false; src.error = e.message || String(e); GA.collect(); });
   };
@@ -112,6 +122,63 @@
       return Promise.all(tasks);
     });
   };
+  // ------------------------------------------------------------------ what the phone lets us see
+  /** Android: tell what BloodFlow may not see, with a button that asks for it. */
+  GA.checkAccess = function () {
+    if (GA.platform !== 'android' || !BloodFlow.media.access) return Promise.resolve();
+    return BloodFlow.media.access().then(function (a) { GA.access = a; renderNotice(); }, function () { /* app 1.2.1 */ });
+  };
+  function renderNotice() {
+    var box = $('notice'), a = GA.access;
+    if (!box) return;
+    box.textContent = '';
+    var lib = GA.sources.filter(function (s) { return s.kind === 'library'; })[0];
+    var text = null, button = null, ask = null, dismiss = null;
+    if (a && a.media === 'denied' && !a.audio) {
+      text = 'BloodFlow may not see your photos, videos and music yet.';
+      button = 'Allow';
+      ask = {};
+    } else if (a && a.media === 'partial') {
+      text = 'BloodFlow sees only the photos and videos you picked.';
+      button = 'Allow all';
+      ask = {};
+    } else if (a && a.allFilesPossible && !a.allFiles && !GA.noAllFiles) {
+      text = 'Drawings, 3D models and other files outside the photo library show up with "All files" access.';
+      button = 'Allow All files access';
+      ask = { allFiles: true };
+      dismiss = true;
+    } else if (lib && lib.error) {
+      text = 'The photo library could not be read: ' + lib.error;
+      button = 'Try again';
+      ask = {};
+    }
+    box.hidden = !text;
+    if (!text) return;
+    var p = document.createElement('span');
+    p.textContent = text;
+    box.appendChild(p);
+    var b = document.createElement('button');
+    b.className = 'bf-btn primary';
+    b.textContent = button;
+    b.onclick = function () {
+      b.disabled = true;
+      var before = a;
+      BloodFlow.media.requestAccess(ask).then(function (now) {
+        // Android stops asking after two refusals: its settings page is the way then
+        if (now && !ask.allFiles && now.media === 'denied' && !now.audio && before && before.media === 'denied') return BloodFlow.media.requestAccess({ settings: true });
+        return now;
+      }).then(function () { b.disabled = false; if (lib) return GA.scan(lib); return GA.checkAccess(); }).catch(function (e) { b.disabled = false; toast(e.message || String(e), true); });
+    };
+    box.appendChild(b);
+    if (dismiss) {
+      var x = document.createElement('button');
+      x.className = 'bf-btn';
+      x.textContent = 'Not now';
+      x.onclick = function () { GA.noAllFiles = true; BloodFlow.storage.set('noAllFiles', true); renderNotice(); };
+      box.appendChild(x);
+    }
+  }
+
   /** Add a folder (remembered after restarts when BloodFlow can). */
   GA.addFolder = function () {
     return BloodFlow.files.pick({ folder: true, title: 'Add a folder to the gallery' }).then(function (list) {
@@ -150,15 +217,24 @@
 
   // ------------------------------------------------------------------ collecting, filtering
   GA.collect = function () {
-    var all = [];
-    GA.sources.forEach(function (s) { if (!GA.source || GA.source === s.id) all = all.concat(s.items); });
+    var all = [], seen = new Set();
+    GA.sources.forEach(function (s) {
+      if (GA.source && GA.source !== s.id) return;
+      s.items.forEach(function (it) {
+        // the same file found in two places (the library and a folder) is shown once
+        var key = it.name + '|' + it.size;
+        if (it.size && seen.has(key)) return;
+        seen.add(key);
+        all.push(it);
+      });
+    });
     GA.items = all;
     GA.apply();
   };
   GA.apply = function () {
     var q = GA.query.trim().toLowerCase(), f = GA.filter;
     var list = GA.items.filter(function (it) {
-      if (f !== 'all' && it.type !== f) return false;
+      if (f !== 'all' && it.type !== f && !(f === 'video' && it.type === 'project')) return false;
       if (q && it.name.toLowerCase().indexOf(q) < 0 && String(it.path || '').toLowerCase().indexOf(q) < 0) return false;
       return true;
     });
@@ -199,15 +275,16 @@
     $('empty').hidden = !empty;
     if (empty) {
       var loading = GA.sources.some(function (s) { return s.loading; });
-      $('empty-text').textContent = loading ? 'Looking for photos, videos, music and 3D models…' : GA.items.length ? 'Nothing matches.' : 'No pictures here yet. Add a folder or open files.';
+      $('empty-text').textContent = loading ? 'Looking for photos, videos, music and 3D models…' : GA.items.length ? 'Nothing matches.' : GA.access && GA.access.media === 'denied' && !GA.access.audio ? 'BloodFlow may not see your photos yet: use Allow above.' : 'No pictures here yet. Add a folder or open files.';
     }
     layoutRows();
     pool.forEach(function (el) { el.remove(); });
     pool.clear();
     drawVisible();
-    var counts = { photo: 0, video: 0, audio: 0, model: 0, drawing: 0 };
+    var counts = { photo: 0, video: 0, audio: 0, model: 0, drawing: 0, project: 0 };
     GA.items.forEach(function (it) { counts[it.type]++; });
-    $('status').textContent = GA.shown.length + ' shown · ' + counts.photo + ' photos, ' + counts.video + ' videos, ' + counts.audio + ' music, ' + counts.model + ' 3D, ' + counts.drawing + ' drawings' + (GA.sources.some(function (s) { return s.loading; }) ? ' · scanning…' : '');
+    $('status').textContent = GA.shown.length + ' shown · ' + counts.photo + ' photos, ' + counts.video + ' videos, ' + counts.audio + ' music, ' + counts.model + ' 3D, ' + counts.drawing + ' drawings' + (counts.project ? ', ' + counts.project + ' video projects' : '') + (GA.sources.some(function (s) { return s.loading; }) ? ' · scanning…' : '');
+    renderNotice();
   };
   function drawVisible() {
     var wrap = $('grid-wrap'), top = wrap.scrollTop - 400, bottom = wrap.scrollTop + wrap.clientHeight + 400;
@@ -230,7 +307,7 @@
     });
     pool.forEach(function (el, key) { if (!keep.has(key)) { el.remove(); pool.delete(key); } });
   }
-  var BADGE = { video: 'i-play', audio: 'i-music', model: 'i-cube', drawing: 'i-pen' };
+  var BADGE = { video: 'i-play', audio: 'i-music', model: 'i-cube', drawing: 'i-pen', project: 'i-film' };
   function tile(it, i) {
     var t = document.createElement('button');
     t.className = 'tile t-' + it.type;
@@ -306,7 +383,10 @@
     $('btn-refresh').onclick = function () { GA.sources.forEach(function (s) { if (s.kind !== 'files') GA.scan(s); }); };
     $('zoom-tiles').oninput = function () { GA.size = +this.value; BloodFlow.storage.set('tileSize', GA.size); GA.render(); };
     BloodFlow.files.onOpen(function (docs) { if (docs && docs.length) GA.addFiles(docs, true); });
-    return Promise.resolve(BloodFlow.storage.get('tileSize', 150)).then(function (s) { GA.size = +s || 150; $('zoom-tiles').value = GA.size; }).then(GA.loadSources);
+    return Promise.all([BloodFlow.storage.get('tileSize', 150), BloodFlow.storage.get('noAllFiles', false)]).then(function (r) {
+      GA.size = +r[0] || 150; $('zoom-tiles').value = GA.size;
+      GA.noAllFiles = !!r[1];
+    }).then(GA.loadSources);
   };
   root.Gallery = GA;
 })(typeof self !== 'undefined' ? self : this);

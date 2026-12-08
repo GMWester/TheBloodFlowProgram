@@ -122,3 +122,12 @@ canvas.zoomnode { transform: none !important; left: 0; top: 0; }
   .v-top .bf-btn, #v-turn { display: none; }
   .tile .tname { display: none; }
 }
+
+/* what the phone does not let BloodFlow see yet, with a button that asks */
+.notice { position: relative; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px; padding: 10px 12px; border-radius: 10px; background: var(--bf-surface-2); border: 1px solid var(--bf-border); }
+.notice span { flex: 1 1 220px; }
+.v-note { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: calc(100% - 24px); padding: 8px 12px; border-radius: 10px; background: var(--bf-surface-2); border: 1px solid var(--bf-border); }
+.menu-pop { position: absolute; z-index: 20; min-width: 200px; padding: 6px; border-radius: 10px; background: var(--bf-surface); border: 1px solid var(--bf-border); box-shadow: 0 8px 28px rgba(0, 0, 0, .35); }
+.menu-pop button { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.menu-pop button:hover, .menu-pop button:focus-visible { background: var(--bf-surface-2); }
+.menu-pop .muted { padding: 6px 10px; font-size: .85em; }

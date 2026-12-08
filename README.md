@@ -4,7 +4,9 @@ A BloodFlow module: one gallery for photos, videos, music, 3D models and drawing
 viewer BloodFlow uses for them by default.
 
 ## Where it looks
-- **Phones (Android)**: the photo and video library.
+- **Phones (Android)**: the photo, video and music library (Android asks once). With
+  "All files" access (the gallery offers it, BloodFlow 1.2.2+) also drawings, 3D models and
+  video projects in every folder; folders can be added too.
 - **Computers**: Pictures, Videos, Music, Desktop, Downloads and Documents, including
   sub-folders.
 - **Folders you add** (Add folder). With BloodFlow 1.2.1 or newer they are remembered after a
@@ -35,9 +37,16 @@ Thumbnails are made once and kept with the module, so the next start is instant.
   as glTF, GLB, OBJ, STL, PLY or USDZ (animations and shape keys kept in glTF).
 - **Drawings**: BloodGraphics `.bgsi` files as vectors (sharp at every zoom and identical to the
   original picture at 1:1 for converted pictures), with their layers and shape keys; 2D
-  `.bgmm` models with their expressions.
+  `.bgmm` models with their expressions. Also when saved as `name.bgsi.png` (phones) or when
+  only `.png` is left of the name.
+- **Video projects**: BloodMedia `.bmproj` files show their picture; open them in BloodMedia.
 
-The edit button hands a picture or drawing to an editor module such as BloodGraphics.
+BloodFlow opens files in BleedingGallery first. **Open in…** (the pen button) lists the other
+installed modules that handle the file (BloodGraphics for pictures and drawings, BloodMedia for
+videos, sound, 3D models and projects …) and hands it over.
+
+**Repair**: BloodFlow 1.2.1 and older saved files on Android as a list of numbers. The gallery
+still shows them and puts them right with **Repair the file**.
 
 ## Keys
 ← → next and previous, Home/End first and last, Space slideshow, I details, R turn,
@@ -47,8 +56,8 @@ The edit button hands a picture or drawing to an editor module such as BloodGrap
 Slideshow: seconds per picture.
 
 ## Permissions
-`files` (your files, when you choose them) and `media` (the phone's photo library and the
-standard folders).
+`files` (your files, when you choose them) and `media` (the phone's photo, video and music
+library, "All files" access when you allow it, and the standard folders).
 
 Licensed under the GNU GPL v2.0 (see `LICENSE`). Third-party code and its notices are listed in
 `THIRD_PARTY.md`. Developer notes are in the Module catalog of `AI_GUIDE.md` on the `main`

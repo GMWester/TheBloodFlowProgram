@@ -48,14 +48,17 @@
     $('v-name').textContent = it.name;
     $('v-count').textContent = (i + 1) + ' / ' + list.length;
     $('v-edit').hidden = false;
-    $('v-edit').title = it.type === 'photo' || it.type === 'drawing' ? 'Edit in another module' : 'Edit in another module (videos, sound and 3D models: BloodMedia)';
+    $('v-edit').title = 'Open in another module';
     var p;
     if (it.type === 'video') p = videoView(it);
     else if (it.type === 'audio') p = audioView(it);
     else if (it.type === 'model') p = modelView(it);
+    else if (it.type === 'project') p = projectView(it);
     else if (it.ext === 'bgsi') p = drawingView(it);
+    else if (it.ext === 'png') p = pngView(it);
     else p = imageView(it);
     Promise.resolve(p).catch(function (e) { message(e.message || String(e)); });
+    checkDamage(it);
     info(it);
     // the next picture starts loading now
     var nx = list[(i + 1) % list.length];
@@ -216,14 +219,84 @@
     }
     panel.hidden = !panel.childNodes.length;
   }
-  function drawingView(it) {
-    return fetch(it.url).then(function (r) { return r.arrayBuffer(); }).then(function (ab) {
-      var o = root.BGSI.load(new Uint8Array(ab));
+  function drawingView(it, bytes) {
+    var b = bytes ? Promise.resolve(bytes) : fetch(it.url).then(function (r) { return r.arrayBuffer(); }).then(function (ab) { return new Uint8Array(ab); });
+    return b.then(function (u8) {
+      var o = root.BGSI.load(u8);
+      if (V.item !== it) return;
       it.width = o.doc.canvas.width; it.height = o.doc.canvas.height;
       info(it);
       vectorView(o.doc);
     });
   }
+  /** A PNG can be a BloodFlow document whose name lost its .bgsi (shared, renamed …). */
+  function pngView(it) {
+    return fetch(it.url, { headers: { Range: 'bytes=0-262143' } }).then(function (r) { return r.arrayBuffer(); }).then(function (ab) {
+      var s = BFDoc.sniff(new Uint8Array(ab));
+      if (V.item !== it) return;
+      if (s.kind === 'bfdoc' && s.format === 'bgsi') { it.realExt = 'bgsi'; return drawingView(it); }
+      if (s.kind === 'bfdoc' && s.format === 'bgmm') { it.realExt = 'bgmm'; return modelView(Object.assign({}, it, { ext: 'bgmm' })); }
+      if (s.kind === 'bfdoc' && s.format === 'bmproj') { it.realExt = 'bmproj'; return projectView(it); }
+      return imageView(it);
+    }, function () { return imageView(it); });
+  }
+  /** A BloodMedia project: its picture, what is in it, and the way to BloodMedia. */
+  function projectView(it) {
+    return imageView(it).then(function () {
+      if (V.item !== it) return;
+      var panel = $('v-panel');
+      panel.appendChild(el('h4', '', 'Video project'));
+      panel.appendChild(el('p', 'muted small', 'A BloodMedia project (.bmproj): its clips, sound and animation. Open it in BloodMedia to play, edit or export it.'));
+      var go = el('button', 'bf-btn primary', 'Open in BloodMedia');
+      go.onclick = function () { V.openIn('bloodmedia'); };
+      panel.appendChild(go);
+      panel.hidden = false;
+    });
+  }
+
+  // ------------------------------------------------------------------ damaged files
+  /**
+   * BloodFlow 1.2.1 and older saved files on Android as a text list of numbers. Such files
+   * are shown (the readers undo it) and can be put right with one tap.
+   */
+  function checkDamage(it) {
+    if (it.damaged === false) return;
+    fetch(it.url, { headers: { Range: 'bytes=0-1' } }).then(function (r) { return r.arrayBuffer(); }).then(function (ab) {
+      var b = new Uint8Array(ab);
+      it.damaged = b.length >= 2 && b[0] === 0x5b && b[1] >= 48 && b[1] <= 57;
+      if (it.damaged && V.item === it) repairNote(it);
+    }).catch(function () { /* left as it is */ });
+  }
+  function repairNote(it) {
+    var bar = el('div', 'v-note');
+    bar.appendChild(el('span', '', 'This file was damaged by an older BloodFlow on Android. It can be repaired.'));
+    var b = el('button', 'bf-btn primary', 'Repair the file');
+    b.onclick = function () {
+      b.disabled = true;
+      V.repair(it).then(function (d) {
+        if (!d) { b.disabled = false; return; }
+        bar.remove();
+        GA().toast('Repaired ' + d.name);
+        if (V.item === it) V.show(V.index);
+      }).catch(function (e) { b.disabled = false; GA().toast('Could not repair: ' + (e.message || e), true); });
+    };
+    bar.appendChild(b);
+    stage.appendChild(bar);
+  }
+  /** Write the real bytes back (or save a repaired copy when the file cannot be changed). */
+  V.repair = function (it) {
+    return fetch(it.url).then(function (r) { return r.arrayBuffer(); }).then(function (ab) {
+      var bytes = BFDoc.unlist(new Uint8Array(ab));
+      if (!bytes) throw new Error('the file is not what an older BloodFlow made of it');
+      return docOf(it).then(function (d) {
+        if (d && d.writable) return BloodFlow.files.saveTo(d, bytes);
+        return BloodFlow.files.saveAs(bytes, { name: it.name, types: [{ name: 'Repaired file', extensions: [it.ext] }] });
+      }).then(function (d) {
+        if (d) { it.damaged = false; it.thumb = null; it.thumbFailed = false; it.size = bytes.length; }
+        return d;
+      });
+    });
+  };
 
   // ------------------------------------------------------------------ video and music
   function videoView(it) {
@@ -401,10 +474,45 @@
       V.show(j);
     }, secs * 1000);
   };
+  /** The file as a document other modules can be given. */
+  function docOf(it) {
+    if (it.doc) return Promise.resolve(it.doc);
+    if (it.path && BloodFlow.files.folder && BloodFlow.files.folder.open) return BloodFlow.files.folder.open(it.src.doc, it.path).then(function (d) { it.doc = d; return d; });
+    return Promise.reject(new Error('Update BloodFlow to 1.2.1 or newer to hand files from folders to other modules'));
+  }
+  V.openIn = function (module) {
+    return docOf(V.item).then(function (d) { return BloodFlow.files.openWith(d, { module: module, role: 'editor' }); }).catch(function (e) { GA().toast(e.message || String(e), true); });
+  };
+  /** "Open in …": the other installed modules that handle the file. */
   V.edit = function () {
-    var it = V.item;
-    var docP = it.doc ? Promise.resolve(it.doc) : it.path && BloodFlow.files.folder && BloodFlow.files.folder.open ? BloodFlow.files.folder.open(it.src.doc, it.path) : Promise.reject(new Error('Update BloodFlow to 1.2.1 or newer to hand files from folders to other modules'));
-    docP.then(function (d) { return BloodFlow.files.openWith(d, { role: 'editor' }); }).catch(function (e) { GA().toast(e.message || String(e), true); });
+    var it = V.item, btn = $('v-edit');
+    var old = document.querySelector('.menu-pop');
+    if (old) { old.remove(); return; }
+    docOf(it).then(function (d) {
+      return Promise.resolve(BloodFlow.files.handlers ? BloodFlow.files.handlers(d) : []).catch(function () { return []; });
+    }).then(function (list) {
+      var self = (BloodFlow.module && BloodFlow.module.id) || 'bleedinggallery';
+      list = (list || []).filter(function (h) { return h.id !== self; });
+      if (V.item !== it) return;
+      var pop = el('div', 'menu-pop');
+      pop.setAttribute('role', 'menu');
+      if (!list.length) pop.appendChild(el('div', 'muted', 'No other installed module opens .' + (it.realExt || it.ext) + ' files. More modules are in the Library.'));
+      list.forEach(function (h) {
+        var b = el('button', '', (h.role === 'viewer' ? 'Show in ' : 'Open in ') + h.name);
+        b.setAttribute('role', 'menuitem');
+        b.onclick = function () { pop.remove(); V.openIn(h.id); };
+        pop.appendChild(b);
+      });
+      var r = btn.getBoundingClientRect();
+      document.body.appendChild(pop);
+      pop.style.top = Math.round(r.bottom + 6) + 'px';
+      pop.style.left = Math.round(Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth))) + 'px';
+      var first = pop.querySelector('button'); if (first) first.focus();
+      setTimeout(function () {
+        var close = function (e) { if (!pop.contains(e.target)) { pop.remove(); document.removeEventListener('pointerdown', close, true); } };
+        document.addEventListener('pointerdown', close, true);
+      }, 0);
+    }).catch(function (e) { GA().toast(e.message || String(e), true); });
   };
   V.init = function () {
     stage = $('v-stage');
@@ -420,7 +528,7 @@
     document.addEventListener('keydown', function (e) {
       if ($('viewer').hidden || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
       var k = e.key;
-      if (k === 'Escape') V.close();
+      if (k === 'Escape') { var m = document.querySelector('.menu-pop'); if (m) m.remove(); else V.close(); }
       else if (k === 'ArrowRight' || k === 'PageDown') V.next(1);
       else if (k === 'ArrowLeft' || k === 'PageUp') V.next(-1);
       else if (k === 'Home') V.show(0);
