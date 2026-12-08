@@ -298,6 +298,7 @@ jobs:
     if: ${{ !cancelled() && needs.prepare.outputs.skip == 'false' && needs.desktop.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v6
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -309,4 +310,6 @@ jobs:
           for want in latest.json _x64-setup.exe _arm64-setup.exe _universal.dmg _amd64.AppImage _aarch64.AppImage _android_universal.apk; do
             echo "$names" | grep -q -- "$want" || { echo "::error::Missing release file *$want"; exit 1; }
           done
+          # 32-bit ARM Linux is built outside tauri-action: add its packages to the updater file.
+          if [ "${{ needs.linux-armv7.result }}" = "success" ]; then bash scripts/updater-armv7.sh "$id"; fi
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false -f make_latest=true --jq '.html_url'

@@ -1,0 +1,25 @@
+# Adds the 32-bit ARM Linux packages to the updater file of an existing release
+# (the release workflow does this itself from 1.2.2 on). Start it from the Actions tab.
+name: Updater file for 32-bit ARM Linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example v1.2.1
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Add armv7 entries to latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: bash scripts/updater-armv7.sh "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq .id)"
