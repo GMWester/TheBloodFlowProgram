@@ -1,7 +1,7 @@
 {
   "id": "bleedinggallery",
   "name": "BleedingGallery",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Gallery and viewer for photos, videos, music, 3D models and BloodGraphics drawings: everything from your phone's library, standard folders and folders you add, in one grid by month. Opens nearly every picture format (with the system's help HEIC, JPEG XR and camera RAW), videos and sound your device can play, 3D models (glTF, OBJ, STL, PLY, FBX, Collada, 3DS, 3MF, USDZ, Blender .blend and more) with animations and shape keys, and .bgsi/.bgmm files. Converts 3D models between formats.",
   "entry": "index.html",
   "icon": "icon.svg",

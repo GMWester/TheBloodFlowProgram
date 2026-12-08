@@ -47,7 +47,8 @@
     V.item = it;
     $('v-name').textContent = it.name;
     $('v-count').textContent = (i + 1) + ' / ' + list.length;
-    $('v-edit').hidden = !(it.type === 'photo' || it.type === 'drawing');
+    $('v-edit').hidden = false;
+    $('v-edit').title = it.type === 'photo' || it.type === 'drawing' ? 'Edit in another module' : 'Edit in another module (videos, sound and 3D models: BloodMedia)';
     var p;
     if (it.type === 'video') p = videoView(it);
     else if (it.type === 'audio') p = audioView(it);
