@@ -1,0 +1,126 @@
+{
+  "id": "bloodmedia",
+  "name": "BloodMedia",
+  "version": "1.0.0",
+  "description": "Video editing, animation, VTubing and recording. Edit videos, sound, pictures, titles, BloodGraphics drawings and 3D models on a timeline with keyframes, and export MP4 or WebM. Animate drawings by their shape keys and bones. Be a VTuber with 2D or 3D models (.bgmm, VRM, glTF, Blender .blend and more) that follow your face, voice and triggers. Record the screen, the camera, your voice and the stage; take screenshots.",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "author": "GMWester",
+  "license": "GPL-2.0-only",
+  "minAppVersion": "1.2.0",
+  "permissions": [
+    "files",
+    "media",
+    "screen",
+    "camera",
+    "microphone",
+    "network"
+  ],
+  "platforms": [
+    "all"
+  ],
+  "fileTypes": [
+    {
+      "id": "bmproj",
+      "name": "BloodMedia Project",
+      "extensions": [
+        "bmproj"
+      ],
+      "mime": "application/x-bloodmedia",
+      "icon": "filetype-bmproj.svg",
+      "role": "editor",
+      "preview": "png"
+    },
+    {
+      "id": "bgmm",
+      "name": "BloodGraphics Movable Model",
+      "extensions": [
+        "bgmm"
+      ],
+      "mime": "model/x-bgmm",
+      "icon": "filetype-bgmm.svg",
+      "role": "editor",
+      "preview": "png"
+    }
+  ],
+  "opens": {
+    "role": "editor",
+    "mime": [
+      "video/*",
+      "audio/*",
+      "model/*"
+    ],
+    "extensions": [
+      "blend",
+      "glb",
+      "gltf",
+      "vrm",
+      "obj",
+      "stl",
+      "ply",
+      "fbx",
+      "dae",
+      "3ds",
+      "3mf",
+      "usdz"
+    ]
+  },
+  "settings": [
+    {
+      "key": "size",
+      "label": "Size of new projects",
+      "type": "select",
+      "default": "1920x1080",
+      "options": [
+        {
+          "value": "1920x1080",
+          "label": "Full HD 1920 × 1080"
+        },
+        {
+          "value": "1280x720",
+          "label": "HD 1280 × 720"
+        },
+        {
+          "value": "3840x2160",
+          "label": "4K 3840 × 2160"
+        },
+        {
+          "value": "1080x1920",
+          "label": "Upright 1080 × 1920"
+        },
+        {
+          "value": "1080x1080",
+          "label": "Square 1080 × 1080"
+        }
+      ]
+    },
+    {
+      "key": "fps",
+      "label": "Frames per second of new projects",
+      "type": "select",
+      "default": "30",
+      "options": [
+        {
+          "value": "24",
+          "label": "24"
+        },
+        {
+          "value": "25",
+          "label": "25"
+        },
+        {
+          "value": "30",
+          "label": "30"
+        },
+        {
+          "value": "50",
+          "label": "50"
+        },
+        {
+          "value": "60",
+          "label": "60"
+        }
+      ]
+    }
+  ]
+}

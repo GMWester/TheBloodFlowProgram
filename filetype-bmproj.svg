@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- BloodMedia Project (.bmproj): a page with a film frame and a timeline -->
+  <path d="M24 6h38l20 20v64a4 4 0 0 1-4 4H24a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4z" fill="#1e1e1e" stroke="#9a0202" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M62 6v16a4 4 0 0 0 4 4h16" fill="#9a0202" stroke="#9a0202" stroke-width="3" stroke-linejoin="round"/>
+  <rect x="30" y="32" width="42" height="28" rx="3" fill="none" stroke="#ff6b00" stroke-width="4"/>
+  <path d="M46 39l11 7-11 7z" fill="#ff2100"/>
+  <rect x="30" y="68" width="18" height="7" rx="2" fill="#ff2100"/>
+  <rect x="50" y="68" width="22" height="7" rx="2" fill="#ff6b00"/>
+  <rect x="30" y="79" width="30" height="7" rx="2" fill="#9a0202"/>
+</svg>
