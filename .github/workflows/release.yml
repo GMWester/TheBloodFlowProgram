@@ -194,7 +194,7 @@ jobs:
         run: |
           node scripts/make-portable.mjs armv7-unknown-linux-gnueabihf linux_armv7 "$VERSION"
           b=src-tauri/target/armv7-unknown-linux-gnueabihf/release/bundle
-          gh release upload "v$VERSION" $b/deb/*.deb $b/rpm/*.rpm dist/*_portable.* --clobber
+          gh release upload "v$VERSION" $b/deb/*.deb $b/deb/*.deb.sig $b/rpm/*.rpm $b/rpm/*.rpm.sig dist/*_portable.* --clobber
 
   android:
     needs: prepare
