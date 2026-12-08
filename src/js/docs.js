@@ -90,8 +90,10 @@ export function setDefaultHandler(ext, moduleId) {
 
 // The backend queues opened files until the UI takes them, so nothing is lost while the
 // window starts and nothing is opened twice.
+// Identifies this page load to the backend (a reloaded window gets recent files again).
+const PAGE = Math.random().toString(36).slice(2) + Date.now().toString(36);
 async function takeOpened() {
-  const pending = await invoke('doc_take_opened').catch(() => []);
+  const pending = await invoke('doc_take_opened', { page: PAGE }).catch(() => []);
   if (pending?.length) openDocs(pending);
 }
 

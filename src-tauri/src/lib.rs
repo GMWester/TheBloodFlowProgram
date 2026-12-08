@@ -404,6 +404,7 @@ pub fn run() {
             docs::doc_take_opened,
             docs::doc_folder_list,
             docs::doc_folder_scan,
+            docs::doc_folder_open,
             docs::doc_known_folders,
             docs::doc_from_module_file,
             docs::doc_copy_to_module,

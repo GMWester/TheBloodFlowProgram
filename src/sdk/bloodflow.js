@@ -56,6 +56,8 @@
  *   BloodFlow.files.share(name)       -> doc for one of this module's files
  *   BloodFlow.files.folder.list(doc, path) / .scan(doc, kinds, limit) -> [{ name, path, url,
  *                                     folder, size, modified, mime, kind }]
+ *   BloodFlow.files.folder.open(doc, path) -> doc for a file in the folder (app 1.2.1+), to use
+ *                                     with media.decodeImage, files.openWith or files.saveTo
  *   BloodFlow.files.knownFolders()    -> [{ id: 'pictures'|'videos'|..., name, doc }]
  *                                     (needs "media" in manifest permissions)
  * Media (app 1.2.0+):
@@ -394,7 +396,8 @@
       knownFolders: function () { return call('files.knownFolders'); },
       folder: {
         list: function (doc, path) { return call('files.folderList', { token: tokenOf(doc), path: path || null }); },
-        scan: function (doc, kinds, limit) { return call('files.folderScan', { token: tokenOf(doc), kinds: kinds || [], limit: limit || null }, 300000); }
+        scan: function (doc, kinds, limit) { return call('files.folderScan', { token: tokenOf(doc), kinds: kinds || [], limit: limit || null }, 300000); },
+        open: function (doc, path) { return call('files.folderOpen', { token: tokenOf(doc), path: path }); }
       }
     },
     media: {

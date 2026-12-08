@@ -84,7 +84,7 @@ async function mock(cmd, args) {
     case 'screen_capabilities': return { screenshot: false, recordWebview: !!navigator.mediaDevices?.getDisplayMedia, recordNative: false, audio: true, note: '' };
     case 'screen_recording': return false;
     case 'image_decode_os_supported': return false;
-    case 'doc_pick': case 'doc_save': case 'doc_write': case 'doc_known_folders': case 'media_query':
+    case 'doc_pick': case 'doc_save': case 'doc_write': case 'doc_known_folders': case 'media_query': case 'doc_folder_open':
     case 'screen_screenshot': case 'screen_record_start': case 'screen_record_stop': case 'image_decode_os':
       throw new Error('Needs the installed app');
     default: throw new Error('Unknown command ' + cmd);

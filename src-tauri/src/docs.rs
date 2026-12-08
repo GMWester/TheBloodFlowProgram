@@ -33,6 +33,9 @@ pub struct DocEntry {
 pub struct DocStore {
     entries: Mutex<HashMap<String, DocEntry>>,
     opened: Mutex<Vec<DocInfo>>,
+    /// The last files the window took, which page took them and when: a page that starts
+    /// right after (the window reloaded) gets them again instead of losing them.
+    recent: Mutex<Option<(Vec<DocInfo>, String, std::time::Instant)>>,
 }
 
 #[derive(Clone, Serialize, Debug)]
@@ -446,8 +449,23 @@ pub fn doc_info(store: State<'_, DocStore>, token: String) -> Option<DocInfo> {
 
 /// Files the operating system asked BloodFlow to open (cleared once read).
 #[tauri::command]
-pub fn doc_take_opened(store: State<'_, DocStore>) -> Vec<DocInfo> {
-    store.opened.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
+pub fn doc_take_opened(store: State<'_, DocStore>, page: Option<String>) -> Vec<DocInfo> {
+    let page = page.unwrap_or_default();
+    let taken = store.opened.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
+    let Ok(mut recent) = store.recent.lock() else { return taken };
+    if !taken.is_empty() {
+        *recent = Some((taken.clone(), page, std::time::Instant::now()));
+        return taken;
+    }
+    // A new page shortly after another page took files: the window reloaded before it
+    // could open them, so hand them over again (once per page).
+    if let Some((docs, by, at)) = recent.as_mut() {
+        if !page.is_empty() && *by != page && at.elapsed() < std::time::Duration::from_secs(30) {
+            *by = page;
+            return docs.clone();
+        }
+    }
+    Vec::new()
 }
 
 fn list_dir(root: &Path, rel: &str, token: &str) -> Result<Vec<FolderItem>, String> {
@@ -710,6 +728,18 @@ pub fn insert_file<R: Runtime>(app: &AppHandle<R>, path: PathBuf) -> DocInfo {
 }
 
 /// Protocol: `_doc/<token>/<name or relative path>`.
+/// A file inside a shared folder as a document of its own (so modules can decode it with
+/// the system, hand it to another module, or save over it when the folder is writable).
+#[tauri::command]
+pub fn doc_folder_open(store: State<'_, DocStore>, token: String, path: String) -> Result<DocInfo, String> {
+    let entry = store.get(&token).ok_or("This folder is no longer shared")?;
+    if !entry.folder {
+        return Err("Not a folder".into());
+    }
+    let file = resolve(&store, &format!("{token}/{path}")).map_err(|e| e.to_string())?;
+    Ok(store.insert(DocEntry { name: file_name_of(&file), path: file, folder: false, writable: entry.writable, uri: None }))
+}
+
 pub fn resolve(store: &DocStore, rest: &str) -> Result<PathBuf, &'static str> {
     let (token, sub) = rest.split_once('/').unwrap_or((rest, ""));
     let entry = store.get(token).ok_or("unknown document")?;

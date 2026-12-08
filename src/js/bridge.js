@@ -113,6 +113,7 @@ const handlers = {
   'files.doc': (m, p) => invoke('doc_info', { token: String(p.token) }),
   'files.folderList': (m, p) => invoke('doc_folder_list', { token: String(p.token), path: p.path || null }),
   'files.folderScan': (m, p) => invoke('doc_folder_scan', { token: String(p.token), kinds: p.kinds || [], limit: p.limit || null }),
+  'files.folderOpen': (m, p) => invoke('doc_folder_open', { token: String(p.token), path: String(p.path || '') }),
   'files.knownFolders': (m) => { need(m, 'media'); return invoke('doc_known_folders'); },
   'files.share': (m, p) => invoke('doc_from_module_file', { id: m.id, name: String(p.name) }),
   'files.keep': (m, p) => invoke('doc_copy_to_module', { token: String(p.token), id: m.id, name: String(p.name) }),
