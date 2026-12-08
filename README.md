@@ -46,9 +46,9 @@ Get the newest version from **[Releases](https://github.com/GMWester/TheBloodFlo
 | BloodCalc | Scientific calculator and graphing: functions, variables, equations, calculus, statistics, bases; graphs with roots and extrema. Widget: quick calc. |
 | BloodClock | Timers and stopwatch. Widgets: clock, next timer. |
 | BloodGraphics | Vector image editor: drawing tools, layers, real-world units and rulers (perspective, curves, formulas), symmetry axes, bones and shape keys. Turns pictures, screenshots and camera photos into vectors identical to the original at 1:1. Saves .bgsi documents (PNG previews for file managers); exports SVG, PDF, PNG, JPEG, WebP. |
-| BleedingGallery | Gallery and viewer for photos, videos, music, 3D models (glTF, OBJ, STL, FBX, USDZ, Blender .blend and more) and drawings, from the phone's library, your standard folders and folders you add. Converts 3D models between formats. |
+| BleedingGallery | Gallery and viewer for photos, videos, music, 3D models (glTF, OBJ, STL, FBX, USDZ, Blender .blend and more), drawings and video projects, from the phone's library, your standard folders and folders you add. Files opened with BloodFlow come here first; Open in… sends them to another module. Converts 3D models between formats and repairs files damaged by BloodFlow 1.2.1 on Android. |
 | BloodMedia | Video editing and animation on a timeline with keyframes (videos, sound, pictures, titles, BloodGraphics drawings with their shape keys and bones, 3D models), export to MP4 or WebM; VTubing with 2D and 3D models (.bgmm, VRM, glTF, Blender .blend …) that follow your face, voice and triggers; screen, camera and voice recording and screenshots. |
-| BleedingMaps | Offline OpenStreetMap maps: download only the areas and data you want, GPS location, search, saved places, offline walking/cycling/driving/wheelchair directions, map updates. Widget: around you. |
+| BleedingMaps | Offline OpenStreetMap maps like other offline map apps: whole countries and regions or parts of big ones (Sweden 830 MB, or 5 parts of 90–240 MB), plus every detail for small areas you choose. GPS location, search anywhere in your maps, saved places, offline walking/cycling/driving/wheelchair directions, map updates. Widget: around you. |
 
 ## For developers and AI agents
 

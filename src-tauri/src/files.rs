@@ -177,14 +177,26 @@ pub async fn module_file_download<R: Runtime>(
     // resume: continue a .part left by an interrupted download (servers that answer ranges)
     let resume = resume.unwrap_or(false);
     let mut headers = headers.unwrap_or_default();
-    let have = if resume && !headers.keys().any(|k| k.eq_ignore_ascii_case("range")) {
-        std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0)
-    } else {
-        0
+    let have = if resume { std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0) } else { 0 };
+    // the caller's own single range ("bytes=a-b" or "bytes=a-") moves on by what is there
+    let asked = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("range")).map(|(k, v)| (k.clone(), v.clone()));
+    let have = match (&asked, have) {
+        (_, 0) => 0,
+        (None, h) => {
+            headers.insert("Range".into(), format!("bytes={h}-"));
+            h
+        }
+        (Some((k, v)), h) => {
+            let r = v.trim().strip_prefix("bytes=").and_then(|r| r.split_once('-')).filter(|_| !v.contains(','));
+            match r.and_then(|(a, b)| Some((a.trim().parse::<u64>().ok()?, b.trim().to_string()))) {
+                Some((a, b)) if b.is_empty() || b.parse::<u64>().map(|e| a + h <= e).unwrap_or(false) => {
+                    headers.insert(k.clone(), format!("bytes={}-{}", a + h, b));
+                    h
+                }
+                _ => 0,
+            }
+        }
     };
-    if have > 0 {
-        headers.insert("Range".into(), format!("bytes={have}-"));
-    }
     let client = modules::http_client()?;
     let mut resp = build_request(&client, &url, method.as_deref(), body, Some(headers))?
         .send()
