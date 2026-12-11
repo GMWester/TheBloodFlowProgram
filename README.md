@@ -54,8 +54,18 @@ drawn on it mirrored, live:
   slider. BloodMedia uses them for animations and VTuber expressions.
 
 ## Pictures, screenshots and the camera
-- **Pictures** (PNG, JPEG, BMP, GIF, WebP, and with BloodFlow's help HEIC, JPEG XR, camera RAW)
-  become vector shapes: every pixel becomes a point at the centre of where it was, and pixels of
+- **Smooth pictures** (choose *Smooth* when converting, in the camera's Look, or for a
+  screenshot): the picture becomes triangles whose corners sit on the pixel centres and carry
+  their colours, which blend inside each triangle. At 1:1 it looks like the picture (*Exact*
+  detail: identical, pixel for pixel); zoomed in there are only smooth colour changes and
+  slanted edges, never a pixel square. Where two pixel-sized triangles make a square, its
+  diagonal joins the two corners of closer colour, so thin slanted lines stay joined. Even
+  areas become big triangles; less detail (*Very fine*, *Fine*, *Medium*, *Light*) merges more of
+  them for smaller files (a 3.4 MP photo: 4.2 MB exact, 1.7 MB fine at 45 dB, 0.9 MB medium).
+  PDF exports keep them as triangles with blended corners (smooth in PDF viewers too); SVG
+  exports carry them as a picture.
+- **Flat colour shapes** (PNG, JPEG, BMP, GIF, WebP, and with BloodFlow's help HEIC, JPEG XR,
+  camera RAW): every pixel becomes a point at the centre of where it was, and pixels of
   exactly the same colour that touch are linked. With exact colours nothing is lost: at 1:1
   (one picture pixel per screen pixel) the drawing is identical to the original, pixel for pixel,
   and the converter checks every pixel. Fewer colours, smoothing and speck merging make cleaner,
@@ -64,8 +74,10 @@ drawn on it mirrored, live:
   own pixels when zoomed out or at 1:1, and as vector tiles when zoomed in (made between frames,
   sharpest-in-the-middle first; the pixels, enlarged, show until a tile is ready). Editing other
   shapes does not make them again.
-- **Screenshot**: the whole screen as vector shapes, identical to the screen at 1:1.
-- **Camera**: photos straight into vector shapes, with a live preview of the look.
+- **Screenshot**: the whole screen as vector shapes (flat or smooth), identical to the screen at
+  1:1.
+- **Camera**: photos straight into vector shapes (smooth or flat), with a live preview of flat
+  looks.
 - **Screen recording** saves a video of the screen.
 
 ## Files
@@ -75,6 +87,8 @@ drawn on it mirrored, live:
   compact mosaic: shapes in reading order, colours as delta-coded channel planes, and every
   one-pixel square (most of a photo) as just its corner, which makes photos about a third
   smaller than before (format version 3; older files open as they are and are saved the new way).
+  Smooth pictures (format version 4) store which triangles are split, one bit each, and the
+  colour of each new corner as its difference from the middle of the side it splits.
   Packed tightly (coordinates on the finest grid they need, delta-coded, LZMA or deflate), and
   every file records its format version, so newer versions keep opening older files.
 - Files are opened and saved in a background worker, so even very large converted pictures

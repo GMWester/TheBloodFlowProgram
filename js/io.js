@@ -7,7 +7,7 @@
   'use strict';
   var E = root.BGEditor, V = root.BGView, P = root.BGPanels, B = root.BGSI, G = root.BGeom, U = root.BGUnits, BF = root.BFDoc;
   var h = P.h;
-  var IO = { VERSION: '1.1.0' };
+  var IO = { VERSION: '1.2.0' };
   function $(id) { return document.getElementById(id); }
   function toast(t, err) { BloodFlow.toast(t, err ? { kind: 'error' } : undefined); }
   function fail(prefix) { return function (e) { IO.busy(false); toast(prefix + (e && e.message ? e.message : e), true); }; }
@@ -218,22 +218,37 @@
   }
   var LOOKS = {
     exact: { colors: 0, smooth: 0, minArea: 0 }, detailed: { colors: 256, smooth: 1, minArea: 4 }, balanced: { colors: 64, smooth: 1, minArea: 8 },
-    poster: { colors: 16, smooth: 2, minArea: 16 }, ink: { colors: 8, smooth: 3, minArea: 32 }
+    poster: { colors: 16, smooth: 2, minArea: 16 }, ink: { colors: 8, smooth: 3, minArea: 32 },
+    // smooth pictures (lib/smooth.js): tol = how many colour levels a pixel may move to save corners
+    smoothExact: { mode: 'smooth', tol: 0 }, smoothVeryFine: { mode: 'smooth', tol: 2 }, smoothFine: { mode: 'smooth', tol: 4 },
+    smoothMedium: { mode: 'smooth', tol: 8 }, smoothLight: { mode: 'smooth', tol: 16 }
   };
+  var DETAIL = [['0', 'Exact: identical to the picture at 1:1'], ['2', 'Very fine'], ['4', 'Fine'], ['8', 'Medium (smaller file)'], ['16', 'Light (smallest file)']];
   IO.LOOKS = LOOKS;
   /** Ask how to convert a picture: { mode, colors, smooth, minArea, size, target } or null. */
   function convertOptions(img, dpi, kind) {
     var many = countColors(img);
-    var mode = sel([['linked', 'Linked pixels (same colours linked at their centres)'], ['squares', 'Exact squares']], 'linked');
+    var mode = sel([['smooth', 'Smooth: no pixels when zoomed in (colours blend, like the photo)'], ['linked', 'Flat colours: linked pixels (same colours linked at their centres)'], ['squares', 'Flat colours: exact squares']], many > 60000 ? 'smooth' : 'linked');
     var look = sel([['exact', 'Exact colours (identical at 1:1)'], ['detailed', '256 colours'], ['balanced', '64 colours'], ['poster', '16 colours'], ['ink', '8 colours']], many > 60000 ? 'detailed' : 'exact');
+    var detail = sel(DETAIL, many > 60000 ? '4' : '0');
     var sizes = [['pixel', 'One page pixel per picture pixel (' + img.width + ' × ' + img.height + ' px)']];
     if (dpi) sizes.unshift(['dpi', 'As the picture says: ' + U.format(B.toPx(img.width / dpi, 'in'), E.doc ? E.doc.canvas.unit || 'mm' : 'mm') + ' wide (' + Math.round(dpi) + ' dpi)']);
     if (E.doc) sizes.push(['fit', 'Fit the page']);
     var size = sel(sizes, sizes[0][0]);
     var target = E.doc ? sel([['layer', 'Add to this drawing as a new layer'], ['new', 'Open as a new drawing']], kind === 'screenshot' ? 'new' : 'layer') : null;
-    var note = many > 60000 ? h('p', { class: 'muted small', text: 'This picture has more than 60,000 colours (a photo?). Exact colours keep it identical but make a large drawing.' }) : null;
-    return IO.modal('Turn the picture into vector shapes', [field('Shapes', mode), field('Colours', look), field('Size', size), target ? field('Where', target) : null, note], [['cancel', 'Cancel'], ['ok', 'Convert', true]]).then(function (v) {
+    var note = h('p', { class: 'muted small' });
+    var lookRow = field('Colours', look), detailRow = field('Detail', detail);
+    var show = function () {
+      var smooth = mode.value === 'smooth';
+      lookRow.hidden = smooth; detailRow.hidden = !smooth;
+      note.textContent = smooth ? 'Triangles whose corners carry the pixels\' colours and blend between them: at 1:1 it looks like the picture, zoomed in the colours flow smoothly instead of showing squares. Less detail merges even areas into bigger triangles (smaller file).'
+        : many > 60000 ? 'This picture has more than 60,000 colours (a photo?). Exact colours keep it identical but make a large drawing; Smooth suits photos.' : '';
+    };
+    mode.onchange = show;
+    show();
+    return IO.modal('Turn the picture into vector shapes', [field('Shapes', mode), lookRow, detailRow, field('Size', size), target ? field('Where', target) : null, note], [['cancel', 'Cancel'], ['ok', 'Convert', true]]).then(function (v) {
       if (v !== 'ok') return null;
+      if (mode.value === 'smooth') return { mode: 'smooth', tol: +detail.value, size: size.value, target: target ? target.value : 'new' };
       return Object.assign({ mode: mode.value, size: size.value, target: target ? target.value : 'new' }, LOOKS[look.value]);
     });
   }
@@ -258,9 +273,10 @@
     }).catch(fail('This picture could not be read: '));
     function run(img, o) {
       IO.busy(true, opts.kind === 'screenshot' ? 'Converting the screenshot' : 'Converting', 0);
-      return IO.convert(img, { mode: o.mode, colors: o.colors, smooth: o.smooth, minArea: o.minArea }).then(function (res) {
+      return IO.convert(img, { mode: o.mode, colors: o.colors, smooth: o.smooth, minArea: o.minArea, tol: o.tol }).then(function (res) {
         IO.busy(false);
         var title = baseName(name), st = res.stats, layerName = opts.kind === 'screenshot' ? 'Screenshot' : opts.kind === 'photo' ? 'Photo' : title;
+        if (res.smooth) return placeSmooth(res, o, title, layerName);
         var exact = st.exact && !o.colors && !o.minArea;
         // identical at 1:1: the picture's own pixels are the drawing's pixels (shown at once)
         var seed = function (item) { if (exact && B.seedPixels) B.seedPixels(item.m, img); return item; };
@@ -287,6 +303,32 @@
           (exact ? ' · identical to the original at 1:1, every pixel checked' : st.exact ? ' · exact to the ' + st.colors + ' colours at 1:1' : ''));
       });
     }
+    /** A smooth picture into a new drawing or a new layer. */
+    function placeSmooth(res, o, title, layerName) {
+      var scale = 1;
+      if (o.size === 'dpi' && dpi) scale = 96 / dpi;
+      var it;
+      if (o.target === 'new' || !E.doc) {
+        var d = B.newDoc({ widthPx: res.width * scale, heightPx: res.height * scale, background: null, title: title, unit: o.size === 'dpi' ? 'mm' : 'px' });
+        d.meta.source = opts.kind || 'picture';
+        d.layers[0].name = layerName;
+        it = B.smoothFrom(d, res, scale, layerName);
+        d.layers[0].items.push(it);
+        E.setDoc(d, title);
+        if (scale === 1) V.actual();
+      } else {
+        if (o.size === 'fit') scale = Math.min(E.doc.canvas.width / res.width, E.doc.canvas.height / res.height);
+        E.begin('Add picture');
+        var l = E.addLayer('vector', layerName);
+        it = B.smoothFrom(E.doc, res, scale, layerName);
+        E.addItem(it, l);
+        E.commit();
+        E.select([it]);
+      }
+      var st = res.stats, px = res.width * res.height;
+      IO.status(res.width + ' × ' + res.height + ' px ' + (opts.kind || 'picture') + ' → smooth shapes: ' + st.corners.toLocaleString() + ' corners (' + Math.round(st.corners / px * 100) + ' % of the pixels)' +
+        (st.exact ? ' · identical to the original at 1:1' : ' · detail ' + st.tol));
+    }
   };
   IO.importPictureFile = function () {
     return BloodFlow.files.pick({ accept: ['image/*'], title: 'Choose a picture' }).then(function (list) {
@@ -303,7 +345,8 @@
       if (!c.screenshot) { toast(c.note || 'Screenshots are not available on this device', true); return; }
       var delay = sel([[0, 'Now'], [3, 'In 3 seconds'], [5, 'In 5 seconds'], [10, 'In 10 seconds']], 0);
       var target = E.doc ? sel([['new', 'Open as a new drawing'], ['layer', 'Add to this drawing as a new layer']], 'new') : null;
-      return IO.modal('Screenshot', [h('p', { class: 'muted', text: 'The whole screen becomes vector shapes with exact colours: identical to the screen, pixel for pixel, at 1:1.' }), field('When', delay), target ? field('Where', target) : null,
+      var shapes = sel([['exact', 'Flat colours (crisp, identical at 1:1)'], ['smoothExact', 'Smooth: no pixels when zoomed in (identical at 1:1)']], 'exact');
+      return IO.modal('Screenshot', [h('p', { class: 'muted', text: 'The whole screen becomes vector shapes with exact colours: identical to the screen, pixel for pixel, at 1:1.' }), field('When', delay), field('Shapes', shapes), target ? field('Where', target) : null,
         h('p', { class: 'muted small', text: 'Use a delay to switch to another window first.' })], [['cancel', 'Cancel'], ['ok', 'Take screenshot', true]]).then(function (v) {
         if (v !== 'ok') return;
         var where = target ? target.value : 'new';
@@ -313,7 +356,7 @@
         }).then(function (d) { return fetch(d.url).then(function (r) { return r.arrayBuffer(); }); }).then(function (ab) {
           var px = BF.decodePng(new Uint8Array(ab));
           IO.lastShot = px;
-          return IO.importPicture(px, 'Screenshot ' + stamp(), null, { quiet: true, kind: 'screenshot', newDoc: where === 'new', confirmed: false, look: LOOKS.exact });
+          return IO.importPicture(px, 'Screenshot ' + stamp(), null, { quiet: true, kind: 'screenshot', newDoc: where === 'new', confirmed: false, look: LOOKS[shapes.value] || LOOKS.exact });
         });
       });
     }).catch(fail('Screenshot: '));
@@ -403,6 +446,7 @@
     var g = grab.getContext('2d', { willReadFrequently: true });
     g.drawImage(v, 0, 0, w, hh);
     var img = g.getImageData(0, 0, w, hh), L = look();
+    if (L.mode === 'smooth') { px.clearRect(0, 0, pc.width, pc.height); setTimeout(previewLoop, 300); return; } // smooth looks like the photo
     cam.pworker = cam.pworker || new Worker('js/convert-core.js');
     cam.pbusy = true;
     var id = ++cam.pid;
@@ -444,7 +488,11 @@
     $('cam-flip').onclick = function () { cam.device = ''; cam.facing = cam.facing === 'user' ? 'environment' : 'user'; startStream(); };
     $('cam-res').onchange = startStream;
     $('cam-live').onchange = previewLoop;
-    $('cam-look').onchange = function () { if (this.value === 'exact') toast('Exact keeps every pixel of the photo: identical at 1:1, but large files that draw slowly when zoomed.'); };
+    $('cam-look').onchange = function () {
+      if (this.value === 'exact') toast('Exact keeps every pixel of the photo: identical at 1:1, but large files that draw slowly when zoomed.');
+      else if (this.value.indexOf('smooth') === 0) toast('Smooth: the photo as triangles whose colours blend, so zooming in never shows a pixel.');
+      previewLoop();
+    };
     document.addEventListener('keydown', function (e) { if (cam.open && e.key === 'Escape') IO.closeCamera(); });
     $('cam-shoot').onclick = function () {
       var v = $('cam-video');
@@ -530,7 +578,7 @@
   /** A vector PDF of the drawing (one page, size in points). */
   IO.toPDF = function (src) {
     var doc = B.bakeSymmetry(src), W = doc.canvas.width * 0.75, H = doc.canvas.height * 0.75;
-    var out = [], gs = {}, gsN = 0, shades = [], usesFont = false;
+    var out = [], gs = {}, gsN = 0, shades = [], usesFont = false, meshes = [], images = [];
     var f = function (v) { var s = (Math.round(v * 1000) / 1000).toString(); return s === '-0' ? '0' : s; };
     var rgb = function (hex) { var c = B.rgba(hex); return f(c[0] / 255) + ' ' + f(c[1] / 255) + ' ' + f(c[2] / 255); };
     var alphaOf = function (hex) { return B.rgba(hex)[3]; };
@@ -581,6 +629,23 @@
           var ops = [];
           B.mosaicLoops(m, s).forEach(function (l) { ops.push(f(l[0]) + ' ' + f(l[1]) + ' m'); for (var i = 2; i < l.length; i += 2) ops.push(f(l[i]) + ' ' + f(l[i + 1]) + ' l'); ops.push('h'); });
           out.push(rgb(hex) + ' rg ' + rgb(hex) + ' RG ' + gstate(a * op, a * op) + '\n' + ops.join('\n') + (a >= 1 ? ' B' : ' f'));
+        }
+        out.push('Q');
+        return;
+      }
+      if (it.type === 'smooth') {
+        // a smooth picture: PDF's own triangles with blended corners (ShadingType 4), so it
+        // stays smooth when zoomed in; very big or see-through ones go in as their picture
+        var sm = it.sm, grid = B.smoothGrid(sm);
+        out.push('q');
+        if (it.tf) out.push(it.tf.map(f).join(' ') + ' cm');
+        out.push(gstate(op, op) + ' 0 0 ' + f(sm.w) + ' ' + f(sm.h) + ' re W n');
+        if (!sm.alpha && root.BSmooth.count(sm, grid) <= 3000000) {
+          meshes.push(sm);
+          out.push('/SM' + meshes.length + ' sh');
+        } else {
+          images.push(sm);
+          out.push(f(sm.w) + ' 0 0 ' + f(-sm.h) + ' 0 ' + f(sm.h) + ' cm /Im' + images.length + ' Do');
         }
         out.push('Q');
         return;
@@ -642,7 +707,52 @@
       var fn = fns.length === 1 ? fns[0] : fns.length ? '<< /FunctionType 3 /Domain [0 1] /Functions [' + fns.join(' ') + '] /Bounds [' + bounds.join(' ') + '] /Encode [' + enc.join(' ') + '] >>' : '<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [0 0 0] /N 1 >>';
       return add('<< /ShadingType ' + s.type + ' /ColorSpace /DeviceRGB /Coords [' + s.coords.map(f).join(' ') + '] /Function ' + fn + ' /Extend [true true] >>');
     });
-    if (shObjs.length) res.push('/Shading << ' + shObjs.map(function (n, i) { return '/Sh' + (i + 1) + ' ' + n + ' 0 R'; }).join(' ') + ' >>');
+    // smooth pictures: triangle meshes. Corners lie on the grid of pixel centres (and the middles
+    // of pixel squares), so 16-bit coordinates of 1/8 px are exact: v = (x + 0.5) * 8. A triangle
+    // that shares a side with the one before stores only its new corner (flags 1 and 2).
+    var meshObjs = meshes.map(function (sm) {
+      var grid = B.smoothGrid(sm), n = root.BSmooth.count(sm, grid), data = new Uint8Array(n * 3 * 8), o = 0;
+      var prev = null; // [ax, ay, bx, by, cx, cy] of the last triangle, in the order the reader keeps
+      var put = function (fl, x, y, c) {
+        var vx = Math.round((x + 0.5) * 8), vy = Math.round((y + 0.5) * 8);
+        data[o] = fl; data[o + 1] = vx >> 8; data[o + 2] = vx & 255; data[o + 3] = vy >> 8; data[o + 4] = vy & 255;
+        data[o + 5] = c[0]; data[o + 6] = c[1]; data[o + 7] = c[2];
+        o += 8;
+      };
+      var same = function (ax, ay, bx, by) { return ax === bx && ay === by; };
+      root.BSmooth.triangles(sm, grid, function (x0, y0, x1, y1, x2, y2, c0, c1, c2) {
+        var P = [[x0, y0, c0], [x1, y1, c1], [x2, y2, c2]];
+        if (prev) {
+          // f 1: the previous B and C with a new corner; f 2: the previous A and C
+          for (var fl = 1; fl <= 2; fl++) {
+            var e0x = fl === 1 ? prev[2] : prev[0], e0y = fl === 1 ? prev[3] : prev[1], e1x = prev[4], e1y = prev[5];
+            var hit0 = -1, hit1 = -1;
+            for (var i = 0; i < 3; i++) { if (same(P[i][0], P[i][1], e0x, e0y)) hit0 = i; else if (same(P[i][0], P[i][1], e1x, e1y)) hit1 = i; }
+            if (hit0 >= 0 && hit1 >= 0) {
+              var nw = P[3 - hit0 - hit1];
+              put(fl, nw[0], nw[1], nw[2]);
+              prev = [e0x, e0y, e1x, e1y, nw[0], nw[1]];
+              return;
+            }
+          }
+        }
+        put(0, x0, y0, c0); put(0, x1, y1, c1); put(0, x2, y2, c2);
+        prev = [x0, y0, x1, y1, x2, y2];
+      });
+      var zz = root.fflate.zlibSync(data.subarray(0, o), { level: 6 });
+      return add({ head: '<< /ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [' + [-0.5, 65535 / 8 - 0.5, -0.5, 65535 / 8 - 0.5, 0, 1, 0, 1, 0, 1].map(f).join(' ') + '] /Filter /FlateDecode /Length ' + zz.length + ' >>', data: zz });
+    });
+    var allSh = shObjs.map(function (n, i) { return '/Sh' + (i + 1) + ' ' + n + ' 0 R'; }).concat(meshObjs.map(function (n, i) { return '/SM' + (i + 1) + ' ' + n + ' 0 R'; }));
+    if (allSh.length) res.push('/Shading << ' + allSh.join(' ') + ' >>');
+    // smooth pictures as pictures: RGB with their alpha as a soft mask
+    var imgObjs = images.map(function (sm) {
+      var px = root.BSmooth.pixels(sm, B.smoothGrid(sm)), n = sm.w * sm.h, rgbB = new Uint8Array(n * 3), aB = sm.alpha ? new Uint8Array(n) : null;
+      for (var i = 0; i < n; i++) { rgbB[i * 3] = px[i * 4]; rgbB[i * 3 + 1] = px[i * 4 + 1]; rgbB[i * 3 + 2] = px[i * 4 + 2]; if (aB) aB[i] = px[i * 4 + 3]; }
+      var mask = aB ? add({ head: '<< /Type /XObject /Subtype /Image /Width ' + sm.w + ' /Height ' + sm.h + ' /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length LEN >>', data: root.fflate.zlibSync(aB, { level: 6 }) }) : 0;
+      var zi = root.fflate.zlibSync(rgbB, { level: 6 });
+      return add({ head: '<< /Type /XObject /Subtype /Image /Width ' + sm.w + ' /Height ' + sm.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Interpolate true' + (mask ? ' /SMask ' + mask + ' 0 R' : '') + ' /Filter /FlateDecode /Length ' + zi.length + ' >>', data: zi });
+    });
+    if (imgObjs.length) res.push('/XObject << ' + imgObjs.map(function (n, i) { return '/Im' + (i + 1) + ' ' + n + ' 0 R'; }).join(' ') + ' >>');
     if (usesFont) res.push('/Font << /F1 ' + add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>') + ' 0 R >>');
     objs[2] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + f(W) + ' ' + f(H) + '] /Resources << ' + res.join(' ') + ' >> /Contents 4 0 R >>';
     var parts = [], offsets = [], size = 0;
@@ -651,6 +761,7 @@
     objs.forEach(function (o, i) {
       offsets.push(size);
       if (o === 'STREAM') { push((i + 1) + ' 0 obj\n<< /Length ' + z.length + ' /Filter /FlateDecode >>\nstream\n'); push(z); push('\nendstream\nendobj\n'); }
+      else if (o && o.data) { push((i + 1) + ' 0 obj\n' + o.head.replace('/Length LEN', '/Length ' + o.data.length) + '\nstream\n'); push(o.data); push('\nendstream\nendobj\n'); }
       else push((i + 1) + ' 0 obj\n' + o + '\nendobj\n');
     });
     var xref = size;

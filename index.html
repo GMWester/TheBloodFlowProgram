@@ -12,6 +12,7 @@
   <script src="lib/geom.js"></script>
   <script src="lib/bfdoc.js"></script>
   <script src="lib/symmetry.js"></script>
+  <script src="lib/smooth.js"></script>
   <script src="lib/bgsi.js"></script>
   <script src="lib/calc.js"></script>
   <script src="js/units.js"></script>
@@ -139,7 +140,7 @@
       <label>Camera <select id="cam-dev"><option value="">Default</option></select></label>
       <button class="bf-btn" id="cam-flip" title="Front or back camera">Flip</button>
       <label>Size <select id="cam-res"><option value="640x480">640 × 480</option><option value="1280x720" selected>1280 × 720</option><option value="1920x1080">1920 × 1080</option></select></label>
-      <label>Look <select id="cam-look"><option value="exact">Exact (every pixel, large file)</option><option value="detailed">Detailed (256 colours)</option><option value="balanced" selected>Balanced (64 colours)</option><option value="poster">Poster (16 colours)</option><option value="ink">Ink (8 colours)</option></select></label>
+      <label>Look <select id="cam-look"><optgroup label="Smooth (no pixels when zoomed in)"><option value="smoothExact">Smooth, exact (identical at 1:1)</option><option value="smoothFine">Smooth, fine</option><option value="smoothMedium">Smooth, medium (smaller file)</option></optgroup><optgroup label="Flat colour shapes"><option value="exact">Exact (every pixel, large file)</option><option value="detailed">Detailed (256 colours)</option><option value="balanced" selected>Balanced (64 colours)</option><option value="poster">Poster (16 colours)</option><option value="ink">Ink (8 colours)</option></optgroup></select></label>
       <label>Timer <select id="cam-timer"><option value="0">Off</option><option value="3">3 s</option><option value="10">10 s</option></select></label>
       <label>Into <select id="cam-where"><option value="new">A new drawing</option><option value="layer">This drawing</option></select></label>
       <label class="check"><input type="checkbox" id="cam-live" checked> Vector look</label>

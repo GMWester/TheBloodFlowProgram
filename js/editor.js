@@ -284,8 +284,8 @@
   /** Bounds of items in document space (after shape keys and bones). */
   E.itemBounds = function (it) {
     var rc = { values: E.channelValues(), boneCache: {}, poses: null };
-    if (it.type === 'mosaic') {
-      var mb = B.mosaicBounds(it.m), tf = it.tf || G.I(), b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    if (it.type === 'mosaic' || it.type === 'smooth') {
+      var mb = it.type === 'mosaic' ? B.mosaicBounds(it.m) : { x0: 0, y0: 0, x1: it.sm.w, y1: it.sm.h }, tf = it.tf || G.I(), b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
       [[mb.x0, mb.y0], [mb.x1, mb.y0], [mb.x0, mb.y1], [mb.x1, mb.y1]].forEach(function (c) { var q = G.apply(tf, c[0], c[1]); b.x0 = Math.min(b.x0, q.x); b.y0 = Math.min(b.y0, q.y); b.x1 = Math.max(b.x1, q.x); b.y1 = Math.max(b.y1, q.y); });
       return b;
     }
@@ -344,6 +344,7 @@
   function cloneItem(it) {
     var c = snap(it);
     if (it.type === 'mosaic') c.m = it.m; // shared, never changed in place
+    if (it.type === 'smooth') c.sm = it.sm;
     c.id = B.nextId(E.doc);
     if (c.items) c.items = c.items.map(cloneItem);
     return c;
@@ -460,7 +461,7 @@
     var out = [];
     E.begin('To path');
     (items || E.selection).forEach(function (it) {
-      if (it.type === 'path' || it.type === 'group' || it.type === 'text' || it.type === 'mosaic') { out.push(it); return; }
+      if (it.type === 'path' || it.type === 'group' || it.type === 'text' || it.type === 'mosaic' || it.type === 'smooth') { out.push(it); return; }
       var p = E.parentOf(it), np = B.toPath(it);
       E.touch(p.owner);
       p.list[p.list.indexOf(it)] = np;
@@ -488,7 +489,7 @@
   E.applyStyle = function (patch, label) {
     Object.assign(E.style, patch);
     var targets = [];
-    (function collect(list) { list.forEach(function (it) { if (it.type === 'group') collect(it.items || []); else if (it.type !== 'mosaic') targets.push(it); }); })(E.selection);
+    (function collect(list) { list.forEach(function (it) { if (it.type === 'group') collect(it.items || []); else if (it.type !== 'mosaic' && it.type !== 'smooth') targets.push(it); }); })(E.selection);
     if (!targets.length) { E.emit('style'); return; }
     E.begin(label || 'Style');
     targets.forEach(function (it) {
@@ -510,7 +511,7 @@
   var clip = null;
   E.copy = function () {
     if (!E.selection.length) return false;
-    clip = E.selection.map(function (it) { var c = snap(it); if (it.type === 'mosaic') c.m = it.m; return c; });
+    clip = E.selection.map(function (it) { var c = snap(it); if (it.type === 'mosaic') c.m = it.m; if (it.type === 'smooth') c.sm = it.sm; return c; });
     try {
       var tmp = B.newDoc({ widthPx: E.doc.canvas.width, heightPx: E.doc.canvas.height, background: null });
       tmp.layers[0].items = clip.map(function (c) { return Object.assign({}, c); });
@@ -524,7 +525,7 @@
     if (fromText && /<svg[\s>]/i.test(fromText)) {
       try { var r = B.fromSVG(fromText); items = []; r.doc.layers.forEach(function (l) { (l.items || []).forEach(function (it) { items.push(it); }); }); } catch (e) { items = null; }
     }
-    if (!items && clip) items = clip.map(function (c) { var x = snap(c); if (c.type === 'mosaic') x.m = c.m; return x; });
+    if (!items && clip) items = clip.map(function (c) { var x = snap(c); if (c.type === 'mosaic') x.m = c.m; if (c.type === 'smooth') x.sm = c.sm; return x; });
     if (!items || !items.length) return false;
     E.begin('Paste');
     var layer = E.drawLayer();
@@ -630,7 +631,7 @@
   E.bindAuto = function (items, layer) {
     var bones = layer.bones || [];
     if (!bones.length) return;
-    var paths = E.toPath(items.filter(function (it) { return it.type !== 'group' && it.type !== 'text' && it.type !== 'mosaic'; }));
+    var paths = E.toPath(items.filter(function (it) { return it.type !== 'group' && it.type !== 'text' && it.type !== 'mosaic' && it.type !== 'smooth'; }));
     E.begin('Bind to skeleton');
     paths.forEach(function (it) {
       E.touch(it);

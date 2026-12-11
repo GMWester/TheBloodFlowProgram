@@ -151,7 +151,7 @@
     items.slice(0, 400).forEach(function (it) {
       var on = E.selection.indexOf(it) >= 0;
       list.appendChild(h('div', { class: 'item' + (on ? ' on' : ''), onclick: function (e) { if (e.target.closest('button')) return; E.select([it], e.shiftKey || e.ctrlKey || e.metaKey ? 'toggle' : null); } }, [
-        h('span', { class: 'name', text: it.name || (it.type === 'mosaic' ? 'Converted picture' : it.type) }),
+        h('span', { class: 'name', text: it.name || (it.type === 'mosaic' ? 'Converted picture' : it.type === 'smooth' ? 'Smooth picture' : it.type) }),
         it.keys ? h('span', { class: 'badge', text: 'keys' }) : null, it.bind ? h('span', { class: 'badge', text: 'bones' }) : null,
         iconBtn(it.visible === false ? 'i-eye-off' : 'i-eye', 'Show / hide', function () { E.setItem(it, { visible: it.visible === false ? true : false }, 'Show / hide'); }),
         iconBtn(it.locked ? 'i-lock' : 'i-unlock', 'Lock', function () { E.setItem(it, { locked: it.locked ? undefined : true }, 'Lock'); })
@@ -402,7 +402,7 @@
       ];
       el.appendChild(section(b.name || 'Bone', kids));
     }
-    var selItems = E.selection.filter(function (it) { return it.type !== 'mosaic'; });
+    var selItems = E.selection.filter(function (it) { return it.type !== 'mosaic' && it.type !== 'smooth'; });
     var bindKids = [h('p', { class: 'muted small', text: selItems.length ? selItems.length + ' shape(s) selected.' : 'Select shapes to bind them.' })];
     if (selItems.length && sl) bindKids.push(h('div', { class: 'bar wrap' }, [
       b ? btn('Follow the selected bone', function () { E.bindToBone(selItems, sl, b); }, { title: 'The shapes move with this bone as they are' }) : null,
@@ -481,7 +481,7 @@
       check('Snap to the grid', !!g.snap, function (v) { E.begin('Grid'); E.touch(E.doc); E.doc.grid = Object.assign({}, g, { snap: v, size: g.size || B.toPx(u === 'px' ? 10 : 1, u === 'px' ? 'px' : u === 'in' || u === 'ft' ? 'in' : 'cm') }); E.commit(); })
     ], false));
     var count = 0, pts = 0;
-    B.forEachItem(E.doc, function (it) { count++; if (it.type === 'mosaic') pts += it.m.pts.length / 2; (it.subs || []).forEach(function (s) { pts += s.nodes.length; }); });
+    B.forEachItem(E.doc, function (it) { count++; if (it.type === 'mosaic') pts += it.m.pts.length / 2; if (it.type === 'smooth') pts += it.sm.nv; (it.subs || []).forEach(function (s) { pts += s.nodes.length; }); });
     el.appendChild(h('p', { class: 'muted small', text: count + ' shapes, ' + pts + ' points' }));
   }
 

@@ -205,7 +205,7 @@
       if (!it) return;
       if (it.type === 'text') { T.editText(it); return; }
       if (it.type === 'group') { var inner = (it.items || [])[it.items.length - 1]; if (inner) E.select([inner]); return; }
-      if (it.type !== 'mosaic') { E.select([it]); root.BGApp && root.BGApp.setTool('node'); }
+      if (it.type !== 'mosaic' && it.type !== 'smooth') { E.select([it]); root.BGApp && root.BGApp.setTool('node'); }
     },
     key: function (e) {
       var step = e.shiftKey ? 10 : 1, k = e.key;
@@ -748,8 +748,9 @@
     down: function (p) {
       var it = V.itemAt(p.x, p.y);
       if (!it) return;
-      if (it.type === 'mosaic') {
-        var c = mosaicColorAt(it, p.x, p.y);
+      if (it.type === 'mosaic' || it.type === 'smooth') {
+        var q = G.apply(G.inv(it.tf || G.I()), p.x, p.y);
+        var c = it.type === 'mosaic' ? mosaicColorAt(it, p.x, p.y) : B.smoothColorAt(it.sm, q.x, q.y);
         if (c) { if (p.alt) E.applyStyle({ stroke: c }, 'Pick colour'); else E.applyStyle({ fill: c }, 'Pick colour'); }
         return;
       }

@@ -156,7 +156,7 @@
     if (!E.doc) { ctx.fillStyle = colors.bg; ctx.fillRect(0, 0, sz.w, sz.h); drawSideRulers(); return; }
     var key = contentKey(sz), rev = E.doc.__rev || 0;
     if (key !== cache.key) {
-      var onlyView = cache.c && cache.rev === rev && cache.cam && cache.ms > 60 && cache.c.width === sz.w && cache.c.height === sz.h;
+      var onlyView = cache.c && cache.doc === E.doc && cache.rev === rev && cache.cam && cache.ms > 60 && cache.c.width === sz.w && cache.c.height === sz.h;
       if (onlyView) {
         // heavy drawing, only the view moved: stretch the last picture now, redraw when the pointer rests
         var k = V.cam.s / cache.cam.s;
@@ -173,7 +173,7 @@
       var t0 = performance.now();
       renderContent(sz);
       cache.ms = performance.now() - t0;
-      cache.key = key; cache.rev = rev; cache.cam = { x: V.cam.x, y: V.cam.y, s: V.cam.s };
+      cache.key = key; cache.rev = rev; cache.doc = E.doc; cache.cam = { x: V.cam.x, y: V.cam.y, s: V.cam.s };
     }
     ctx.drawImage(cache.c, 0, 0);
     drawOverlays(ctx, d);
@@ -201,7 +201,7 @@
         list.forEach(function (it) {
           if (it.visible === false) return;
           if (it.type === 'group') return each(it.items || [], G.mul(m, it.tf || G.I()));
-          if (it.type === 'mosaic') { var b = B.mosaicBounds(it.m); ctx.save(); var mt = G.mul(m, it.tf || G.I()); ctx.transform(mt[0], mt[1], mt[2], mt[3], mt[4], mt[5]); ctx.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); ctx.restore(); return; }
+          if (it.type === 'mosaic' || it.type === 'smooth') { var b = it.type === 'mosaic' ? B.mosaicBounds(it.m) : { x0: 0, y0: 0, x1: it.sm.w, y1: it.sm.h }; ctx.save(); var mt = G.mul(m, it.tf || G.I()); ctx.transform(mt[0], mt[1], mt[2], mt[3], mt[4], mt[5]); ctx.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); ctx.restore(); return; }
           var r = B.resolve(E.doc, it, rc);
           if (!r.subs.length) return;
           var t = G.mul(m, r.tf);
@@ -382,7 +382,7 @@
     ctx.setTransform(d * V.cam.s, 0, 0, d * V.cam.s, d * V.cam.x, d * V.cam.y);
     (function each(x, m) {
       if (x.type === 'group') { (x.items || []).forEach(function (c) { each(c, G.mul(m, x.tf || G.I())); }); return; }
-      if (x.type === 'mosaic' || x.type === 'text') {
+      if (x.type === 'mosaic' || x.type === 'smooth' || x.type === 'text') {
         var b = E.itemBounds(x);
         ctx.lineWidth = width / V.cam.s;
         ctx.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
@@ -521,7 +521,7 @@
       for (var i = (it.items || []).length - 1; i >= 0; i--) if (hitItem(it.items[i], x, y, gm, rc)) return true;
       return false;
     }
-    if (it.type === 'mosaic' || it.type === 'text') {
+    if (it.type === 'mosaic' || it.type === 'smooth' || it.type === 'text') {
       var b = E.itemBounds(it);
       if (!G.isIdentity(m)) { var inv = G.inv(m), q = G.apply(inv, x, y); x = q.x; y = q.y; }
       return x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
