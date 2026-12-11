@@ -16,9 +16,9 @@ emconfigure $SRC/configure --prefix=$B/out --cc=emcc --cxx=em++ --ar=emar --ranl
   --disable-everything --disable-avdevice --disable-postproc --disable-avfilter \
   --enable-avformat --enable-avcodec --enable-swresample --enable-swscale \
   --enable-protocol=file \
-  --enable-demuxer=mov,matroska,avi,flv,mpegts,mpegps,asf,ogg,h264,hevc,m4v,mpegvideo,mjpeg,vc1,ac3,eac3,dts,dtshd,truehd,mlp,aac,mp3,flac,wav,w64,caf,aiff,amr,wv,ape,tta \
-  --enable-parser=h264,hevc,mpeg4video,mpegvideo,vc1,vp8,vp9,av1,mjpeg,h263,ac3,dca,mlp,aac,aac_latm,mpegaudio,flac,opus,vorbis \
-  --enable-decoder=h264,hevc,mpeg4,msmpeg4v1,msmpeg4v2,msmpeg4v3,mpeg1video,mpeg2video,vp8,vp9,vc1,wmv1,wmv2,wmv3,h263,h263p,flv,mjpeg,theora,ac3,eac3,ac3_fixed,dca,truehd,mlp,aac,aac_latm,mp1,mp2,mp3,mp3float,flac,opus,vorbis,alac,amrnb,amrwb,wavpack,ape,tta,wmav1,wmav2,wmapro,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_f32be,pcm_f64le,pcm_u8,pcm_alaw,pcm_mulaw,adpcm_ima_wav,adpcm_ms \
+  --enable-demuxer=mov,matroska,avi,flv,mpegts,mpegps,asf,ogg,h264,hevc,m4v,mpegvideo,mjpeg,vc1,ac3,eac3,dts,dtshd,truehd,mlp,aac,mp3,flac,wav,w64,caf,aiff,amr,wv,ape,tta,rm,mxf,dv,nut,ivf,yuv4mpegpipe,bink,smacker,gxf,wtv,dsf,xwma \
+  --enable-parser=h264,hevc,mpeg4video,mpegvideo,vc1,vp8,vp9,av1,mjpeg,h263,ac3,dca,mlp,aac,aac_latm,mpegaudio,flac,opus,vorbis,rv30,rv40,vp3,dnxhd,h261,gsm,sipr,jpeg2000,dvaudio \
+  --enable-decoder=h264,hevc,mpeg4,msmpeg4v1,msmpeg4v2,msmpeg4v3,mpeg1video,mpeg2video,vp8,vp9,vc1,wmv1,wmv2,wmv3,h263,h263p,flv,mjpeg,theora,ac3,eac3,ac3_fixed,dca,truehd,mlp,aac,aac_latm,mp1,mp2,mp3,mp3float,flac,opus,vorbis,alac,amrnb,amrwb,wavpack,ape,tta,wmav1,wmav2,wmapro,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_f32be,pcm_f64le,pcm_u8,pcm_alaw,pcm_mulaw,adpcm_ima_wav,adpcm_ms,prores,dnxhd,dvvideo,rv10,rv20,rv30,rv40,vp5,vp6,vp6a,vp6f,vp7,indeo2,indeo3,indeo4,indeo5,cinepak,svq1,svq3,h261,h263i,huffyuv,ffvhuff,ffv1,utvideo,magicyuv,qtrle,rawvideo,msvideo1,msrle,wmv3image,vc1image,bink,smackvid,jpeg2000,cook,ra_144,ra_288,atrac3,atrac3p,sipr,wmalossless,wmavoice,gsm,gsm_ms,qdm2,pcm_s24daud,pcm_dvd,pcm_bluray,adpcm_g726,adpcm_ima_qt,adpcm_swf,mace3,mace6,binkaudio_rdft,binkaudio_dct,smackaud,dsd_lsbf,dsd_msbf,dsd_lsbf_planar,dsd_msbf_planar,truespeech,s302m,dvaudio,pcm_s16le_planar,pcm_s24le_planar,pcm_s32le_planar,pcm_s8,pcm_u16le,pcm_u24le,pcm_u32le \
   --extra-cflags="-O3" > $HERE/configure-video.log 2>&1
 emmake make -j$(nproc) > $HERE/make-video.log 2>&1
 emmake make install > $HERE/install-video.log 2>&1

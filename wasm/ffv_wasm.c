@@ -44,6 +44,8 @@ static struct {
   uint8_t *ibuf; int icap;     /* I420 picture */
   float *abuf; int acap;       /* stereo samples */
   double anext;                /* time of the next sample */
+  double araw;                 /* the time the last sound piece came with */
+  double vnext;                /* time of the next picture, for streams without times (raw H.264 …) */
   double t0;                   /* the file's start time: every time given is counted from it */
   int64_t data0;               /* where the coded data starts (byte), for formats seeked by bytes */
 } S;
@@ -104,7 +106,12 @@ EMSCRIPTEN_KEEPALIVE int ffv_open(double size) {
 }
 
 EMSCRIPTEN_KEEPALIVE double ffv_duration(void) {
-  return S.fmt && S.fmt->duration > 0 ? S.fmt->duration / (double)AV_TIME_BASE : 0;
+  if (!S.fmt) return 0;
+  if (S.fmt->duration > 0) return S.fmt->duration / (double)AV_TIME_BASE;
+  /* no length in the file (RealAudio 1.0 …): from its size and bit rate */
+  int64_t rate = S.fmt->bit_rate;
+  if (rate <= 0) for (unsigned i = 0; i < S.fmt->nb_streams; i++) if (S.fmt->streams[i]->codecpar->bit_rate > 0) rate += S.fmt->streams[i]->codecpar->bit_rate;
+  return rate > 0 && S.size > S.data0 ? (S.size - S.data0) * 8.0 / rate : 0;
 }
 
 /*
@@ -180,7 +187,7 @@ EMSCRIPTEN_KEEPALIVE int ffv_select(int vs, int as, int soft, int rate) {
   if (vs >= 0 && soft) { int r = open_dec(vs, &S.vdec); if (r < 0) return r; }
   if (as >= 0) { int r = open_dec(as, &S.adec); if (r < 0) return r - 10; if (make_swr() < 0) return -20; }
   S.vpending = S.apending = S.eof = S.flushed = 0;
-  S.anext = -1;
+  S.anext = -1; S.araw = -2; S.vnext = -1;
   return 0;
 }
 
@@ -191,16 +198,20 @@ EMSCRIPTEN_KEEPALIVE int ffv_seek(double t) {
   int64_t ts = (int64_t)((t + S.t0) * AV_TIME_BASE);
   int r = -1;
   /* the very start of a stream format without an index whose packets carry their own times
-     (MPEG-TS, MPEG-PS): back to the first byte, or a seek by time lands just after the first key
-     frame. Other formats (Matroska, AVI, ...) count times from where they read, so they seek by time. */
-  if (t <= 0.001 && (S.fmt->iformat->flags & AVFMT_TS_DISCONT) && !(S.fmt->iformat->flags & AVFMT_NO_BYTE_SEEK))
+     (MPEG-TS, MPEG-PS) or none at all (raw streams): back to the first byte, or a seek by time lands
+     just after the first key frame. Other formats (Matroska, AVI, ...) count times from where they
+     read, so they seek by time. */
+  int bytes_ok = !(S.fmt->iformat->flags & AVFMT_NO_BYTE_SEEK);
+  if (t <= 0.001 && (S.fmt->iformat->flags & (AVFMT_TS_DISCONT | AVFMT_NOTIMESTAMPS)) && bytes_ok)
     r = av_seek_frame(S.fmt, -1, S.data0, AVSEEK_FLAG_BYTE);
   if (r < 0) r = av_seek_frame(S.fmt, -1, ts, AVSEEK_FLAG_BACKWARD);
   if (r < 0) r = av_seek_frame(S.fmt, -1, ts, AVSEEK_FLAG_BACKWARD | AVSEEK_FLAG_ANY);
+  /* raw streams (H.264, HEVC … without times) cannot seek by time: back to the start at least */
+  if (r < 0 && t <= 0.001 && bytes_ok) r = av_seek_frame(S.fmt, -1, S.data0, AVSEEK_FLAG_BYTE);
   if (S.vdec) avcodec_flush_buffers(S.vdec);
   if (S.adec) { avcodec_flush_buffers(S.adec); make_swr(); }
   S.vpending = S.apending = S.eof = S.flushed = 0;
-  S.anext = -1;
+  S.anext = -1; S.araw = -2; S.vnext = -1;
   return r < 0 ? -2 : 0;
 }
 
@@ -210,6 +221,17 @@ static int grow(void **p, int *cap, int need) {
   if (!n) return -1;
   *p = n; *cap = need;
   return 0;
+}
+static double frame_step(AVStream *st) {
+  AVRational r = st->avg_frame_rate.num && st->avg_frame_rate.den ? st->avg_frame_rate : st->r_frame_rate;
+  double fps = r.num && r.den ? av_q2d(r) : 0;
+  return fps > 1 && fps < 1000 ? 1 / fps : 1 / 25.0;
+}
+/* A time for a picture without one: right after the one before. */
+static double picture_time(double t, double dur, AVStream *st) {
+  if (t < 0) t = S.vnext >= 0 ? S.vnext : 0;
+  S.vnext = t + (dur > 0 ? dur : frame_step(st));
+  return t;
 }
 static double frame_time(AVFrame *f, AVStream *st) {
   int64_t ts = f->best_effort_timestamp != AV_NOPTS_VALUE ? f->best_effort_timestamp : f->pts;
@@ -249,8 +271,8 @@ EMSCRIPTEN_KEEPALIVE int ffv_next(void) {
       int r = avcodec_receive_frame(S.vdec, S.vframe);
       if (r == 0) {
         AVStream *st = S.fmt->streams[S.vs];
-        S.pts = frame_time(S.vframe, st);
         S.dur = S.vframe->duration > 0 ? S.vframe->duration * av_q2d(st->time_base) : 0;
+        S.pts = picture_time(frame_time(S.vframe, st), S.dur, st);
         S.key = (S.vframe->flags & AV_FRAME_FLAG_KEY) ? 1 : 0;
         r = to_i420(S.vframe);
         av_frame_unref(S.vframe);
@@ -271,7 +293,11 @@ EMSCRIPTEN_KEEPALIVE int ffv_next(void) {
         int n = swr_convert(S.swr, &out, max, (const uint8_t **)S.aframe->extended_data, S.aframe->nb_samples);
         av_frame_unref(S.aframe);
         if (n <= 0) continue;
-        if (t < 0) t = S.anext >= 0 ? S.anext : 0;
+        /* no time, or one that goes back (RealAudio 1.0 gives every piece time 0): the sound
+           goes on from the piece before */
+        double raw = t;
+        if (t < 0 || (S.anext >= 0 && (t < S.anext - 0.05 || t == S.araw))) t = S.anext >= 0 ? S.anext : 0;
+        S.araw = raw;
         S.pts = t; S.len = n; S.dur = n / (double)S.rate; S.key = 0;
         S.anext = t + S.dur;
         return 3;
@@ -294,8 +320,8 @@ EMSCRIPTEN_KEEPALIVE int ffv_next(void) {
     if (si == S.vs && !S.soft) {
       AVStream *st = S.fmt->streams[si];
       int64_t ts = S.pkt->pts != AV_NOPTS_VALUE ? S.pkt->pts : S.pkt->dts;
-      S.pts = ts == AV_NOPTS_VALUE ? -1 : ts * av_q2d(st->time_base) - S.t0;
       S.dur = S.pkt->duration > 0 ? S.pkt->duration * av_q2d(st->time_base) : 0;
+      S.pts = picture_time(ts == AV_NOPTS_VALUE ? -1 : ts * av_q2d(st->time_base) - S.t0, S.dur, st);
       S.key = (S.pkt->flags & AV_PKT_FLAG_KEY) ? 1 : 0;
       if (grow((void **)&S.pbuf, &S.pcap, S.pkt->size) < 0) { av_packet_unref(S.pkt); return -7; }
       memcpy(S.pbuf, S.pkt->data, S.pkt->size);

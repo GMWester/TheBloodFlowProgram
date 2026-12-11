@@ -164,3 +164,8 @@ canvas.zoomnode { transform: none !important; left: 0; top: 0; }
 .vol-warn[hidden] { display: none; }
 .v-audio-vol { width: min(420px, 90%); margin: .4rem auto; }
 .vp.loud .vp-vol { accent-color: #f0a020; }
+
+/* sound played by BloodFlow's own player: only its bar */
+.v-sound-own { position: relative; width: 100%; height: 3rem; }
+.v-sound-own .vp { background: transparent; }
+.v-sound-own .vp-canvas, .v-sound-own .vp-note, .v-sound-own .vp-full { display: none; }

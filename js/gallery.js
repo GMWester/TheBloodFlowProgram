@@ -20,9 +20,12 @@
     return m ? m[1] : '';
   };
   /** photo | video | audio | model | drawing */
-  var VIDEO_EXT = { mp4: 1, m4v: 1, mov: 1, qt: 1, webm: 1, mkv: 1, avi: 1, ogv: 1, '3gp': 1, '3g2': 1, wmv: 1, asf: 1, flv: 1, f4v: 1, mpg: 1, mpeg: 1, m2v: 1, ts: 1, m2ts: 1, mts: 1, vob: 1, divx: 1, mxf: 1 };
-  var AUDIO_EXT = { mp3: 1, m4a: 1, aac: 1, ogg: 1, oga: 1, opus: 1, wav: 1, flac: 1, weba: 1, wma: 1, aif: 1, aiff: 1, amr: 1, caf: 1, mid: 1, midi: 1, ac3: 1, eac3: 1, ec3: 1, dts: 1, thd: 1, mlp: 1, mka: 1, wv: 1, ape: 1, tta: 1 };
+  var VIDEO_EXT = { mp4: 1, m4v: 1, mov: 1, qt: 1, webm: 1, mkv: 1, avi: 1, ogv: 1, '3gp': 1, '3g2': 1, wmv: 1, asf: 1, flv: 1, f4v: 1, mpg: 1, mpeg: 1, mpe: 1, m1v: 1, m2v: 1, ts: 1, m2ts: 1, mts: 1, vob: 1, divx: 1, mxf: 1,
+    rm: 1, rmvb: 1, dv: 1, ivf: 1, y4m: 1, nut: 1, bik: 1, smk: 1, wtv: 1, gxf: 1, h264: 1, h265: 1, hevc: 1, mjpeg: 1, mjpg: 1 };
+  var AUDIO_EXT = { mp3: 1, m4a: 1, aac: 1, ogg: 1, oga: 1, opus: 1, wav: 1, flac: 1, weba: 1, wma: 1, aif: 1, aiff: 1, amr: 1, caf: 1, mid: 1, midi: 1, ac3: 1, eac3: 1, ec3: 1, dts: 1, thd: 1, mlp: 1, mka: 1, wv: 1, ape: 1, tta: 1, ra: 1, w64: 1, dsf: 1, xwma: 1, spx: 1, au: 1 };
   GA.AUDIO_EXT = AUDIO_EXT;
+  // videos and sound that BloodFlow before 1.2.4 does not know as such by name: asked for by extension
+  var EXTRA_MEDIA = ['ec3', 'thd', 'mlp', 'weba', 'ra', 'w64', 'dsf', 'xwma', 'nut', 'bik', 'smk', 'wtv', 'gxf'];
   GA.kindOf = function (it) {
     var e = it.ext;
     if (e === 'bmproj') return 'project';
@@ -82,13 +85,13 @@
     var p;
     if (src.kind === 'folder') {
       // sound files BloodFlow does not count as audio by their name come along by extension
-      p = BloodFlow.files.folder.scan(src.doc, ['image', 'video', 'audio', 'model', 'ec3', 'thd', 'mlp'], 60000).then(function (list) {
+      p = BloodFlow.files.folder.scan(src.doc, ['image', 'video', 'audio', 'model'].concat(EXTRA_MEDIA), 60000).then(function (list) {
         src.items = list.filter(function (f) { return !f.folder; }).map(function (f) { return itemFromFolder(src, f); }).filter(GA.showable);
       });
     } else if (src.kind === 'library') {
       src.items = [];
       // other files (drawings, 3D models, projects) come along with "All files" access (app 1.2.2+)
-      var others = ['bgsi', 'bgmm', 'bmproj', 'ec3', 'thd', 'mlp'].concat(root.Model3D && root.Model3D.FORMATS ? root.Model3D.FORMATS.filter(function (e) { return e !== 'bgmm'; }) : []);
+      var others = ['bgsi', 'bgmm', 'bmproj'].concat(EXTRA_MEDIA).concat(root.Model3D && root.Model3D.FORMATS ? root.Model3D.FORMATS.filter(function (e) { return e !== 'bgmm'; }) : []);
       var page = function (offset) {
         return BloodFlow.media.query({ kinds: ['image', 'video', 'audio'], offset: offset, limit: 500, extensions: others }).then(function (list) {
           // each entry is the document itself with width, height, duration, folder and taken added

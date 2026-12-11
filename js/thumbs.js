@@ -168,6 +168,15 @@
   function videoFrame(it) {
     return frameOnce(it).catch(function () {
       return new Promise(function (r) { setTimeout(r, 800); }).then(function () { return frameOnce(it); });
+    }).catch(function (e) {
+      // a video the system cannot show (HEVC, WMV, MPEG-2, RealMedia …): BloodFlow's own decoder
+      if (!root.VideoPlayer || !root.VideoPlayer.thumbnail) throw e;
+      var abs = function (u) { try { return new URL(u, location.href).href; } catch (x) { return u; } };
+      return root.VideoPlayer.thumbnail({ url: abs(GA().mediaUrl(it)), size: it.size }).then(function (r) {
+        if (r.duration) it.duration = r.duration;
+        it.width = r.width; it.height = r.height;
+        return save(it, r.canvas, r.width, r.height);
+      });
     });
   }
   function frameOnce(it) {

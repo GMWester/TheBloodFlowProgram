@@ -672,6 +672,34 @@
       show();
       c.play();
       show();
+    }, function (e) {
+      try { t.stop(); c.stop(); } catch (x) { /* stopped */ }
+      bar.remove(); dVol.el.remove(); note.remove();
+      throw e;
+    });
+  }
+  /** Sound that neither the web view nor the sound decoder reads (RealAudio, DSD …): BloodFlow's own player. */
+  function ownSoundPlayer(it, box) {
+    if (!root.VideoPlayer) return Promise.reject(new Error(''));
+    var holder = el('div', 'v-sound-own');
+    var old = box.querySelector('.v-audio-vol');
+    if (old) old.remove();
+    box.appendChild(holder);
+    var player = V.player = root.VideoPlayer.open(holder, { url: abs(GA().mediaUrl(it)), fetchUrl: abs(it.url), name: it.name, size: it.size }, {});
+    cleanup.push(function () { player.destroy(); if (V.player === player) V.player = null; });
+    var vol = volumeRow(player.media, true, 'This sound');
+    vol.el.classList.add('v-audio-vol');
+    box.appendChild(vol.el);
+    var note = el('p', 'muted small', 'Decoding…');
+    box.appendChild(note);
+    return player.ready.then(function (inf) {
+      it.duration = inf.duration;
+      info(it);
+      var ss = inf.sound >= 0 ? inf.streams[inf.sound] : null;
+      note.textContent = ss ? ss.codec.toUpperCase() + (ss.channels ? ', ' + (ss.channels > 2 ? ss.channels + ' channels as stereo' : ss.channels === 1 ? 'mono' : 'stereo') : '') + ' · played by BloodFlow' : 'This file has no sound';
+    }, function (e) {
+      holder.remove(); vol.el.remove(); note.remove();
+      throw e;
     });
   }
   function audioView(it) {
@@ -686,7 +714,10 @@
     a.onloadedmetadata = function () { it.duration = a.duration; info(it); };
     var failed = function () {
       if (V.item !== it) return;
-      decodedPlayer(it, box, a, wave).catch(function (e) {
+      decodedPlayer(it, box, a, wave).catch(function () {
+        if (V.item !== it) return null;
+        return ownSoundPlayer(it, box);
+      }).catch(function (e) {
         if (V.item === it) box.appendChild(el('p', 'muted', 'This sound cannot be played on this device (.' + it.ext + '). ' + (e && e.message ? e.message : '')));
       });
     };

@@ -32,9 +32,11 @@ Thumbnails are made once and kept with the module, so the next start is instant.
 - **Videos and music**: whatever the system's player supports (MP4, WebM, MOV, MKV, MP3, AAC,
   FLAC, Ogg, Opus, WAV, ...), and videos it cannot play with BloodFlow's own player: H.264
   (also 10-bit), HEVC/H.265, VP8, VP9, MPEG-1/2/4 (DivX, Xvid), WMV, VC-1, H.263, FLV, Theora,
-  Motion JPEG and, where the device decodes it, AV1, in MP4, MOV, 3GP, MKV, WebM, AVI,
-  MPEG-TS (.ts, .m2ts, .mts), MPEG-PS (.mpg, .vob), WMV/ASF, FLV and Ogg, with any of the
-  sounds below. It switches to its own
+  Motion JPEG, Apple ProRes, Avid DNxHD/DNxHR, DV, RealVideo, VP6, Indeo, Cinepak, Sorenson,
+  HuffYUV, FFV1, Ut Video, JPEG 2000, Bink, Smacker and, where the device decodes it, AV1, in
+  MP4, MOV, 3GP, MKV, WebM, AVI, MPEG-TS (.ts, .m2ts, .mts), MPEG-PS (.mpg, .vob), WMV/ASF,
+  FLV, Ogg, MXF, GXF, DV, RealMedia (.rm, .rmvb), NUT, IVF, Y4M, WTV and raw H.264/HEVC files,
+  with any of the sounds below. Their grid pictures are made by the same decoder. It switches to its own
   player by itself when the system's cannot show the video, and **Player** in the video's
   options chooses either one (kept for each video), e.g. when the system plays the picture but
   not the sound. The pictures are decoded by the device's video decoder where the web view
@@ -44,8 +46,8 @@ Thumbnails are made once and kept with the module, so the next start is instant.
   back when it moves or the screen is touched.
   Music: a waveform to see and click through. Sound the system cannot play, such as Dolby
   Digital (AC-3), Dolby Digital Plus (E-AC-3), DTS, Dolby TrueHD, Monkey's Audio, WavPack and
-  TTA (also inside MKA and MP4), is decoded by the module itself (FFmpeg) and plays with its own
-  controls. On Linux, playing straight from folders needs BloodFlow 1.2.1 (older versions load
+  TTA (also inside MKA and MP4), RealAudio, DSD (.dsf), Wave64 and old Windows Media speech, is
+  decoded by the module itself (FFmpeg) and plays with its own controls. On Linux, playing straight from folders needs BloodFlow 1.2.1 (older versions load
   the file into memory first, up to 1.5 GB), and the codecs come from GStreamer (install
   gstreamer1.0-libav for H.264 and AAC).
 - **A video with its sound in another file**: under **Sound** in the video's options choose a

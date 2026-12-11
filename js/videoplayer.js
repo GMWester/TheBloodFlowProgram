@@ -209,7 +209,12 @@
         sound.push({ t: d.t, pcm: d.pcm, scheduled: false });
         if (!info || info.video < 0) { if (seeking) { seeking = false; fire('seeked'); if (!paused) restartClock(); } }
         scheduleSound();
-      } else if (d.op === 'end') { workerEnded = true; stats.worker = d.dbg; if (d.flushError) stats.flushError = d.flushError; }
+      } else if (d.op === 'end') {
+        workerEnded = true; stats.worker = d.dbg; if (d.flushError) stats.flushError = d.flushError;
+        // the real length, now that the end is known (files that do not say it, or say it wrong)
+        var lastPic = frames.length ? frames[frames.length - 1] : shown, endT = Math.max(hasSound() ? soundEnd() : 0, lastPic ? lastPic.t + (lastPic.dur || 0) : 0);
+        if (endT > 0 && (!duration || Math.abs(endT - duration) > 1)) { duration = endT; seek.max = duration; fire('durationchange'); show(); }
+      }
     };
     var resolveReady, rejectReady;
     var ready = new Promise(function (res, rej) { resolveReady = res; rejectReady = rej; });
@@ -221,7 +226,7 @@
       var v = i.video >= 0 ? i.streams[i.video] : null;
       if (v) { canvas.width = Math.max(2, Math.round(box.clientWidth * (root.devicePixelRatio || 1))); canvas.height = Math.max(2, Math.round(box.clientHeight * (root.devicePixelRatio || 1))); }
       worker.postMessage({ op: 'start', vs: i.video, as: i.sound, rate: ac.sampleRate, at: 0, gen: gen });
-      setNote('');
+      setNote(v ? '' : '♪');
       resolveReady(i);
       fire('loadedmetadata');
       if (opts.autoplay !== false) media.play();
@@ -324,5 +329,68 @@
     };
   }
 
-  root.VideoPlayer = { open: open };
+  // ------------------------------------------------------------------ thumbnails
+  // A picture of a video the system's player cannot show, decoded by FFmpeg in one worker kept
+  // for a while (thumbnails come one after another) and drawn by one WebGL canvas.
+  var tw = null, twIdle = 0, twGen = 100, twQueue = Promise.resolve(), tgl = null;
+  function thumbWorker() {
+    clearTimeout(twIdle);
+    if (!tw) tw = new Worker('js/video-worker.js');
+    return tw;
+  }
+  function idleThumbWorker() {
+    clearTimeout(twIdle);
+    twIdle = setTimeout(function () { if (tw) { tw.terminate(); tw = null; } tgl = null; }, 30000);
+  }
+  function grab(source, at) {
+    var w = thumbWorker(), gen = ++twGen;
+    return new Promise(function (resolve, reject) {
+      var info = null, timer = setTimeout(function () { done(new Error('The video took too long to read')); }, 45000);
+      function done(err, res) {
+        clearTimeout(timer);
+        w.onmessage = null;
+        try { w.postMessage({ op: 'close' }); } catch (e) { /* gone */ }
+        idleThumbWorker();
+        if (err) reject(err); else resolve(res);
+      }
+      w.onmessage = function (e) {
+        var d = e.data || {};
+        if (d.op === 'opened') {
+          info = d.info;
+          var vs = info.video >= 0 ? info.streams[info.video] : null;
+          if (!vs || !vs.canDecode) { done(new Error('no picture')); return; }
+          var t = at !== undefined ? at : info.duration > 0 ? Math.min(2, info.duration * 0.1) : 0;
+          w.postMessage({ op: 'start', vs: info.video, as: -1, rate: 48000, at: t, gen: gen, soft: true });
+        } else if (d.op === 'frame') {
+          if (d.gen !== gen) { if (d.frame) d.frame.close(); return; }
+          if (d.frame) { d.frame.close(); return; }
+          var vs2 = info.streams[info.video], rot = ((vs2.rotation || 0) % 360 + 360) % 360, side = rot === 90 || rot === 270;
+          var pw = Math.max(1, Math.round(d.i420.w * (vs2.sar || 1))), ph = d.i420.h;
+          var cw = side ? ph : pw, ch = side ? pw : ph;
+          if (!tgl || tgl.canvas.width !== cw || tgl.canvas.height !== ch) {
+            var gc = el('canvas'); gc.width = cw; gc.height = ch;
+            tgl = { canvas: gc, view: GLView(gc) };
+          }
+          if (!tgl.view) { done(new Error('no WebGL')); return; }
+          tgl.view.draw({ i420: d.i420 }, d.i420.w, d.i420.h, rot, vs2.sar || 1);
+          var out = el('canvas'); out.width = cw; out.height = ch;
+          out.getContext('2d').drawImage(tgl.canvas, 0, 0);
+          done(null, { canvas: out, duration: info.duration || 0, width: cw, height: ch });
+        } else if (d.op === 'error') done(new Error(d.message || 'error'));
+        else if (d.op === 'end' && d.gen === gen) done(new Error('no picture'));
+      };
+      w.postMessage({ op: 'open', url: source.url, blob: source.blob || null, size: source.size || 0 });
+    });
+  }
+  /**
+   * A picture from a video the system cannot decode: { canvas, duration, width, height }, at
+   * `at` seconds (default a tenth of the way in, at most 2 s). One at a time.
+   */
+  function thumbnail(source, at) {
+    var job = twQueue.then(function () { return grab(source, at); });
+    twQueue = job.catch(function () { /* next */ });
+    return job;
+  }
+
+  root.VideoPlayer = { open: open, thumbnail: thumbnail };
 })(typeof self !== 'undefined' ? self : this);
