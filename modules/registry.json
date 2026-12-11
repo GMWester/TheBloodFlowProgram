@@ -19,6 +19,10 @@
       "branch": "bloodclock"
     },
     {
+      "id": "bloodconvert",
+      "branch": "bloodconvert"
+    },
+    {
       "id": "bloodgraphics",
       "branch": "bloodgraphics"
     },
