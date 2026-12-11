@@ -10,11 +10,20 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .bar { --bf-header-pad: 0.75rem; position: absolute; top: 0; left: 0; right: 0; display: flex; gap: 0.5rem; padding: 0.625rem 0.75rem; pointer-events: none; z-index: 5; }
 .bar > * { pointer-events: auto; }
 .search { position: relative; flex: 1; max-width: 30rem; }
-.search .bf-input { min-height: 2.75rem; border-radius: 999px; padding-left: 1.125rem; background: var(--bf-surface); box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+.search .bf-input { min-height: 2.75rem; border-radius: 999px; padding-left: 2.75rem; background: var(--bf-surface); box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+.q-go { position: absolute; z-index: 1; left: 0.25rem; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border: 0; border-radius: 999px; background: transparent; color: var(--bf-muted); cursor: pointer; }
+.q-go:hover { color: var(--bf-text); }
+.search:focus-within .q-go { color: var(--bf-accent-text); }
 .results { position: absolute; top: calc(100% + 6px); left: 0; right: 0; max-height: 60vh; overflow: auto; border: 1px solid var(--bf-border); border-radius: 14px; background: var(--bf-surface); box-shadow: 0 10px 30px rgba(0,0,0,.3); }
 .results h4 { margin: 0; padding: 0.625rem 1rem 0.25rem; font-size: 12px; font-weight: 650; color: var(--bf-muted); }
-.results button { display: grid; width: 100%; padding: 0.5rem 1rem; border: 0; background: transparent; text-align: left; cursor: pointer; }
-.results button:hover, .results button:focus-visible { background: var(--bf-surface-2); }
+.results .r { display: flex; align-items: stretch; }
+.results .pick { flex: 1; min-width: 0; display: grid; padding: 0.5rem 1rem; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.results .go { flex: none; width: 3rem; display: grid; place-items: center; border: 0; background: transparent; color: var(--bf-accent-text); cursor: pointer; }
+.results .pick:hover, .results .pick:focus-visible, .results .go:hover, .results .go:focus-visible, .results .more:hover, .results .more:focus-visible { background: var(--bf-surface-2); }
+.results .more { display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0.625rem 1rem; border: 0; border-top: 1px solid var(--bf-border); background: transparent; color: var(--bf-accent-text); font-weight: 650; text-align: left; cursor: pointer; }
+.results .more svg { flex: none; }
+.results.inline { position: static; max-height: none; border-radius: 10px; box-shadow: none; }
+.results .n, .results .d { overflow-wrap: anywhere; }
 .results .n { font-weight: 650; }
 .results .d { font-size: 13px; color: var(--bf-muted); }
 .results .empty { padding: 0.75rem 1rem; color: var(--bf-muted); }

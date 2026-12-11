@@ -19,14 +19,24 @@ Offline OpenStreetMap maps for [The BloodFlow Program](https://github.com/GMWest
   power lines, airports, barriers, or **everything**; with all tags (opening hours, phone
   numbers …) and updates of only the parts that changed.
 - **Works offline.** The map, search and directions all run on your device once a map is
-  downloaded. Search finds streets, places, shops and stops anywhere in your maps (the names
-  are gathered once, in the background, after a download).
+  downloaded.
+- **Search** (the bar at the top, and the start and destination of directions) finds, as you type:
+  - streets, places, shops, restaurants, stops and everything else with a name anywhere in your
+    downloaded maps, nearest first (the names are gathered once, in the background, after a
+    download; until then the places near the middle of the map and the towns are found)
+  - addresses: a street and a house number, e.g. "Kungsgatan 12" or "12 Main Street"
+  - your saved places, coordinates ("59.3293, 18.0686"), cities of the whole world, your maps,
+    and every country and region of the map list (to see it, or to download its map)
+  - and online with OpenStreetMap when you tap **Search online** (or press Enter)
+  The arrow button of each result gives directions there at once.
 - **Your location** and **which way you face.** GPS on phones and tablets, system location on computers. You can also long-press the map and choose "I'm here". The arrow at your location follows the phone's compass (tilt and landscape taken into account) and the GPS course while you drive or cycle (BloodFlow 1.2.3 lets modules read the compass; iPhone and iPad ask once).
 - **Compass.** The rose on the map always points north and shows the way you face (e.g. 270° W). Tap it: the map turns the way you face and keeps turning with you; tap again: north up. Turn the map with two fingers (or Shift + mouse wheel); labels stay upright.
 - **Icons for places.** Restaurants, cafés, fast food, bars, supermarkets, bakeries, clothes and other shops, pharmacies, hospitals, banks, cash machines, bus and train stops, parking, fuel and charging, hotels, schools, museums, sights, post, police, toilets, churches, mosques and more each have their own icon, coloured by group.
 - **Smooth.** The map is drawn ahead into a picture that moves with your fingers; the detail is drawn again between frames when the map rests, so panning, zooming and turning stay smooth even on phones.
 - **Saved places.** Star any place, or your own location, and get directions to it.
-- **Directions** for walking, cycling, driving and wheelchair:
+- **Directions** for walking, cycling, driving and wheelchair, from your location or any place
+  you search for (on your maps, saved, or chosen on the map) to any other; the route is found as
+  soon as both ends are known:
   - They are calculated on the device from the downloaded roads and paths (on country maps:
     every road near the start and the destination, and the main roads along the way between
     them, so longer trips by car work too).
@@ -49,7 +59,7 @@ Offline OpenStreetMap maps for [The BloodFlow Program](https://github.com/GMWest
   mirror at ftp-stud.hs-esslingen.de), read by BleedingMaps' own reader of the published
   Mapsforge file format. A part of a map is downloaded as byte ranges of the same file.
 - Detailed areas are downloaded from the public Overpass API in small parts, one at a time, with pauses. It waits and retries when the server is busy, following the Overpass usage policy.
-- The online search (optional) uses OpenStreetMap Nominatim, only when you press Enter.
+- The online search (optional) uses OpenStreetMap Nominatim, only when you ask for it (the button or Enter), never as you type, following its usage policy.
 - The world base map is from Natural Earth (public domain).
 
 Licensed under the GNU GPL v2.0 (see `LICENSE`). Technical details for maintainers are in the Module catalog of `AI_GUIDE.md` on the `main` branch.

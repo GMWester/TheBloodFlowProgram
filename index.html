@@ -25,7 +25,8 @@
 
     <header class="bar bf-header">
       <div class="search">
-        <input id="q" class="bf-input" type="search" placeholder="Search places and addresses" autocomplete="off" aria-label="Search" />
+        <button class="q-go" id="q-go" type="button" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></button>
+        <input id="q" class="bf-input" type="search" placeholder="Search places, streets, addresses" autocomplete="off" enterkeyhint="search" aria-label="Search places, streets and addresses" />
         <div class="results" id="results" hidden></div>
       </div>
       <nav class="bar-buttons" aria-label="Panels">

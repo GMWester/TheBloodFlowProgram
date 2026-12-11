@@ -152,7 +152,7 @@
     document.querySelectorAll('[data-panel]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.panel === id)));
     $('panel-title').textContent = title || { areas: 'Offline maps', getmaps: 'Download maps', download: 'Download a detailed area', saved: 'Saved places', directions: 'Directions', info: 'Place' }[id] || '';
     if (id !== 'download' && selection) { selection = null; map.overlays.selectionEditable = false; map.setOverlay('selection', null); }
-    ({ areas: drawAreas, getmaps: drawGetMaps, download: drawDownload, saved: drawSaved, directions: drawDirections }[id] || (() => {}))();
+    ({ areas: drawAreas, getmaps: drawGetMaps, download: drawDownload, saved: drawSaved, directions: () => drawDirections(directions.to ? undefined : 'to') }[id] || (() => {}))();
   }
   function closePanel() {
     panel = null;
@@ -575,6 +575,7 @@
     map.setOverlay('location', location);
     if (follow || first) { const v = map.getView(); map.setView(location.lon, location.lat, first ? Math.max(v.z, 16) : v.z); if (first) setFollow(true); }
     if (directions.nav) navTick();
+    if (directions.waiting && directions.to) { directions.waiting = false; findRoute(); }
     pushWidget();
   }
   $('locate').addEventListener('click', async () => {
@@ -611,14 +612,20 @@
   }
 
   // ------------------------------------------------------------------ search
+  // One search for the bar at the top and for the start and destination of directions: what is
+  // on the device first (coordinates, saved places, house numbers and every name of the
+  // downloaded maps, cities of the world, your maps, the countries and regions of the map list),
+  // OpenStreetMap's online search when asked (a button or Enter; its rules forbid searching as
+  // you type).
   const namesCache = new Map(); // region -> [[name, cls, lon, lat, id]]
-  const mfPlaces = new Map(); // country map id -> places
-  async function allNames() {
+  const mfPlaces = new Map(); // country map id -> its names (all of them once prepared, else its towns)
+  /** The name lists of the downloaded maps: [[[name, cls, lon, lat, id]]] */
+  async function nameLists() {
     const out = [];
     for (const m of OFF.list()) {
       if (m.state !== 'done') continue;
       if (!mfPlaces.has(m.id)) mfPlaces.set(m.id, (OFF.indexed(m) ? OFF.index(m) : OFF.places(m)).catch(() => []));
-      out.push(...await mfPlaces.get(m.id));
+      out.push(await mfPlaces.get(m.id));
     }
     for (const r of regions) {
       if (!namesCache.has(r.id)) {
@@ -627,7 +634,7 @@
           namesCache.set(r.id, Object.values(n).flat());
         } catch { namesCache.set(r.id, []); }
       }
-      out.push(...namesCache.get(r.id));
+      out.push(namesCache.get(r.id));
     }
     return out;
   }
@@ -641,73 +648,141 @@
     }
     return best;
   }
-  const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  let searchT = null;
-  $('q').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(() => runSearch(false), 180); });
-  $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runSearch(true); } if (e.key === 'Escape') { $('results').hidden = true; } });
-  $('q').addEventListener('focus', () => { if ($('q').value.trim()) $('results').hidden = false; });
-  document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.search')) $('results').hidden = true; });
+  const norm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const normed = new WeakMap(); // name list -> its names in lower case without accents (made once)
+  let nearNames = { key: '', list: [] }; // the names around the middle of the map, last read
+  const normsOf = (list) => { let n = normed.get(list); if (!n) { n = list.map((e) => norm(e[0])); normed.set(list, n); } return n; };
+  /** "Kungsgatan 12", "Main Street 12b", "12 Main Street" -> { street, number } */
+  function splitAddress(q) {
+    let m = /^(.*\D)[\s,]+(\d+\s?[a-z]?)$/i.exec(q);
+    if (m && m[1].replace(/[\s,]+$/, '').length >= 3) return { street: m[1].replace(/[\s,]+$/, ''), number: m[2].replace(/\s/g, '') };
+    m = /^(\d+\s?[a-z]?)[\s,]+(\D.*)$/i.exec(q);
+    if (m && m[2].trim().length >= 3) return { street: m[2].trim(), number: m[1].replace(/\s/g, '') };
+    return null;
+  }
+  const mid = (b) => ({ lon: (b[0] + b[2]) / 2, lat: (b[1] + b[3]) / 2 });
 
-  async function runSearch(online) {
-    const q = $('q').value.trim();
-    const box = $('results');
-    if (!q) { box.hidden = true; return; }
-    const nq = norm(q);
+  /**
+   * Places for a search, best first: [{ title, rows: [{ name, desc, lat, lon, zoom?, bbox?, kind }] }].
+   * opts.route: for a start or destination (no whole maps or countries).
+   */
+  async function findPlaces(q, opts = {}) {
+    q = q.trim();
+    const nq = norm(q), groups = [];
+    if (!nq) return groups;
     const here = location || map.getView();
-    const coordMatch = /^(-?\d+(\.\d+)?)[,\s]+(-?\d+(\.\d+)?)$/.exec(q);
-    const rows = [];
-    if (coordMatch) rows.push({ name: q, desc: 'Coordinates', lat: +coordMatch[1], lon: +coordMatch[3] });
-    const seen = new Set();
+    const far = (lat, lon) => G.distance(here.lat, here.lon, lat, lon);
+    const away = (d) => `${G.fmtDistance(d, units())} away`;
+    // coordinates: "59.3293, 18.0686" or "59.3293 18.0686"
+    const cm = /^(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)$/.exec(q);
+    if (cm && Math.abs(+cm[1]) <= 90 && Math.abs(+cm[2]) <= 180) groups.push({ title: 'Coordinates', rows: [{ name: G.fmtCoord(+cm[1], +cm[2]), desc: 'Point', lat: +cm[1], lon: +cm[2], kind: 'point' }] });
+    // saved places
+    const saved = favorites.filter((f) => norm(f.name).includes(nq) || (f.note && norm(f.note).includes(nq)))
+      .map((f) => ({ name: f.name, desc: `Saved place, ${away(far(f.lat, f.lon))}`, lat: f.lat, lon: f.lon, kind: 'saved' }))
+      .slice(0, 6);
+    if (saved.length) groups.push({ title: 'Saved places', rows: saved });
+    // every name of the downloaded maps (and those near the middle of the map)
     const v0 = map.getView();
-    const near = OFF.has() ? await OFF.namesNear(v0.lon, v0.lat, 4).catch(() => []) : [];
-    for (const n of near.concat(await allNames())) {
-      const nn = norm(n[0]);
-      const i = nn.indexOf(nq);
-      const near300 = `${nn}|${n[1]}|${Math.round(n[3] * 300)}|${Math.round(n[2] * 150)}`;
-      if (i < 0 || seen.has(n[4]) || seen.has(near300)) continue;
-      seen.add(n[4]);
-      seen.add(near300);
-      const cls = BM.CLASSES[n[1]].id;
-      const d = G.distance(here.lat, here.lon, n[3], n[2]);
-      const score = (i === 0 ? 0 : 1) + (cls.startsWith('place') ? -1 : 0) + Math.log10(1 + d) / 3;
-      rows.push({ name: n[0], kind: kindWord(cls), desc: `${kindWord(cls)}, ${G.fmtDistance(d, units())} away`, lat: n[3], lon: n[2], score, id: n[4], d });
+    const lists = await nameLists();
+    if (OFF.has()) {
+      // (read once for the place on the map, not again for every letter typed)
+      const key = `${v0.lon.toFixed(3)},${v0.lat.toFixed(3)},${OFF.list().length}`;
+      if (nearNames.key !== key) nearNames = { key, list: await OFF.namesNear(v0.lon, v0.lat, 4).catch(() => []) };
+      lists.unshift(nearNames.list);
     }
-    rows.sort((a, b) => (a.score ?? -9) - (b.score ?? -9));
-    // the same street or place found in several pieces: keep the nearest piece
-    const kept = [];
-    for (const r of rows) {
-      if (r.kind && kept.some((k) => k.kind === r.kind && k.name === r.name && G.distance(k.lat, k.lon, r.lat, r.lon) < 1500)) continue;
-      kept.push(r);
-    }
-    const offline = kept.slice(0, 25);
-    const parts = [];
-    if (offline.length) parts.push(h('h4', {}, 'On your offline maps'), offline.map(resultRow));
-    // places of the world (no download needed)
-    const worldHits = world.places.filter((p) => norm(p[0]).includes(nq)).slice(0, 5);
-    if (worldHits.length) parts.push(h('h4', {}, 'Cities'), worldHits.map((p) => resultRow({ name: p[0], desc: 'City', lat: p[2], lon: p[1], zoom: 11 })));
-    if (online && settings.onlineSearch !== false) {
-      parts.push(h('h4', {}, 'Online results'), h('div', { class: 'empty', id: 'online' }, 'Searching OpenStreetMap…'));
-    } else if (settings.onlineSearch !== false) {
-      parts.push(h('div', { class: 'empty' }, 'Press Enter to also search online.'));
-    }
-    if (!parts.length) parts.push(h('div', { class: 'empty' }, 'Nothing found on your offline maps.'));
-    box.replaceChildren(...parts.flat());
-    box.hidden = false;
-    if (online && settings.onlineSearch !== false) {
-      try {
-        const v = map.getView();
-        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&q=${encodeURIComponent(q)}&viewbox=${map.viewBBox().join(',')}&accept-language=${encodeURIComponent(navigator.language || 'en')}`;
-        const r = await BloodFlow.net.fetch(url, { headers: { Accept: 'application/json' } });
-        const list = r.status === 200 ? r.json() : [];
-        const el = $('online');
-        if (!el) return;
-        if (!list.length) { el.textContent = 'No online results.'; return; }
-        el.replaceWith(...list.map((x) => resultRow({ name: x.name || x.display_name.split(',')[0], desc: x.display_name, lat: +x.lat, lon: +x.lon, bbox: x.boundingbox && [+x.boundingbox[2], +x.boundingbox[0], +x.boundingbox[3], +x.boundingbox[1]], v })));
-      } catch (e) {
-        const el = $('online');
-        if (el) el.textContent = 'Online search is not available right now (no internet?).';
+    const rows = [], seen = new Set(), prefixOnly = nq.length < 2;
+    for (const list of lists) {
+      const nn = normsOf(list);
+      for (let k = 0; k < list.length; k++) {
+        const i = nn[k].indexOf(nq);
+        if (i < 0 || (prefixOnly && i > 0)) continue;
+        const n = list[k];
+        const key = `${nn[k]}|${n[1]}|${Math.round(n[3] * 300)}|${Math.round(n[2] * 150)}`;
+        if (seen.has(n[4]) || seen.has(key)) continue;
+        seen.add(n[4]);
+        seen.add(key);
+        const cls = BM.CLASSES[n[1]].id;
+        if (cls === 'address' && !/\D/.test(nq)) continue; // a bare number: not every house with it
+        const d = far(n[3], n[2]);
+        // the name's start and the whole name count, then towns and cities whose name starts so,
+        // then the nearest (distance counts more for shops, buildings and streets than for towns)
+        const town = cls === 'place-city' || cls === 'place-town' || cls === 'place-village' || cls === 'place-suburb';
+        const score = (i === 0 ? 0 : 1) + (nn[k] === nq ? -0.5 : 0) + (town && i === 0 ? -1 : 0) + Math.log10(1 + d) / (town ? 3 : 2);
+        rows.push({ name: n[0], kind: kindWord(cls), cls, desc: `${kindWord(cls)}, ${away(d)}`, lat: n[3], lon: n[2], score });
       }
     }
+    rows.sort((a, b) => a.score - b.score);
+    // the same street or place found in several pieces: keep the best piece
+    const kept = [];
+    for (const r of rows) {
+      if (kept.some((k) => k.kind === r.kind && k.name === r.name && G.distance(k.lat, k.lon, r.lat, r.lon) < 1500)) continue;
+      kept.push(r);
+      if (kept.length >= 30) break;
+    }
+    // house numbers: the street by its name, then the number beside it
+    const addr = splitAddress(q);
+    if (addr && OFF.has()) {
+      const ns = norm(addr.street), streets = [];
+      for (const list of lists) {
+        const nn = normsOf(list);
+        for (let k = 0; k < list.length; k++) if (nn[k].includes(ns) && BM.CLASSES[list[k][1]].id.startsWith('road')) streets.push(list[k]);
+      }
+      streets.sort((a, b) => far(a[3], a[2]) - far(b[3], b[2]));
+      const found = [], tried = [];
+      for (const s of streets) {
+        if (tried.some((t) => t[0] === s[0] && G.distance(t[3], t[2], s[3], s[2]) < 2000)) continue;
+        tried.push(s);
+        if (tried.length > 6) break;
+        for (const a of await OFF.addresses(s[0], addr.number, s[2], s[3], 1.5).catch(() => [])) {
+          if (found.some((f) => G.distance(f.lat, f.lon, a.lat, a.lon) < 40)) continue;
+          found.push({ name: `${s[0]} ${a.number}`, desc: `Address, ${away(far(a.lat, a.lon))}`, lat: a.lat, lon: a.lon, zoom: 18, kind: 'address' });
+        }
+      }
+      if (found.length) groups.push({ title: 'Addresses', rows: found.slice(0, 6) });
+    }
+    if (kept.length) groups.push({ title: 'On your offline maps', rows: kept.slice(0, 25) });
+    // cities of the world (no download needed)
+    const cities = world.places.filter((p) => norm(p[0]).includes(nq))
+      .sort((a, b) => (norm(a[0]).startsWith(nq) ? 0 : 1) - (norm(b[0]).startsWith(nq) ? 0 : 1))
+      .filter((p) => !kept.some((k) => k.name === p[0] && G.distance(k.lat, k.lon, p[2], p[1]) < 8000))
+      .slice(0, 5)
+      .map((p) => ({ name: p[0], desc: `City, ${away(far(p[2], p[1]))}`, lat: p[2], lon: p[1], zoom: 11, kind: 'city' }));
+    if (cities.length) groups.push({ title: 'Cities', rows: cities });
+    if (!opts.route) {
+      // your maps, and the countries and regions there are maps of
+      const mine = [];
+      for (const m of OFF.list()) if (m.state === 'done' && norm(m.name).includes(nq)) mine.push({ name: m.name, desc: `Your map, ${G.fmtBytes(m.size || 0)}`, bbox: m.bbox, ...mid(m.bbox), kind: 'map' });
+      for (const r of regions) if (norm(r.name).includes(nq)) mine.push({ name: r.name, desc: 'Your detailed area', bbox: r.bbox, ...mid(r.bbox), kind: 'map' });
+      if (mine.length) groups.push({ title: 'Your maps', rows: mine.slice(0, 5) });
+      const cat = OFF.catalog();
+      if (cat && cat.maps && nq.length >= 2) {
+        const areas = [];
+        for (const [p, e] of Object.entries(cat.maps)) {
+          const name = OFF.nameOf(p), nn = norm(name);
+          if (!nn.includes(nq) || !e.bbox) continue;
+          const have = OFF.list().some((m) => m.path === p && m.state === 'done');
+          areas.push({ name, desc: `${OFF.folderOf(p) || 'Map'}, ${have ? 'downloaded' : `map ${G.fmtBytes(e.size)}`}`, bbox: e.bbox, ...mid(e.bbox), kind: 'area', pre: nn.startsWith(nq) ? 1 : 0 });
+        }
+        areas.sort((a, b) => b.pre - a.pre || a.name.localeCompare(b.name));
+        if (areas.length) groups.push({ title: 'Countries and regions', rows: areas.slice(0, 5) });
+      }
+    }
+    return groups;
+  }
+  /** OpenStreetMap's search (Nominatim), when the user asks for it. */
+  async function findOnline(q) {
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&q=${encodeURIComponent(q)}&viewbox=${map.viewBBox().join(',')}&accept-language=${encodeURIComponent(navigator.language || 'en')}`;
+    const r = await BloodFlow.net.fetch(url, { headers: { Accept: 'application/json' } });
+    const list = r.status === 200 ? r.json() : [];
+    return list.map((x) => ({ name: x.name || x.display_name.split(',')[0], desc: x.display_name, lat: +x.lat, lon: +x.lon, bbox: x.boundingbox && [+x.boundingbox[2], +x.boundingbox[0], +x.boundingbox[3], +x.boundingbox[1]], kind: 'online' }));
+  }
+  /** Maps whose search is still being prepared: a line saying so (and the preparing starts). */
+  function searchNote() {
+    const wait = OFF.list().filter((m) => m.state === 'done' && !OFF.indexed(m));
+    if (!wait.length) return null;
+    if (!indexing) indexMaps();
+    const what = wait.map((m) => (indexProgress.has(m.id) ? `${m.name} (${Math.round(indexProgress.get(m.id) * 100)} %)` : m.name)).join(', ');
+    return h('div', { class: 'empty small' }, `Search is being prepared for ${what}. Until it is ready, the streets and places near the middle of the map and the towns are found.`);
   }
   function kindWord(cls) {
     if (cls.startsWith('road')) return 'Street';
@@ -720,16 +795,79 @@
       water: 'Water', park: 'Park', 'land-forest': 'Forest', building: 'Building', rail: 'Railway', 'waterway-river': 'River', 'waterway-stream': 'Stream', address: 'Address' }[cls]
       || cls.replace(/^(poi|land|line|point|amenity)-/, '').replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
   }
+  const svgIcon = (inner) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = inner; return s; };
+  const ROUTE_ICON = '<path d="M6 20V10a4 4 0 0 1 4-4h9m0 0-3.5-3.5M19 6l-3.5 3.5"/><circle cx="6" cy="20" r="1.2"/>';
+  /** One result: the place (pick), and a directions button when route is given. */
+  function resultRow(r, pick, route) {
+    return h('div', { class: 'r' },
+      h('button', { class: 'pick', onclick: () => pick(r) }, h('span', { class: 'n' }, r.name), h('span', { class: 'd' }, r.desc || '')),
+      route && r.kind !== 'area' && r.kind !== 'map' ? h('button', { class: 'go', title: 'Directions', 'aria-label': `Directions to ${r.name}`, onclick: () => route(r) }, svgIcon(ROUTE_ICON)) : null);
+  }
+  /**
+   * Wires a search field to a result box. pick(row) when a place is chosen; route(row) adds a
+   * directions button to each; opts.route keeps whole maps out; empty() when the field is cleared.
+   */
+  function searchField(input, box, { pick, route, forRoute, empty }) {
+    let t = null, seq = 0;
+    async function run(online) {
+      const q = input.value.trim(), my = ++seq;
+      if (!q) { if (empty) empty(); else box.hidden = true; return; }
+      const groups = await findPlaces(q, { route: forRoute });
+      if (my !== seq) return;
+      const canOnline = settings.onlineSearch !== false;
+      const parts = [];
+      for (const g of groups) parts.push(h('h4', {}, g.title), g.rows.map((r) => resultRow(r, pick, route)));
+      let onlineBox = null;
+      if (canOnline && online) { onlineBox = h('div', { class: 'empty' }, 'Searching OpenStreetMap…'); parts.push(h('h4', {}, 'Online results'), onlineBox); }
+      if (!groups.length && !online) parts.push(h('div', { class: 'empty' }, 'Nothing found on your maps.'));
+      const note = searchNote();
+      if (note) parts.push(note);
+      if (canOnline && !online) parts.push(h('button', { class: 'more', onclick: () => { clearTimeout(t); run(true); } }, svgIcon('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'), `Search online for “${q}”`));
+      box.replaceChildren(...parts.flat(Infinity));
+      box.hidden = false;
+      if (!onlineBox) return;
+      try {
+        const list = await findOnline(q);
+        if (my !== seq || !onlineBox.isConnected) return;
+        onlineBox.replaceWith(...(list.length ? list.map((r) => resultRow(r, pick, route)) : [h('div', { class: 'empty' }, 'No online results.')]));
+      } catch {
+        if (my === seq) onlineBox.textContent = 'Online search is not available right now (no internet?).';
+      }
+    }
+    input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => run(false), 180); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(t); run(true); } });
+    return { run };
+  }
 
-  function resultRow(r) {
-    return h('button', {
-      onclick: () => {
-        $('results').hidden = true;
-        if (r.bbox && G.bboxAreaKm2(r.bbox) > 0.05) map.fitBounds(r.bbox, 60); else map.setView(r.lon, r.lat, r.zoom || 17);
-        setFollow(false);
-        showPlace({ name: r.name, desc: r.desc, lat: r.lat, lon: r.lon });
-      },
-    }, h('span', { class: 'n' }, r.name), h('span', { class: 'd' }, r.desc || ''));
+  // the bar at the top
+  const topSearch = searchField($('q'), $('results'), { pick: showResult, route: routeTo });
+  $('q').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('results').hidden = true; });
+  $('q').addEventListener('focus', () => { if ($('q').value.trim()) { if ($('results').childElementCount) $('results').hidden = false; else topSearch.run(false); } });
+  $('q-go').addEventListener('click', () => { if ($('q').value.trim()) topSearch.run(false); else $('q').focus(); });
+  document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.search')) $('results').hidden = true; });
+  function showResult(r) {
+    $('results').hidden = true;
+    $('q').blur();
+    if (r.bbox && G.bboxAreaKm2(r.bbox) > 0.05) map.fitBounds(r.bbox, 60); else map.setView(r.lon, r.lat, r.zoom || 17);
+    setFollow(false);
+    if (r.kind === 'area' || r.kind === 'map') return; // a whole country or map: only show it
+    showPlace({ name: r.name, desc: r.desc, lat: r.lat, lon: r.lon });
+  }
+  /** Directions to a place: from your location (or the start chosen before), found at once when possible. */
+  function routeTo(r) {
+    $('results').hidden = true;
+    $('q').blur();
+    directions.to = { type: 'point', lat: r.lat, lon: r.lon, name: r.name };
+    if (!directions.from) directions.from = { type: 'me' };
+    directions.result = null;
+    openPanel('directions');
+    autoRoute();
+  }
+  /** Find the route when the start and destination are known; with "My location" not known yet, when it comes. */
+  function autoRoute() {
+    if (!directions.to) return;
+    if (endpointPos(directions.from)) { directions.waiting = false; findRoute(); return; }
+    if (directions.from && directions.from.type === 'me') { directions.waiting = true; startLocation(); drawDirections(); }
   }
 
   // ------------------------------------------------------------------ taps, info and favourites
@@ -737,9 +875,11 @@
     $('results').hidden = true;
     if (pickTarget) {
       directions[pickTarget] = { type: 'point', lat: e.lat, lon: e.lon, name: e.hit && e.hit.feature.name ? e.hit.feature.name : 'Point on map' };
+      directions.result = null;
       pickTarget = null;
       banner(null);
       openPanel('directions');
+      autoRoute();
       return;
     }
     if (panel === 'download') return;
@@ -753,7 +893,7 @@
   function placeActions(p) {
     const fav = favorites.find((f) => G.distance(f.lat, f.lon, p.lat, p.lon) < 3);
     return h('div', { class: 'row' },
-      h('button', { class: 'bf-btn primary', onclick: () => { directions.to = { type: 'point', lat: p.lat, lon: p.lon, name: p.name }; if (!location) directions.from = directions.from || { type: 'me' }; openPanel('directions'); } }, 'Directions'),
+      h('button', { class: 'bf-btn primary', onclick: () => routeTo(p) }, 'Directions'),
       fav ? h('button', { class: 'bf-btn', onclick: () => { favorites = favorites.filter((f) => f !== fav); saveFavorites(); BloodFlow.toast('Removed from saved places'); showPlace(p); } }, '★ Saved')
         : h('button', { class: 'bf-btn', onclick: () => addFavorite(p) }, '☆ Save'),
       p.pin ? h('button', { class: 'bf-btn quiet', onclick: () => { manualLocation = true; if (stopWatch) { stopWatch(); stopWatch = null; } onLocation({ lat: p.lat, lon: p.lon, accuracy: null }); BloodFlow.toast('Location set by hand'); } }, "I'm here") : null);
@@ -816,7 +956,7 @@
         f.note ? h('span', { class: 's' }, f.note) : null,
         h('div', { class: 'acts' },
           h('button', { class: 'bf-btn btn-s', onclick: () => { map.setView(f.lon, f.lat, Math.max(map.getView().z, 16)); setFollow(false); if (window.innerWidth < 720) closePanel(); } }, 'Show'),
-          h('button', { class: 'bf-btn btn-s primary', onclick: () => { directions.to = { type: 'fav', id: f.id, lat: f.lat, lon: f.lon, name: f.name }; openPanel('directions'); } }, 'Directions'),
+          h('button', { class: 'bf-btn btn-s primary', onclick: () => { directions.to = { type: 'fav', id: f.id, lat: f.lat, lon: f.lon, name: f.name }; if (!directions.from) directions.from = { type: 'me' }; directions.result = null; openPanel('directions'); autoRoute(); } }, 'Directions'),
           h('button', { class: 'bf-btn btn-s quiet', onclick: () => { const n = prompt('Name', f.name); if (n && n.trim()) { f.name = n.trim(); saveFavorites(); drawSaved(); } } }, 'Rename'),
           h('button', { class: 'bf-btn btn-s quiet danger', onclick: () => { if (confirm(`Remove "${f.name}"?`)) { favorites = favorites.filter((x) => x !== f); saveFavorites(); drawSaved(); } } }, 'Remove'))))) : h('p', { class: 'muted' }, 'No saved places yet.'));
   }
@@ -827,10 +967,20 @@
   const endpointLabel = (e) => (!e ? 'Choose a destination' : e.type === 'me' ? 'My location' : e.name || 'Point on map');
 
   function drawDirections(openChooser) {
-    const chooser = (which) => h('div', { class: 'choices' },
-      h('button', { onclick: () => { directions[which] = { type: 'me' }; if (!location) startLocation(); drawDirections(); } }, '◎ My location'),
-      h('button', { onclick: () => { pickTarget = which; closePanel(); banner([h('div', { class: 'txt' }, h('b', {}, `Tap the map to choose the ${which === 'from' ? 'start' : 'destination'}`)), h('button', { class: 'bf-btn btn-s', onclick: () => { pickTarget = null; banner(null); openPanel('directions'); } }, 'Cancel')]); } }, '⌖ Choose on the map'),
-      favorites.map((f) => h('button', { onclick: () => { directions[which] = { type: 'fav', id: f.id, lat: f.lat, lon: f.lon, name: f.name }; drawDirections(); } }, `★ ${f.name}`)));
+    // where to start or go: search every place of your maps (and online), your location, a
+    // point on the map, or a saved place
+    const chooser = (which) => {
+      const label = which === 'from' ? 'Search for the start' : 'Search for the destination';
+      const input = h('input', { class: 'bf-input', type: 'search', placeholder: label, autocomplete: 'off', 'aria-label': label, id: 'dir-q' });
+      const box = h('div', { class: 'results inline', hidden: true });
+      const set = (e) => { directions[which] = e; directions.result = null; drawDirections(); autoRoute(); };
+      searchField(input, box, { forRoute: true, pick: (r) => set({ type: 'point', lat: r.lat, lon: r.lon, name: r.name }) });
+      setTimeout(() => input.focus(), 0);
+      return h('div', { class: 'choices' }, input, box,
+        h('button', { onclick: () => { if (!location) startLocation(); set({ type: 'me' }); } }, '◎ My location'),
+        h('button', { onclick: () => { pickTarget = which; closePanel(); banner([h('div', { class: 'txt' }, h('b', {}, `Tap the map to choose the ${which === 'from' ? 'start' : 'destination'}`)), h('button', { class: 'bf-btn btn-s', onclick: () => { pickTarget = null; banner(null); openPanel('directions'); } }, 'Cancel')]); } }, '⌖ Choose on the map'),
+        favorites.map((f) => h('button', { onclick: () => set({ type: 'fav', id: f.id, lat: f.lat, lon: f.lon, name: f.name }) }, `★ ${f.name}`)));
+    };
     const r = directions.result;
     body(
       h('div', { class: 'endpoints' },
@@ -839,6 +989,7 @@
         h('button', { class: 'endpoint', onclick: () => drawDirections('to') }, h('i', { style: 'background:#e0302a' }), h('span', {}, endpointLabel(directions.to)))),
       openChooser ? chooser(openChooser) : null,
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Travel mode' }, BM.MODES.map((m) => h('button', { 'aria-pressed': String(directions.mode === m.id), onclick: () => { directions.mode = m.id; directions.result = null; drawDirections(); if (directions.to) findRoute(); } }, h('span', { class: 'e' }, m.icon), m.label))),
+      directions.waiting && !location ? h('p', { class: 'muted small' }, 'Finding your location; the route follows.') : null,
       h('button', { class: 'bf-btn primary', disabled: !directions.to || null, onclick: findRoute }, 'Find route'),
       r ? [
         h('div', { class: 'summary' }, h('b', {}, G.fmtDuration(r.seconds)), h('span', { class: 'muted' }, G.fmtDistance(r.metres, units()))),
@@ -965,5 +1116,5 @@
     openPanel('getmaps');
   }
   suggestMap();
-  allNames(); // warm the search index
+  nameLists(); // warm the search index
 })();

@@ -277,6 +277,76 @@
     return out;
   };
   /**
+   * A house number on a street, around a point: [{ number, lon, lat, d }] (d: metres from the
+   * street), nearest first. Map files keep the number of a building or entrance but not its
+   * street, so the street is found by its name and the number is the one beside it.
+   */
+  O.addresses = async (street, number, lon, lat, km = 1.5) => {
+    const canon = (x) => String(x).toLowerCase().replace(/\s+/g, '');
+    const want = canon(number), wantN = parseInt(want, 10);
+    // "12", "12a", "10-14" (a range holds 12), "12;14"
+    const has = (hn) => {
+      if (!hn) return null;
+      for (const part of String(hn).split(/[;,]/)) {
+        const c = canon(part);
+        if (c === want) return part.trim();
+        const r = /^(\d+)-(\d+)$/.exec(c);
+        if (r && String(wantN) === want && wantN >= +r[1] && wantN <= +r[2] && (wantN - r[1]) % 2 === 0) return part.trim();
+      }
+      return null;
+    };
+    const name = String(street).toLowerCase();
+    const dLat = km / 111.32, dLon = km / (111.32 * Math.cos(lat * RAD));
+    const bbox = [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
+    const segs = [], others = [], cands = [];
+    for (const o of open.values()) {
+      if (!G.bboxIntersects(o.bbox, bbox)) continue;
+      const s = o.mf.h.subs[o.mf.h.subs.length - 1];
+      const b = o.mf.blockRange(s, bbox);
+      for (let row = b.r0; row <= b.r1; row++) {
+        for (const bl of await o.mf.rowBlocks(s, row, b.c0, b.c1)) {
+          if (!bl.bytes) continue;
+          const d = o.mf.decode(s, bl.col, bl.row, bl.bytes, s.max);
+          for (const p of d.pois) { const n = has(p.tags['addr:housenumber']); if (n) cands.push({ number: n, lon: p.lon, lat: p.lat }); }
+          for (const w of d.ways) {
+            if (w.tags.highway && w.tags.name) { for (const a of w.blocks) (w.tags.name.toLowerCase() === name ? segs : others).push(a); continue; }
+            const n = has(w.tags['addr:housenumber']);
+            if (!n) continue;
+            if (w.label) { cands.push({ number: n, lon: w.label[1], lat: w.label[0] }); continue; }
+            const a = w.blocks[0];
+            let sx = 0, sy = 0, c = 0;
+            for (let i = 0; i + 1 < a.length; i += 2) { sy += a[i]; sx += a[i + 1]; c++; }
+            if (c) cands.push({ number: n, lon: sx / c, lat: sy / c });
+          }
+        }
+      }
+    }
+    if (!segs.length || !cands.length) return [];
+    // metres from a point to the street (flat around here)
+    const kx = 111320 * Math.cos(lat * RAD), ky = 110540;
+    const toStreet = (px, py, list) => {
+      let best = Infinity;
+      for (const a of list) {
+        for (let i = 0; i + 3 < a.length; i += 2) {
+          const ax = a[i + 1] * kx, ay = a[i] * ky, bx = a[i + 3] * kx, by = a[i + 2] * ky;
+          const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+          const t = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
+          const ex = ax + t * dx - px, ey = ay + t * dy - py, e = ex * ex + ey * ey;
+          if (e < best) best = e;
+        }
+      }
+      return Math.sqrt(best);
+    };
+    const out = [];
+    for (const c of cands) {
+      const px = c.lon * kx, py = c.lat * ky, d = toStreet(px, py, segs);
+      // the house belongs to the nearest named street (a corner house numbered on the other one is not this address)
+      if (d > 80 || toStreet(px, py, others) + 3 < d) continue;
+      if (!out.some((o) => Math.abs(o.lat - c.lat) < 2e-4 && Math.abs(o.lon - c.lon) < 3e-4)) out.push({ ...c, d });
+    }
+    return out.sort((a, b) => a.d - b.d);
+  };
+  /**
    * Places of a whole map (cities to villages and suburbs) from its middle zoom levels, made
    * once and kept: [[name, class, lon, lat, id]].
    */
