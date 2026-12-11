@@ -1,7 +1,7 @@
 {
   "id": "bloodmedia",
   "name": "BloodMedia",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Video editing, animation, VTubing and recording. Edit videos, sound, pictures, titles, BloodGraphics drawings and 3D models on a timeline with keyframes, and export MP4 or WebM. Animate drawings by their shape keys and bones. Be a VTuber with 2D or 3D models (.bgmm, VRM, glTF, Blender .blend and more) that follow your face, voice and triggers. Record the screen, the camera, your voice and the stage; take screenshots.",
   "entry": "index.html",
   "icon": "icon.svg",

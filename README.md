@@ -3,7 +3,7 @@
 A BloodFlow module for video editing, animation, VTubing and recording.
 
 ## Edit: videos and animations
-- **Media**: import videos, sound, pictures, BloodGraphics drawings (`.bgsi`, smooth pictures too), 2D and 3D models
+- **Media**: import videos, sound, pictures, BloodGraphics drawings (`.bgsi`, smooth pictures and zoom frames too), 2D and 3D models
   (`.bgmm`, glTF/GLB, VRM, OBJ, STL, PLY, FBX, Collada, 3DS, 3MF, USDZ, Blender `.blend` …), or
   record them (see Record). On computers the files stay where they are and are found again when
   the project opens (BloodFlow 1.2.1+); on phones they are copied into BloodMedia.
