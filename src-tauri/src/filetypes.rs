@@ -167,7 +167,7 @@ pub fn filetypes_status<R: Runtime>(app: AppHandle<R>) -> Status {
         registered: supported() && wanted(&state),
         opens: plan.opens.len(),
         own: plan.own,
-        can_set_defaults: cfg!(any(windows, target_os = "linux")),
+        can_set_defaults: cfg!(any(windows, target_os = "linux", target_os = "macos")),
     }
 }
 
@@ -204,6 +204,25 @@ pub fn filetypes_make_default<R: Runtime>(app: AppHandle<R>, kinds: Vec<String>)
         .cloned()
         .collect();
     platform::make_default(&exts)
+}
+
+/// One click: make BloodFlow the default app for every file type the installed modules
+/// handle (their own documents and everything they open). Linux and macOS set it directly;
+/// Windows sets every type the user has not chosen an app for yet and opens BloodFlow's
+/// Default Apps page for the rest (Windows protects choices people made: only they can
+/// change those, with one press of "Set default" there on current Windows 11).
+#[tauri::command]
+pub fn filetypes_make_default_all<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    let plan = collect(&state);
+    if plan.own.is_empty() && plan.opens.is_empty() {
+        return Err("Install a module such as BleedingGallery or BloodGraphics first: BloodFlow opens the files its modules handle.".into());
+    }
+    if supported() && !wanted(&state) {
+        return Err("Turn on \"Let BloodFlow open files from the file manager\" first.".into());
+    }
+    let identifier = app.config().identifier.clone();
+    platform::make_default_all(&plan, &identifier)
 }
 
 // ------------------------------------------------------------------------- Windows
@@ -365,12 +384,72 @@ mod platform {
         unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED as _, SHCNF_IDLIST, std::ptr::null(), std::ptr::null()) };
     }
 
-    pub fn make_default(_exts: &[String]) -> Result<String, String> {
-        // Windows asks the user itself; open the Default Apps page for BloodFlow.
+    fn open_settings() {
+        // BloodFlow's own page in Settings > Apps > Default apps (older Windows: the main page)
         let _ = std::process::Command::new("cmd")
             .args(["/C", "start", "", "ms-settings:defaultapps?registeredAppUser=BloodFlow"])
             .spawn();
+    }
+
+    pub fn make_default(_exts: &[String]) -> Result<String, String> {
+        // Windows asks the user itself; open the Default Apps page for BloodFlow.
+        open_settings();
         Ok("Choose BloodFlow for the file types you want in the Windows settings that just opened.".into())
+    }
+
+    /// The app the user chose for an extension (Explorer's UserChoice), if any.
+    fn user_choice(hkcu: &RegKey, ext: &str) -> Option<String> {
+        let base = format!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.{ext}");
+        for key in ["UserChoiceLatest", "UserChoice"] {
+            if let Ok(k) = hkcu.open_subkey(format!("{base}\\{key}")) {
+                if let Ok(p) = k.get_value::<String, _>("ProgId") {
+                    if !p.is_empty() {
+                        return Some(p);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    pub fn make_default_all(plan: &Plan, _identifier: &str) -> Result<String, String> {
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let (classes, _) = hkcu.create_subkey("Software\\Classes").map_err(|e| e.to_string())?;
+        let mut set = 0usize;
+        let mut already = 0usize;
+        let mut kept: Vec<String> = Vec::new();
+        let all: Vec<(String, String)> = plan
+            .own
+            .iter()
+            .map(|t| (t.ext.clone(), progid(&t.ext)))
+            .chain(plan.opens.iter().map(|e| (e.clone(), GENERIC_PROGID.to_string())))
+            .collect();
+        for (ext, id) in &all {
+            match user_choice(&hkcu, ext) {
+                Some(p) if p.starts_with("BloodFlow.") => already += 1,
+                // chosen by the user (or set up by Windows): protected, only they can change it
+                Some(_) => kept.push(format!(".{ext}")),
+                None => {
+                    // nobody chose: the class default decides, so BloodFlow becomes the default
+                    let (k, _) = classes.create_subkey(format!(".{ext}")).map_err(|e| e.to_string())?;
+                    k.set_value("", id).map_err(|e| e.to_string())?;
+                    set += 1;
+                }
+            }
+        }
+        notify();
+        if kept.is_empty() {
+            return Ok(format!("BloodFlow now opens all {} supported file types.", set + already));
+        }
+        open_settings();
+        let sample: Vec<&str> = kept.iter().take(4).map(|s| s.as_str()).collect();
+        Ok(format!(
+            "BloodFlow now opens {} file types. Windows protects the {} types that already had an app ({}{}): in the Windows settings page that just opened, press \"Set default\" at the top (on older Windows, pick BloodFlow for each type).",
+            set + already,
+            kept.len(),
+            sample.join(", "),
+            if kept.len() > sample.len() { " …" } else { "" }
+        ))
     }
 }
 
@@ -492,6 +571,79 @@ mod platform {
         Ok(())
     }
 
+    fn config_home() -> Option<PathBuf> {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+    }
+
+    /// Without xdg-mime: write the defaults into ~/.config/mimeapps.list ourselves.
+    fn write_mimeapps(mimes: &[String]) -> Result<(), String> {
+        let path = config_home().ok_or("No home folder")?.join("mimeapps.list");
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let mut out: Vec<String> = Vec::new();
+        let mut in_defaults = false;
+        let mut done = false;
+        let entries: Vec<String> = mimes.iter().map(|m| format!("{m}={DESKTOP_ID};")).collect();
+        for line in text.lines() {
+            let t = line.trim();
+            if t.starts_with('[') {
+                if in_defaults && !done {
+                    out.extend(entries.iter().cloned());
+                    done = true;
+                }
+                in_defaults = t == "[Default Applications]";
+                out.push(line.to_string());
+                continue;
+            }
+            if in_defaults {
+                if let Some((k, _)) = t.split_once('=') {
+                    if mimes.iter().any(|m| m == k.trim()) {
+                        continue; // replaced below
+                    }
+                }
+            }
+            out.push(line.to_string());
+        }
+        if in_defaults && !done {
+            out.extend(entries.iter().cloned());
+            done = true;
+        }
+        if !done {
+            if !out.is_empty() && !out.last().map(|l| l.is_empty()).unwrap_or(true) {
+                out.push(String::new());
+            }
+            out.push("[Default Applications]".into());
+            out.extend(entries);
+        }
+        let mut body = out.join("\n");
+        body.push('\n');
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        crate::paths::write_atomic(&path, body.as_bytes())
+    }
+
+    pub fn make_default_all(plan: &Plan, _identifier: &str) -> Result<String, String> {
+        let mut mimes: Vec<String> = plan.own.iter().map(|t| t.mime.clone()).collect();
+        for e in &plan.opens {
+            let m = mime::for_ext(e);
+            if m != "application/octet-stream" {
+                mimes.push(m.to_string());
+            }
+        }
+        mimes.sort();
+        mimes.dedup();
+        let mut args: Vec<&str> = vec!["default", DESKTOP_ID];
+        args.extend(mimes.iter().map(|m| m.as_str()));
+        let ok = Command::new("xdg-mime").args(&args).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
+        if !ok {
+            write_mimeapps(&mimes)?;
+        }
+        Ok(format!("BloodFlow now opens all {} supported kinds of files.", mimes.len()))
+    }
+
     pub fn make_default(exts: &[String]) -> Result<String, String> {
         let mut mimes: Vec<&str> = exts.iter().map(|e| mime::for_ext(e)).filter(|m| *m != "application/octet-stream").collect();
         mimes.sort();
@@ -524,6 +676,85 @@ mod platform {
             "On macOS: select a file in Finder, choose Get Info, pick BloodFlow under Open with, then Change All.".into()
         } else {
             "Choose BloodFlow and Always the next time your device asks which app to use.".into()
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn make_default_all(plan: &Plan, identifier: &str) -> Result<String, String> {
+        mac::make_default_all(plan, identifier)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn make_default_all(_plan: &Plan, _identifier: &str) -> Result<String, String> {
+        Err("This system lets only you choose: pick BloodFlow and Always the next time it asks which app opens a file.".into())
+    }
+}
+
+// ------------------------------------------------------------------------- macOS
+/// Launch Services: BloodFlow becomes the default ("all roles") for the content type of every
+/// supported extension. The app bundle declares these types (tauri.macos.conf.json).
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::*;
+    use objc2_foundation::NSString;
+    use std::ffi::c_void;
+
+    type CFStringRef = *const c_void;
+    const LS_ROLES_ALL: u32 = 0xFFFF_FFFF;
+
+    #[link(name = "CoreServices", kind = "framework")]
+    extern "C" {
+        static kUTTagClassFilenameExtension: CFStringRef;
+        fn UTTypeCreatePreferredIdentifierForTag(tag_class: CFStringRef, tag: CFStringRef, conforming_to: CFStringRef) -> CFStringRef;
+        fn LSSetDefaultRoleHandlerForContentType(content_type: CFStringRef, role: u32, handler_bundle_id: CFStringRef) -> i32;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFRelease(cf: *const c_void);
+        fn CFStringGetLength(s: CFStringRef) -> isize;
+    }
+
+    fn cf_to_string(s: CFStringRef) -> String {
+        if s.is_null() {
+            return String::new();
+        }
+        // toll-free bridged: a CFString is an NSString
+        let ns: &NSString = unsafe { &*(s as *const NSString) };
+        ns.to_string()
+    }
+
+    pub fn make_default_all(plan: &Plan, identifier: &str) -> Result<String, String> {
+        let bundle = NSString::from_str(identifier);
+        let bundle_ref = objc2::rc::Retained::as_ptr(&bundle) as CFStringRef;
+        let exts: Vec<String> = plan.own.iter().map(|t| t.ext.clone()).chain(plan.opens.iter().cloned()).collect();
+        let mut done: Vec<String> = Vec::new();
+        let mut failed = 0usize;
+        for ext in &exts {
+            let tag = NSString::from_str(ext);
+            let uti = unsafe {
+                UTTypeCreatePreferredIdentifierForTag(kUTTagClassFilenameExtension, objc2::rc::Retained::as_ptr(&tag) as CFStringRef, std::ptr::null())
+            };
+            if uti.is_null() || unsafe { CFStringGetLength(uti) } == 0 {
+                continue;
+            }
+            let name = cf_to_string(uti);
+            if !done.contains(&name) {
+                let status = unsafe { LSSetDefaultRoleHandlerForContentType(uti, LS_ROLES_ALL, bundle_ref) };
+                if status == 0 {
+                    done.push(name);
+                } else {
+                    failed += 1;
+                }
+            }
+            unsafe { CFRelease(uti) };
+        }
+        if done.is_empty() {
+            return Err("macOS did not accept BloodFlow as the default app. Select a file in Finder, choose Get Info, pick BloodFlow under Open with, then Change All.".into());
+        }
+        Ok(if failed == 0 {
+            format!("BloodFlow now opens all {} supported kinds of files.", done.len())
+        } else {
+            format!("BloodFlow now opens {} kinds of files; macOS kept {} as they were.", done.len(), failed)
         })
     }
 }

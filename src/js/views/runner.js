@@ -13,7 +13,8 @@ import { deliverDocs } from '../bridge.js';
  * its manifest asks for them. */
 export function frameAllow(m) {
   const p = m.permissions || [];
-  return ['clipboard-read', 'clipboard-write', 'fullscreen', 'autoplay', 'geolocation', 'screen-wake-lock', 'web-share',
+  // motion sensors: the compass (deviceorientationabsolute) and device orientation in modules (app 1.2.3+)
+  return ['clipboard-read', 'clipboard-write', 'fullscreen', 'autoplay', 'geolocation', 'screen-wake-lock', 'web-share', 'accelerometer', 'gyroscope', 'magnetometer',
     ...(p.includes('camera') ? ['camera'] : []),
     ...(p.includes('microphone') ? ['microphone'] : []),
     ...(p.includes('screen') ? ['display-capture'] : [])].join('; ');

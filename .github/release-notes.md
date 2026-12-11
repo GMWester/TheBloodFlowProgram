@@ -1,15 +1,15 @@
 The BloodFlow Program: a small app hub. Install it, then add the modules you need from **Library** inside the app.
 
-## What's new in 1.2.2
+## What's new in 1.2.3
 
-- **Android: saving works again.** BloodFlow 1.2.1 saved files on Android as a long list of numbers, so drawings, models and projects showed "Not a BloodFlow document" (and file managers no preview). Files are saved correctly now; files damaged by 1.2.1 are repaired: module files automatically, your drawings and models when you open them (BleedingGallery has a **Repair the file** button).
-- **Nothing zooms by accident:** pinching or Ctrl + scrolling no longer zooms a whole module; it zooms only the picture, drawing or map inside it.
-- **Files open in BleedingGallery first**, and its **Open in…** button sends them on to the module you choose (BloodGraphics, BloodMedia …). Without BleedingGallery, the module that handles the file opens it. Settings › Files lets you choose a module per kind of file (pictures, videos, music, 3D models).
-- **Android gallery:** BleedingGallery now finds your photos, videos and **music** by itself, shows a clear "Allow" button when Android does not let BloodFlow see them, and with "All files" access (optional) also your drawings, 3D models and other files in every folder. Adding folders works on Android too.
-- **File previews on phones:** drawings, models and projects are saved as `name.bgsi.png` (and `.bgmm.png`, `.bmproj.png`), so file managers and gallery apps show their picture; BloodFlow still knows them as drawings.
-- **Default app on Android:** Settings › Files › "Make BloodFlow the default app for" tells you which app opens pictures, videos, music or 3D models now and takes you to the place where Android lets you change it. More file types can be opened with BloodFlow (3D models).
-- **Modules:** big downloads (offline maps) continue where they stopped and can be cancelled.
-- **Module updates (in Library):** BleedingMaps 1.1 (offline maps of whole countries or parts of them, like other offline map apps: Sweden 792 MB or 5 parts of 86–231 MB), BleedingGallery 1.1, BloodGraphics 1.0.2 (rulers show negative numbers correctly), BloodMedia 1.0.1.
+- **BloodFlow as the default app in one click:** Settings › Files › **Make BloodFlow the default** makes BloodFlow open every kind of file its modules handle (pictures, videos, music, 3D models and BloodFlow documents) on Windows, macOS and Linux. Windows protects types you once chose another app for: press **Set default** in the Windows page that opens. On Android, **Check all** shows which app opens each kind of file now and where to change it.
+- **Compass for modules:** modules may now read the phone's motion sensors, so BleedingMaps shows which way you face and has a compass.
+- **The whole phone in the gallery (Android):** with "All files" access BleedingGallery can read the phone's whole storage, memory cards, USB drives, other apps' media (Android/media, where messaging apps keep pictures) and the Recordings folder.
+- **Module updates (in Library):**
+  - **BleedingMaps 1.2**: much smoother moving and zooming, turn the map with two fingers, a compass (tap for heading up), the location arrow points where the phone faces, and restaurants, cafes, shops, banks, petrol stations, pharmacies and other places get their own icons.
+  - **BleedingGallery 1.3**: play a video with its sound from another file (for example `film.ac3` next to `film.mp4`) or any file you choose, in step through pause, seeking and speed, with an offset and a volume. Sound the system cannot play (AC-3, E-AC-3, DTS, TrueHD, Monkey's Audio, WavPack …) now plays. JPEG-compressed TIFF pictures open.
+  - **BloodGraphics 1.1** and BleedingGallery: big converted pictures (.bgsi) open, zoom and save much faster, and the files are 25–40 % smaller.
+  - **New: BloodConvert 1.0**: turn pictures of any format, also .bgsi drawings, into JPEG XL or JPEG XR (lossless or lossy), PNG, WebP, JPEG or .bgsi; many at once.
 
 ## Which file do I download?
 

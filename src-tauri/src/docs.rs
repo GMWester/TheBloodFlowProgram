@@ -702,55 +702,52 @@ pub async fn doc_folder_scan<R: Runtime>(
 #[tauri::command]
 pub fn doc_known_folders<R: Runtime>(app: AppHandle<R>, store: State<'_, DocStore>) -> Vec<serde_json::Value> {
     #[allow(unused_mut)]
-    let mut list: Vec<(&str, &str, Option<PathBuf>)> = Vec::new();
+    let mut list: Vec<(String, String, Option<PathBuf>)> = Vec::new();
     // Phones keep photos in their media library (BloodFlow.media.query) instead.
     #[cfg(desktop)]
     {
         let p = app.path();
-        list.extend([
+        for (id, label, dir) in [
             ("pictures", "Pictures", p.picture_dir().ok()),
             ("videos", "Videos", p.video_dir().ok()),
             ("music", "Music", p.audio_dir().ok()),
             ("downloads", "Downloads", p.download_dir().ok()),
             ("desktop", "Desktop", p.desktop_dir().ok()),
             ("documents", "Documents", p.document_dir().ok()),
-        ]);
+        ] {
+            list.push((id.to_string(), label.to_string(), dir));
+        }
     }
     // Android: the phone's own folders, when the user allowed "All files" access (photos,
-    // videos and music come from the media library otherwise).
+    // videos and music come from the media library otherwise): the standard folders, app
+    // media, the whole phone storage and every memory card or USB drive (app 1.2.3+).
     #[cfg(target_os = "android")]
-    let android_dirs: Vec<(String, PathBuf)> = {
+    {
         use tauri_plugin_bloodflow_native::NativeExt;
-        app.native()
+        let found = app
+            .native()
             .call("storageFolders", serde_json::json!({}))
             .ok()
             .and_then(|r| r.get("folders").and_then(|v| v.as_array()).cloned())
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|f| Some((f.get("id")?.as_str()?.to_string(), PathBuf::from(f.get("path")?.as_str()?))))
-            .collect()
-    };
-    #[cfg(target_os = "android")]
-    for (id, dir) in &android_dirs {
-        let label = match id.as_str() {
-            "camera" => "Camera",
-            "pictures" => "Pictures",
-            "videos" => "Videos",
-            "music" => "Music",
-            "downloads" => "Downloads",
-            _ => "Documents",
-        };
-        let id: &'static str = match id.as_str() {
-            "camera" => "camera",
-            "pictures" => "pictures",
-            "videos" => "videos",
-            "music" => "music",
-            "downloads" => "downloads",
-            _ => "documents",
-        };
-        list.push((id, label, Some(dir.clone())));
+            .unwrap_or_default();
+        for f in &found {
+            let (Some(id), Some(path)) = (f.get("id").and_then(|v| v.as_str()), f.get("path").and_then(|v| v.as_str())) else { continue };
+            let fallback = match id {
+                "camera" => "Camera",
+                "pictures" => "Pictures",
+                "videos" => "Videos",
+                "music" => "Music",
+                "downloads" => "Downloads",
+                "recordings" => "Recordings",
+                "appmedia" => "App media",
+                "storage" => "Phone storage",
+                _ => "Documents",
+            };
+            let label = f.get("name").and_then(|v| v.as_str()).unwrap_or(fallback).to_string();
+            list.push((id.to_string(), label, Some(PathBuf::from(path))));
+        }
     }
-    list.push(("bloodflow", "BloodFlow", Some(app_documents_dir(&app))));
+    list.push(("bloodflow".to_string(), "BloodFlow".to_string(), Some(app_documents_dir(&app))));
     let mut out = Vec::new();
     for (id, label, dir) in list {
         let Some(dir) = dir else { continue };
@@ -760,8 +757,9 @@ pub fn doc_known_folders<R: Runtime>(app: AppHandle<R>, store: State<'_, DocStor
         if !dir.is_dir() {
             continue;
         }
-        let info = store.insert(DocEntry { name: label.to_string(), path: dir, folder: true, writable: false, uri: None });
-        out.push(serde_json::json!({ "id": id, "name": label, "doc": info }));
+        let info = store.insert(DocEntry { name: label.clone(), path: dir, folder: true, writable: false, uri: None });
+        let volume = id.starts_with("volume:") || id == "storage";
+        out.push(serde_json::json!({ "id": id, "name": label, "doc": info, "volume": volume }));
     }
     out
 }

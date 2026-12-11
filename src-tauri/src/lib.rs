@@ -422,6 +422,7 @@ pub fn run() {
             filetypes::filetypes_status,
             filetypes::filetypes_refresh,
             filetypes::filetypes_make_default,
+            filetypes::filetypes_make_default_all,
             capture::screen_capabilities,
             capture::screen_screenshot,
             capture::screen_record_start,

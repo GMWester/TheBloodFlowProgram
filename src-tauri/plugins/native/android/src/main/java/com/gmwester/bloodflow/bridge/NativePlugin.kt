@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.ContentUris
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
@@ -667,23 +668,43 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
         } catch (e: Exception) { null }
     }
 
-    /** Standard folders of the phone's storage, for "All files" access. */
+    /**
+     * The phone's storage for "All files" access: the standard folders, app media (WhatsApp,
+     * Telegram ... keep their pictures in Android/media), the whole internal storage, and every
+     * memory card or USB drive that is in. Android never lets apps read Android/data and
+     * Android/obb, whatever access they have.
+     */
     @Command
     fun storageFolders(invoke: Invoke) {
         val ret = JSObject()
         val list = JSONArray()
         if (allFiles()) {
             val root = Environment.getExternalStorageDirectory()
-            for ((id, dir) in listOf(
+            val dirs = arrayListOf(
                 "camera" to Environment.DIRECTORY_DCIM, "pictures" to Environment.DIRECTORY_PICTURES,
                 "videos" to Environment.DIRECTORY_MOVIES, "music" to Environment.DIRECTORY_MUSIC,
                 "downloads" to Environment.DIRECTORY_DOWNLOADS, "documents" to Environment.DIRECTORY_DOCUMENTS,
-            )) {
+                "recordings" to "Recordings", "appmedia" to "Android/media",
+            )
+            for ((id, dir) in dirs) {
                 val f = File(root, dir)
                 if (f.isDirectory) list.put(JSONObject().put("id", id).put("path", f.absolutePath))
             }
+            if (root.isDirectory) list.put(JSONObject().put("id", "storage").put("path", root.absolutePath).put("name", "Phone storage"))
+            // memory cards and USB drives
+            try {
+                val sm = activity.getSystemService(Context.STORAGE_SERVICE) as android.os.storage.StorageManager
+                for (v in sm.storageVolumes) {
+                    if (v.isPrimary || v.state != Environment.MEDIA_MOUNTED) continue
+                    val dir = if (Build.VERSION.SDK_INT >= 30) v.directory else v.uuid?.let { File("/storage/$it") }
+                    if (dir == null || !dir.isDirectory) continue
+                    val name = try { v.getDescription(activity) } catch (e: Exception) { null } ?: if (v.isRemovable) "Memory card" else "Storage"
+                    list.put(JSONObject().put("id", "volume:" + (v.uuid ?: dir.name)).put("path", dir.absolutePath).put("name", name))
+                }
+            } catch (e: Exception) { }
         }
         ret.put("folders", list)
+        ret.put("allFiles", allFiles())
         invoke.resolve(ret)
     }
 

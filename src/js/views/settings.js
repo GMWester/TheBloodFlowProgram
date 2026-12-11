@@ -171,6 +171,9 @@ function filesSection() {
         state.info.portable ? 'Portable copy: off by default so nothing is left on this computer.' : 'Double-clicking BloodFlow documents opens them here, BloodFlow appears under Open with for pictures, videos and 3D models, and file managers show previews.',
         on, (v) => { s.files.register = v; saveSettings(); setTimeout(() => invoke('filetypes_refresh').catch(() => {}), 300); }));
       if (st.canSetDefaults && on) {
+        rows.push(makeAllDefaultRow(state.info.platform === 'windows'
+          ? 'One click: BloodFlow opens every kind of file its modules handle. Types you once chose another app for stay protected by Windows: press Set default in the Windows page that opens.'
+          : 'One click: BloodFlow opens every kind of file its modules handle (pictures, videos, music, 3D models and BloodFlow documents).'));
         const kinds = [['image', 'Pictures'], ['video', 'Videos'], ['model', '3D models'], ['audio', 'Audio']];
         rows.push(settingRow('Make BloodFlow the default app for', 'Your BloodFlow documents always open here. For other files you choose.',
           h('div', { class: 'row wrap' }, kinds.map(([k, label]) => h('button', {
@@ -181,11 +184,31 @@ function filesSection() {
           }, label)))));
       }
     } else if (state.info.platform === 'macos') {
-      rows.push(h('p', { class: 'small muted' }, 'BloodFlow documents open here when double-clicked, and Finder shows their previews. To open other pictures or videos with BloodFlow, use Open With in Finder.'));
+      rows.push(h('p', { class: 'small muted' }, 'BloodFlow documents open here when double-clicked, and Finder shows their previews.'));
+      if (st?.canSetDefaults) rows.push(makeAllDefaultRow('One click: BloodFlow opens every kind of file its modules handle (pictures, videos, music, 3D models and BloodFlow documents). Finder\'s Open With still offers the other apps.'));
     } else if (state.info.platform === 'android') {
       // Android lets each person pick the app ("Always" when it asks). When another app is
       // the default, its settings page is where that is undone.
       const kinds = [['image/jpeg', 'Pictures', 'a picture'], ['video/mp4', 'Videos', 'a video'], ['audio/mpeg', 'Audio', 'a song'], ['model/gltf-binary', '3D models', 'a 3D model']];
+      // Android lets no app make itself the default: check every kind at once and show what to do
+      rows.push(settingRow('BloodFlow for all supported files', 'Android lets only you choose the default app. This checks every kind of file at once and opens the settings of the app that has it now.',
+        h('button', {
+          class: 'btn',
+          onclick: async () => {
+            try {
+              const found = [];
+              for (const [mime, label] of kinds) found.push([label, await invoke('default_app', { mime }).catch(() => null)]);
+              const others = found.filter(([, d]) => d?.state === 'other');
+              const open = found.filter(([, d]) => d?.state !== 'bloodflow' && d?.state !== 'other');
+              if (!others.length && !open.length) { toast('BloodFlow already opens all supported files.'); return; }
+              const parts = [];
+              if (others.length) parts.push(others.map(([l, d]) => `${d.app} opens ${l.toLowerCase()}`).join(', ') + `. On its page choose "Open by default" and "Clear defaults".`);
+              if (open.length || others.length) parts.push('Then open one file of each kind and choose BloodFlow and Always.');
+              toast(parts.join(' '));
+              if (others.length) await invoke('open_app_settings', { package: others[0][1].package });
+            } catch (e) { toast(errorText(e), 'error'); }
+          },
+        }, 'Check all')));
       rows.push(settingRow('Make BloodFlow the default app for', 'Android asks which app opens a file: choose BloodFlow and Always.',
         h('div', { class: 'row wrap' }, kinds.map(([mime, label, one]) => h('button', {
           class: 'btn quiet',
@@ -235,6 +258,24 @@ function filesSection() {
   };
   draw();
   return section('Files', 'Files you open with BloodFlow go to the module that handles them.', body);
+}
+
+/** The one-click button: BloodFlow becomes the default app for every supported file type. */
+function makeAllDefaultRow(hint) {
+  const out = h('p', { class: 'small muted', hidden: true });
+  const btn = h('button', {
+    class: 'btn primary',
+    onclick: async () => {
+      btn.disabled = true;
+      try {
+        const msg = await invoke('filetypes_make_default_all');
+        out.textContent = msg; out.hidden = false;
+        toast(msg);
+      } catch (e) { out.textContent = errorText(e); out.hidden = false; toast(errorText(e), 'error'); }
+      btn.disabled = false;
+    },
+  }, 'Make BloodFlow the default');
+  return settingRow('Default app for all supported files', hint, h('div', {}, btn, out));
 }
 
 function settingRow(label, hint, control) {

@@ -67,8 +67,11 @@
  *   BloodFlow.files.remember(doc) / .remembered() -> [doc] / .forget(doc)   (app 1.2.1+)
  *                                     keep a picked folder or file shared with this module after
  *                                     BloodFlow restarts (desktop; fresh documents each start)
- *   BloodFlow.files.knownFolders()    -> [{ id: 'pictures'|'videos'|..., name, doc }]
- *                                     (needs "media" in manifest permissions)
+ *   BloodFlow.files.knownFolders()    -> [{ id: 'pictures'|'videos'|..., name, doc, volume }]
+ *                                     (needs "media" in manifest permissions). Android with All
+ *                                     files access (app 1.2.3+) adds 'recordings', 'appmedia'
+ *                                     (Android/media), 'storage' (the whole phone storage) and
+ *                                     'volume:<id>' per memory card or USB drive (volume: true)
  * Media (app 1.2.0+):
  *   BloodFlow.media.query({ kinds: ['image','video','audio'], offset, limit, extensions })
  *                                     phone library (Android; needs "media"); rejects with
