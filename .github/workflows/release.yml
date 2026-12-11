@@ -162,7 +162,20 @@ jobs:
             "deb [arch=armhf] http://ports.ubuntu.com/ubuntu-ports jammy-security main restricted universe multiverse" \
             | sudo tee /etc/apt/sources.list.d/armhf-ports.list
           sudo apt-get update
-          sudo apt-get install -y gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libwebkit2gtk-4.1-dev:armhf librsvg2-dev:armhf rpm
+          # The x86 and ARM copies of a shared library must be the same version (multiarch).
+          # When an update reaches one archive before the other, use the version both have.
+          pins=""
+          for p in gcc-12-base libgcc-s1 libstdc++6 libatomic1 libgomp1; do
+            arm=$(apt-cache policy "$p:armhf" | awk '/Candidate:/ {print $2}')
+            x86=$(dpkg-query -W -f='${Version}' "$p:amd64" 2>/dev/null || true)
+            echo "$p: amd64 installed '$x86', armhf candidate '$arm'"
+            if [ -z "$arm" ] || [ "$arm" = "(none)" ] || [ -z "$x86" ] || [ "$arm" = "$x86" ]; then continue; fi
+            if apt-cache show "$p:armhf=$x86" >/dev/null 2>&1; then pins="$pins $p:armhf=$x86"
+            elif apt-cache show "$p:amd64=$arm" >/dev/null 2>&1; then pins="$pins $p:amd64=$arm $p:armhf=$arm"
+            fi
+          done
+          echo "aligned versions:$pins"
+          sudo apt-get install -y --allow-downgrades $pins gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf libwebkit2gtk-4.1-dev:armhf librsvg2-dev:armhf rpm
       - uses: actions/setup-node@v6
         with:
           node-version: 22
