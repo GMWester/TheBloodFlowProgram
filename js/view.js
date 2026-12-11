@@ -112,6 +112,8 @@
   // The document is drawn into a cache; pointer moves only redraw the guides on top. With
   // very large drawings, moving the view reuses the last picture until the pointer rests.
   var cache = { c: null, key: '', rev: -1, cam: null, ms: 0 }, settle = 0;
+  // big converted pictures sharpen as their tiles are made: draw again when more is ready
+  function refine() { cache.key = ''; V.draw(); }
   function contentKey(sz) {
     return [E.doc.__rev || 0, V.cam.x, V.cam.y, V.cam.s, sz.w, sz.h, V.outline ? 1 : 0, JSON.stringify(E.channelValues()), colors.bg, E.doc.canvas.width, E.doc.canvas.height].join('|');
   }
@@ -136,7 +138,7 @@
     if (!bg || B.rgba(bg)[3] < 1) { ctx.save(); ctx.fillStyle = checkerPattern(ctx); ctx.translate(tx, ty); ctx.fillRect(0, 0, W * s, H * s); ctx.restore(); }
     ctx.setTransform(s, 0, 0, s, tx, ty);
     if (V.outline) drawOutlines(ctx, s);
-    else B.render(ctx, E.doc, { scale: s, channels: E.channelValues() });
+    else B.render(ctx, E.doc, { scale: s, channels: E.channelValues(), onRefine: refine });
     // dim what lies outside the page
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.save();

@@ -60,6 +60,10 @@ drawn on it mirrored, live:
   (one picture pixel per screen pixel) the drawing is identical to the original, pixel for pixel,
   and the converter checks every pixel. Fewer colours, smoothing and speck merging make cleaner,
   smaller drawings of photos.
+- **Big pictures** (millions of shapes) stay smooth to view and edit: they are drawn from their
+  own pixels when zoomed out or at 1:1, and as vector tiles when zoomed in (made between frames,
+  sharpest-in-the-middle first; the pixels, enlarged, show until a tile is ready). Editing other
+  shapes does not make them again.
 - **Screenshot**: the whole screen as vector shapes, identical to the screen at 1:1.
 - **Camera**: photos straight into vector shapes, with a live preview of the look.
 - **Screen recording** saves a video of the screen.
@@ -68,9 +72,13 @@ drawn on it mirrored, live:
 - **.bgsi** (BloodGraphics Scalable Image): a PNG preview (film-strip frame and BloodFlow star,
   so file managers show thumbnails) with the whole document inside: layers, shapes, styles,
   guides, rulers, symmetry axes, skeletons and shape keys. Converted pictures are stored as one
-  compact mosaic. Packed tightly (coordinates on the finest grid they need, delta-coded, LZMA or
-  deflate), and every file records its format version, so newer versions keep opening older
-  files.
+  compact mosaic: shapes in reading order, colours as delta-coded channel planes, and every
+  one-pixel square (most of a photo) as just its corner, which makes photos about a third
+  smaller than before (format version 3; older files open as they are and are saved the new way).
+  Packed tightly (coordinates on the finest grid they need, delta-coded, LZMA or deflate), and
+  every file records its format version, so newer versions keep opening older files.
+- Files are opened and saved in a background worker, so even very large converted pictures
+  never stop the editor from answering.
 - Export **SVG** (optionally with sharp edges, which show converted pictures exactly at 100% in
   other programs), **PDF** (vector), **PNG** (converted pictures come out identical at scale 1),
   **JPEG** and **WebP**.

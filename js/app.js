@@ -142,7 +142,7 @@
     if (!f) return;
     f.arrayBuffer().then(function (ab) {
       var bytes = new Uint8Array(ab), kind = root.BFDoc.sniff(bytes).kind;
-      if (kind === 'bfdoc' || kind === 'svg') IO.confirmDiscard().then(function (ok) { if (ok) IO.openBytes(bytes, f.name); });
+      if (kind === 'bfdoc' || kind === 'svg') IO.confirmDiscard().then(function (ok) { if (ok) return IO.openBytes(bytes, f.name); }).catch(function (err) { BloodFlow.toast('Could not open: ' + (err && err.message ? err.message : err), true); });
       else IO.importPicture(bytes, f.name, null, {});
     });
   });

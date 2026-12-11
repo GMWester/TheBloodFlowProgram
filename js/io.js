@@ -7,7 +7,7 @@
   'use strict';
   var E = root.BGEditor, V = root.BGView, P = root.BGPanels, B = root.BGSI, G = root.BGeom, U = root.BGUnits, BF = root.BFDoc;
   var h = P.h;
-  var IO = { VERSION: '1.0.2' };
+  var IO = { VERSION: '1.1.0' };
   function $(id) { return document.getElementById(id); }
   function toast(t, err) { BloodFlow.toast(t, err ? { kind: 'error' } : undefined); }
   function fail(prefix) { return function (e) { IO.busy(false); toast(prefix + (e && e.message ? e.message : e), true); }; }
@@ -83,9 +83,8 @@
   IO.openDoc = function (d) {
     IO.busy(true, 'Opening', 0.3);
     return fetch(d.url).then(function (r) { return r.arrayBuffer(); }).then(function (ab) {
-      IO.busy(false);
       return IO.openBytes(new Uint8Array(ab), d.name, d);
-    }).catch(fail('Could not open: '));
+    }).then(function () { IO.busy(false); }, function (e) { IO.busy(false); throw e; }).catch(fail('Could not open: '));
   };
   /** "Drawing.bgsi" and "Drawing.bgsi.png" (phones) -> "Drawing". */
   function baseName(n) { return String(n || 'Untitled').replace(/\.(bgsi|bgmm|bmproj)\.png$/i, '').replace(/\.[^.]+$/, ''); }
@@ -93,15 +92,17 @@
   IO.openBytes = function (bytes, name, fileDoc) {
     var kind = BF.sniff(bytes);
     if (kind.kind === 'bfdoc') {
-      var o = BF.open(bytes, ['bgsi']);
-      // the drawing's own file is saved back to (also "name.bgsi.png" and a PNG that is a drawing)
-      var own = fileDoc && fileDoc.writable && /\.(bgsi|png)$/i.test(name || '') ? fileDoc : null;
-      E.setDoc(o.doc, baseName(name), own);
-      IO.status('Opened ' + name + (o.notes.length ? ' — ' + o.notes.join(' ') : ''));
-      // files damaged by BloodFlow 1.2.1 on Android are written back as they should be
-      if (o.repaired && own) BloodFlow.files.saveTo(own, o.bytes).then(function () { toast('Repaired ' + name); }, function () { E.dirty = true; });
-      else if (o.repaired) { E.dirty = true; toast('This file was damaged by an older BloodFlow on Android. Save it to keep the repaired drawing.'); }
-      return;
+      // unpacked in a worker: big converted pictures do not stop the page
+      return B.loadAsync(bytes).then(function (o) {
+        if (o.format !== 'bgsi') throw new Error('This is a ' + String(o.format).toUpperCase() + ' document, not BGSI');
+        // the drawing's own file is saved back to (also "name.bgsi.png" and a PNG that is a drawing)
+        var own = fileDoc && fileDoc.writable && /\.(bgsi|png)$/i.test(name || '') ? fileDoc : null;
+        E.setDoc(o.doc, baseName(name), own);
+        IO.status('Opened ' + name + (o.notes.length ? ' — ' + o.notes.join(' ') : ''));
+        // files damaged by BloodFlow 1.2.1 on Android are written back as they should be
+        if (o.repaired && own) BloodFlow.files.saveTo(own, o.bytes).then(function () { toast('Repaired ' + name); }, function () { E.dirty = true; });
+        else if (o.repaired) { E.dirty = true; toast('This file was damaged by an older BloodFlow on Android. Save it to keep the repaired drawing.'); }
+      });
     }
     if (kind.kind === 'svg') {
       var r = B.fromSVG(new TextDecoder().decode(bytes), { title: name });
@@ -116,7 +117,7 @@
   IO.save = function (as) {
     if (!E.doc) return Promise.resolve();
     IO.busy(true, 'Saving', 0.4);
-    return B.save(E.doc, { module: 'BloodGraphics ' + IO.VERSION }).then(function (bytes) {
+    return B.saveAsync(E.doc, { module: 'BloodGraphics ' + IO.VERSION }).then(function (bytes) {
       IO.busy(false);
       var write = E.file && E.file.writable && !as ? BloodFlow.files.saveTo(E.file, bytes)
         : IO.pngNames().then(function (png) {
@@ -260,26 +261,28 @@
       return IO.convert(img, { mode: o.mode, colors: o.colors, smooth: o.smooth, minArea: o.minArea }).then(function (res) {
         IO.busy(false);
         var title = baseName(name), st = res.stats, layerName = opts.kind === 'screenshot' ? 'Screenshot' : opts.kind === 'photo' ? 'Photo' : title;
+        var exact = st.exact && !o.colors && !o.minArea;
+        // identical at 1:1: the picture's own pixels are the drawing's pixels (shown at once)
+        var seed = function (item) { if (exact && B.seedPixels) B.seedPixels(item.m, img); return item; };
         var scale = 1;
         if (o.size === 'dpi' && dpi) scale = 96 / dpi;
         if (o.target === 'new' || !E.doc) {
           var d = B.newDoc({ widthPx: res.width * scale, heightPx: res.height * scale, background: null, title: title, unit: o.size === 'dpi' ? 'mm' : 'px' });
           d.meta.source = opts.kind || 'picture';
           d.layers[0].name = layerName;
-          d.layers[0].items.push(B.mosaicFrom(d, res, scale, layerName));
+          d.layers[0].items.push(seed(B.mosaicFrom(d, res, scale, layerName)));
           E.setDoc(d, title);
           if (scale === 1) V.actual();
         } else {
           if (o.size === 'fit') scale = Math.min(E.doc.canvas.width / res.width, E.doc.canvas.height / res.height);
           E.begin('Add picture');
           var l = E.addLayer('vector', layerName);
-          var it = B.mosaicFrom(E.doc, res, 1, layerName);
+          var it = seed(B.mosaicFrom(E.doc, res, 1, layerName));
           if (scale !== 1) it.tf = G.scale(scale, scale);
           E.addItem(it, l);
           E.commit();
           E.select([it]);
         }
-        var exact = st.exact && !o.colors && !o.minArea;
         IO.status(res.width + ' × ' + res.height + ' px ' + (opts.kind || 'picture') + ' → ' + st.colors + ' colours, ' + st.loops + ' outlines, ' + st.points + ' points' +
           (exact ? ' · identical to the original at 1:1, every pixel checked' : st.exact ? ' · exact to the ' + st.colors + ' colours at 1:1' : ''));
       });
@@ -666,7 +669,8 @@
   };
   IO.autosave = function () {
     if (!E.doc || !E.dirty) return Promise.resolve();
-    return B.save(E.doc, { previewSize: 0, module: 'BloodGraphics ' + IO.VERSION + ' autosave' }).then(function (bytes) {
+    // packed in the worker, deflate only (LZMA is slow): typing and drawing go on meanwhile
+    return B.saveAsync(E.doc, { previewSize: 0, codec: 'deflate', module: 'BloodGraphics ' + IO.VERSION + ' autosave' }).then(function (bytes) {
       return BloodFlow.files.write('autosave.bgsi', bytes).then(function () { return BloodFlow.storage.set('autosave', { name: E.name, time: Date.now() }); });
     }).catch(function () { /* best effort */ });
   };
@@ -681,7 +685,7 @@
       return BloodFlow.files.read('autosave.bgsi', 'arrayBuffer').then(function (ab) {
         var when = new Date(info.time).toLocaleString();
         return IO.modal('Recover your drawing?', [h('p', { text: '"' + info.name + '" was not saved (last change ' + when + ').' })], [['discard', 'Discard'], ['recover', 'Recover', true]]).then(function (v) {
-          if (v === 'recover') { var o = BF.open(new Uint8Array(ab), ['bgsi']); E.setDoc(o.doc, info.name); E.dirty = true; IO.status('Recovered ' + info.name); return true; }
+          if (v === 'recover') return B.loadAsync(new Uint8Array(ab)).then(function (o) { E.setDoc(o.doc, info.name); E.dirty = true; IO.status('Recovered ' + info.name); return true; });
           IO.clearAutosave();
           return false;
         });
