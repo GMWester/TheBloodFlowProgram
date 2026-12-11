@@ -1,8 +1,8 @@
 {
   "id": "bleedinggallery",
   "name": "BleedingGallery",
-  "version": "1.3.0",
-  "description": "Gallery and viewer for photos, videos, music, 3D models, BloodGraphics drawings and BloodMedia projects: everything from your phone's library, standard folders and folders you add, in one grid by month. Opens nearly every picture format (with the system's help HEIC, JPEG XR and camera RAW), videos and sound your device can play (and AC-3, DTS, TrueHD and more with its own decoder, also as a video's sound from another file), 3D models (glTF, OBJ, STL, PLY, FBX, Collada, 3DS, 3MF, USDZ, Blender .blend and more) with animations and shape keys, and .bgsi/.bgmm/.bmproj files, and sends them on to the module you choose. Converts 3D models between formats and repairs files damaged by BloodFlow 1.2.1 on Android.",
+  "version": "1.3.1",
+  "description": "Gallery and viewer for photos, videos, music, 3D models, BloodGraphics drawings and BloodMedia projects: everything from your phone's library, standard folders and folders you add, in one grid by month. Opens nearly every picture format (JPEG XL and JPEG XR with its own decoders; with the system's help HEIC and camera RAW), videos and sound your device can play (and AC-3, DTS, TrueHD and more with its own decoder, also as a video's sound from another file), 3D models (glTF, OBJ, STL, PLY, FBX, Collada, 3DS, 3MF, USDZ, Blender .blend and more) with animations and shape keys, and .bgsi/.bgmm/.bmproj files, and sends them on to the module you choose. Converts 3D models between formats and repairs files damaged by BloodFlow 1.2.1 on Android.",
   "entry": "index.html",
   "icon": "icon.svg",
   "author": "GMWester",

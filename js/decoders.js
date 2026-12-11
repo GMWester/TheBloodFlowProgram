@@ -2,7 +2,8 @@
  * BleedingGallery picture decoders for formats web views cannot show: TIFF (UTIF; JPEG-compressed
  * TIFF through the web view's JPEG decoder), TGA,
  * OpenEXR and Radiance HDR (three.js loaders, tone-mapped), Photoshop PSD (the flattened
- * picture), QOI, PCX and PNM/PAM. Licensed GPL-2.0-only.
+ * picture), QOI, PCX and PNM/PAM; JPEG XL and JPEG XR with their own decoders compiled to
+ * WebAssembly (js/codec-worker.js, in a worker). Licensed GPL-2.0-only.
  *   Decoders.handles(ext) -> bool
  *   Decoders.decode(ext, ArrayBuffer) -> { width, height, data: Uint8ClampedArray RGBA }
  */
@@ -10,7 +11,23 @@
   'use strict';
   var D = {};
   var T = function () { return root.THREE; };
-  var EXTS = { tif: 1, tiff: 1, tga: 1, icb: 1, vda: 1, vst: 1, exr: 1, hdr: 1, psd: 1, qoi: 1, pcx: 1, pbm: 1, pgm: 1, ppm: 1, pnm: 1, pam: 1, pfm: 1 };
+  var EXTS = { tif: 1, tiff: 1, tga: 1, icb: 1, vda: 1, vst: 1, exr: 1, hdr: 1, psd: 1, qoi: 1, pcx: 1, pbm: 1, pgm: 1, ppm: 1, pnm: 1, pam: 1, pfm: 1, jxl: 1, jxr: 1, wdp: 1, hdp: 1 };
+  // JPEG XL and JPEG XR: WebAssembly decoders in a worker (loaded when first needed)
+  var cw = null, cwSeq = 0, cwWait = {};
+  function codec(op, buf) {
+    if (typeof Worker === 'undefined') return Promise.reject(new Error('no workers'));
+    if (!cw) {
+      cw = new Worker('js/codec-worker.js');
+      cw.onmessage = function (e) { var d = e.data, w = cwWait[d.id]; if (!w) return; delete cwWait[d.id]; if (d.ok) w.resolve(d.result); else w.reject(new Error(d.error)); };
+      cw.onerror = function (e) { var l = cwWait; cwWait = {}; cw = null; Object.keys(l).forEach(function (k) { l[k].reject(new Error((e && e.message) || 'The picture decoder stopped')); }); };
+    }
+    return new Promise(function (resolve, reject) {
+      var id = ++cwSeq, copy = buf.slice(0);
+      cwWait[id] = { resolve: resolve, reject: reject };
+      cw.postMessage({ id: id, op: op, bytes: copy }, [copy]);
+    });
+  }
+  D._codec = codec;
   D.handles = function (ext) { return !!EXTS[String(ext || '').toLowerCase()]; };
 
   function rgbaOut(w, h) { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; }
@@ -247,6 +264,8 @@
         case 'psd': return psd(buf);
         case 'qoi': return qoi(buf);
         case 'pcx': return pcx(buf);
+        case 'jxl': return codec('decode-jxl', buf);
+        case 'jxr': case 'wdp': case 'hdp': return codec('decode-jxr', buf);
         default: return pnm(buf);
       }
     });

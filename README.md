@@ -24,8 +24,9 @@ Thumbnails are made once and kept with the module, so the next start is instant.
 ## What it opens
 - **Pictures**: PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG, plus its own readers for TIFF,
   TGA, Photoshop PSD (the flattened picture), OpenEXR and Radiance HDR (tone-mapped), QOI,
-  PCX and PBM/PGM/PPM/PAM/PFM, also JPEG-compressed TIFF. Formats the system knows, such as HEIC,
-  JPEG XR and camera RAW, are decoded by the system (BloodFlow 1.2.1+ for files in folders).
+  PCX and PBM/PGM/PPM/PAM/PFM, also JPEG-compressed TIFF, JPEG XL and JPEG XR (its own decoders,
+  so they open on every device). Formats the system knows, such as HEIC and camera RAW, are
+  decoded by the system (BloodFlow 1.2.1+ for files in folders).
   Zoom with the wheel, pinch or + and -, drag to move, double-click for actual pixels, turn,
   and see the details: size, date, camera, lens, exposure and place from the photo's EXIF.
 - **Videos and music**: whatever the system's player supports (MP4, WebM, MOV, MKV, MP3, AAC,

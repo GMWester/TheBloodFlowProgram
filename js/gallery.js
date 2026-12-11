@@ -68,7 +68,7 @@
   }
   function itemFromDoc(src, d, extra) {
     var ext = GA.ext(d.name);
-    var it = { id: src.id + ':' + d.token, src: src, doc: d, name: d.name, url: d.url, stream: d.stream, size: d.size || 0, time: (extra && extra.taken) || (d.modified || 0) * 1000, ext: ext, kind: d.kind, width: extra && extra.width, height: extra && extra.height, duration: extra && extra.duration, folder: extra && extra.folder };
+    var it = { id: src.id + ':' + d.token, src: src, doc: d, name: d.name, url: d.url, stream: d.stream, size: d.size || 0, time: ((extra && extra.taken) || d.modified || 0) * 1000, ext: ext, kind: d.kind, width: extra && extra.width, height: extra && extra.height, duration: extra && extra.duration, folder: extra && extra.folder };
     it.type = GA.kindOf(it);
     return it;
   }
@@ -89,7 +89,8 @@
       var others = ['bgsi', 'bgmm', 'bmproj', 'ec3', 'thd', 'mlp'].concat(root.Model3D && root.Model3D.FORMATS ? root.Model3D.FORMATS.filter(function (e) { return e !== 'bgmm'; }) : []);
       var page = function (offset) {
         return BloodFlow.media.query({ kinds: ['image', 'video', 'audio'], offset: offset, limit: 500, extensions: others }).then(function (list) {
-          list.forEach(function (m) { var it = itemFromDoc(src, m.doc, m); if (GA.showable(it)) src.items.push(it); });
+          // each entry is the document itself with width, height, duration, folder and taken added
+          list.forEach(function (m) { if (!m) return; var it = itemFromDoc(src, m.doc || m, m); if (GA.showable(it)) src.items.push(it); });
           if (list.length === 500 && offset < 100000) { GA.collect(); return page(offset + 500); }
         });
       };
