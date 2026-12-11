@@ -55,7 +55,8 @@
     ['Group', function () { E.group(); }, 'Ctrl+G'], ['Ungroup', function () { E.ungroup(); }, 'Ctrl+Shift+G'],
     ['Bring to front', function () { E.arrange('top'); }, 'Ctrl+Shift+]'], ['Send to back', function () { E.arrange('bottom'); }, 'Ctrl+Shift+['],
     ['sep'], ['head', 'View'],
-    ['Fit the page', function () { V.fit(); }, '0'], ['Actual pixels (1:1)', function () { V.actual(); }, '1'],
+    ['Fit the page', function () { V.toPage(); }, '0'], ['Actual pixels (1:1)', function () { if (V.path.length) V.toPage(); V.actual(); }, '1'],
+    [function () { return (V.deep ? '✓ ' : '') + 'Infinite zoom'; }, function () { V.deep = !V.deep; BloodFlow.storage.set('infiniteZoom', V.deep); if (!V.deep && V.path.length) V.toPage(); BloodFlow.toast(V.deep ? 'Infinite zoom: zoom in as far as you like and draw at every size' : 'Infinite zoom off: zooming stops at 100 000 %'); }],
     ['Outlines only', function () { V.outline = !V.outline; V.draw(); }], ['Side rulers', function () { document.body.classList.toggle('no-rulers'); V.draw(); }],
     ['Lines to vanishing points', function () { V.showPerspective = !V.showPerspective; V.draw(); App.syncButtons(); }],
     ['Grid', function () { E.begin('Grid'); E.touch(E.doc); E.doc.grid = Object.assign({}, E.doc.grid, { show: !(E.doc.grid && E.doc.grid.show), size: (E.doc.grid && E.doc.grid.size) || 10 }); E.commit(); }],
@@ -67,7 +68,7 @@
     MENU.forEach(function (it) {
       if (it[0] === 'sep') { m.appendChild(h('div', { class: 'msep' })); return; }
       if (it[0] === 'head') { m.appendChild(h('div', { class: 'mhead', text: it[1] })); return; }
-      m.appendChild(h('button', { onclick: function () { closeMenu(); it[1](); } }, [it[0], it[2] ? h('kbd', { text: it[2] }) : null]));
+      m.appendChild(h('button', { onclick: function () { closeMenu(); it[1](); } }, [typeof it[0] === 'function' ? it[0]() : it[0], it[2] ? h('kbd', { text: it[2] }) : null]));
     });
     var r = $('menu-btn').getBoundingClientRect();
     m.style.left = Math.max(4, r.left) + 'px';
@@ -148,9 +149,19 @@
   });
 
   // ------------------------------------------------------------------ status bar and zoom
-  function updateZoom() { $('z-label').textContent = V.zoomPercent() + '%'; }
+  var SUP = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '-': '⁻' };
+  /** Zoom in %: plain up to a million, then as a power of ten (deep inside zoom frames). */
+  App.zoomText = function () {
+    var z = V.totalZoom ? V.totalZoom() : { value: V.cam.s * (root.devicePixelRatio || 1), level: 0 }, pc = z.value * 100;
+    if (pc < 1e6 && isFinite(pc)) return Math.round(pc) + '%';
+    var e = Math.floor(Math.log10(pc)), m = pc / Math.pow(10, e);
+    if (!isFinite(e)) { e = Math.round(Math.log10(V.cam.s * 100) + z.level * Math.log10(4096)); m = 1; }
+    return m.toFixed(1) + '×10' + String(e).split('').map(function (c) { return SUP[c] || c; }).join('') + ' %';
+  };
+  function updateZoom() { $('z-label').textContent = App.zoomText(); }
   E.on('cursor', function (p) {
     if (!E.doc) return;
+    if (V.path && V.path.length) { $('pos').textContent = 'zoom level ' + V.path.length; return; }
     var u = E.doc.canvas.unit || 'px', d = U.decimalsAt(u, V.cam.s);
     var n = function (v) { var t = B.fromPx(v, u).toFixed(d); return t.indexOf('.') >= 0 ? t.replace(/\.?0+$/, '') : t; };
     $('pos').textContent = n(p.x) + ', ' + n(p.y) + ' ' + u;
@@ -189,6 +200,9 @@
     root.BGApp = App;
     E.setDoc(B.newDoc({ widthPx: 1920, heightPx: 1080 }), 'Untitled');
     Promise.resolve(BloodFlow.storage.get('tool', 'select')).then(function (t) { App.setTool(T.get(t) ? t : 'select'); }).catch(function () { App.setTool('select'); });
+    // infinite zoom (on unless turned off) and widths on the screen (off unless turned on)
+    Promise.resolve(BloodFlow.storage.get('infiniteZoom', true)).then(function (v) { V.deep = v !== false; }).catch(function () { /* default */ });
+    Promise.resolve(BloodFlow.storage.get('sizeOnScreen', false)).then(function (v) { E.sizeOnScreen = !!v; P.refresh(); }).catch(function () { /* default */ });
     App.syncButtons();
     IO.offerRecovery();
   }

@@ -8,8 +8,11 @@
   var V = {
     cam: { x: 0, y: 0, s: 1 }, canvas: null, ctx: null, top: null, left: null,
     cursor: null, showPerspective: true, showRulers: true, outline: false,
-    tool: null, hover: null, selRuler: null, selAxis: null, selBone: null
+    tool: null, hover: null, selRuler: null, selAxis: null, selBone: null,
+    // infinite zoom: the frames zoomed into, outermost first [{ frame, parent }]; deep: allowed
+    path: [], deep: true, busy: false
   };
+  var FRAME_IN = 512, FRAME_OUT = 1 / 32; // zoom (CSS px per unit) where a frame is entered or left
   var colors = {};
   function dpr() { return root.devicePixelRatio || 1; }
   V.readTheme = function () {
@@ -34,7 +37,7 @@
     root.addEventListener('resize', function () { V.draw(); });
     E.on('change', function () { V.draw(); });
     E.on('select', function () { V.draw(); });
-    E.on('doc', function () { V.fit(); });
+    E.on('doc', function () { V.path = []; V.fit(); });
     setupPointers();
     setupSideRulers();
   };
@@ -50,6 +53,7 @@
 
   // ------------------------------------------------------------------ camera
   V.fit = function () {
+    leaveFrames();
     if (!E.doc) return V.draw();
     var r = V.rect(), W = E.doc.canvas.width, H = E.doc.canvas.height;
     var s = Math.min(r.width / W, r.height / H) * 0.9;
@@ -60,6 +64,7 @@
   };
   /** One document pixel per screen pixel (converted pictures are drawn exactly here). */
   V.actual = function () {
+    leaveFrames(); // (out level by level: the middle of the screen stays where it is)
     var r = V.rect(), d = dpr(), cx = r.width / 2, cy = r.height / 2, p = V.toDoc(r.left + cx, r.top + cy);
     V.cam.s = 1 / d;
     V.cam.x = Math.round((cx - p.x * V.cam.s) * d) / d;
@@ -68,13 +73,51 @@
   };
   V.zoomAt = function (clientX, clientY, f) {
     var r = V.rect(), x = clientX - r.left, y = clientY - r.top;
-    var ns = Math.max(0.005, Math.min(1000, V.cam.s * f)), one = 1 / dpr();
-    if (Math.abs(ns / one - 1) < 0.04 && Math.abs(V.cam.s / one - 1) >= 1e-6) ns = one; // snap to 1:1
+    var lo = V.path.length ? (V.busy ? FRAME_OUT / 4 : 0) : 0.005, hi = !V.deep ? 1000 : V.busy ? FRAME_IN * 8 : Infinity;
+    var ns = Math.max(lo, Math.min(hi, V.cam.s * f)), one = 1 / dpr();
+    if (!V.path.length && Math.abs(ns / one - 1) < 0.04 && Math.abs(V.cam.s / one - 1) >= 1e-6) ns = one; // snap to 1:1
     V.cam.x = x - (x - V.cam.x) * ns / V.cam.s;
     V.cam.y = y - (y - V.cam.y) * ns / V.cam.s;
     V.cam.s = ns;
+    V.reframe();
     V.changed();
   };
+
+  // ------------------------------------------------------------------ infinite zoom
+  /*
+   * Zoomed in past FRAME_IN the view enters the frame under the middle of the screen (made when
+   * there is none): its unit is 1/FRAME of this one's, so drawing goes on as finely as wanted
+   * with small numbers. Zoomed out past FRAME_OUT (or moved beyond its reach) it leaves it.
+   */
+  V.depth = function () { return V.path.length; };
+  V.reframe = function () {
+    if (V.busy) return;
+    for (var guard = 0; guard < 64; guard++) {
+      if (V.deep && V.cam.s > FRAME_IN) { descend(); continue; }
+      if (V.path.length && (V.cam.s < FRAME_OUT || outOfReach())) { ascend(); continue; }
+      break;
+    }
+  };
+  function middle() { var r = V.rect(); return V.toDoc(r.left + r.width / 2, r.top + r.height / 2); }
+  function outOfReach() { var c = middle(), reach = B.FRAME_REACH * B.FRAME; return Math.abs(c.x) > reach || Math.abs(c.y) > reach; }
+  function descend() {
+    var c = middle(), doc = E.doc, f = B.frameAt(doc, c.x, c.y);
+    if (!f) { f = B.newFrame(doc, Math.round(c.x), Math.round(c.y)); (doc.frames = doc.frames || []).push(f); }
+    // a parent point p = o + l / FRAME: the screen stays the same
+    V.cam.x += f.ox * V.cam.s; V.cam.y += f.oy * V.cam.s; V.cam.s /= B.FRAME;
+    V.path.push({ frame: f, parent: doc });
+    E.enterDoc(f.doc);
+  }
+  function ascend() {
+    var top = V.path.pop(), f = top.frame;
+    V.cam.s *= B.FRAME; V.cam.x -= f.ox * V.cam.s; V.cam.y -= f.oy * V.cam.s;
+    E.enterDoc(top.parent);
+  }
+  function leaveFrames() { while (V.path.length) ascend(); }
+  /** Out of every frame, the whole page in view. */
+  V.toPage = function () { V.fit(); };
+  /** The zoom against the page, also deep inside frames: { value (maybe huge), level }. */
+  V.totalZoom = function () { return { value: V.cam.s * dpr() * Math.pow(B.FRAME, V.path.length), level: V.path.length }; };
   V.zoomBy = function (f) { var r = V.rect(); V.zoomAt(r.left + r.width / 2, r.top + r.height / 2, f); };
   V.zoomTo = function (b) {
     var r = V.rect(), w = Math.max(1, b.x1 - b.x0), h = Math.max(1, b.y1 - b.y0);
@@ -83,7 +126,7 @@
     V.cam.y = r.height / 2 - (b.y0 + h / 2) * V.cam.s;
     V.changed();
   };
-  V.zoomPercent = function () { return Math.round(V.cam.s * dpr() * 100); };
+  V.zoomPercent = function () { return Math.round(V.cam.s * dpr() * 100 * Math.pow(B.FRAME, V.path.length)); };
   V.changed = function () { E.emit('view'); V.draw(); };
 
   // ------------------------------------------------------------------ drawing
@@ -114,14 +157,17 @@
   var cache = { c: null, key: '', rev: -1, cam: null, ms: 0 }, settle = 0;
   // big converted pictures sharpen as their tiles are made: draw again when more is ready
   function refine() { cache.key = ''; V.draw(); }
+  var docIds = new WeakMap(), docSeq = 0;
+  function docId(d) { if (!docIds.has(d)) docIds.set(d, ++docSeq); return docIds.get(d); }
   function contentKey(sz) {
-    return [E.doc.__rev || 0, V.cam.x, V.cam.y, V.cam.s, sz.w, sz.h, V.outline ? 1 : 0, JSON.stringify(E.channelValues()), colors.bg, E.doc.canvas.width, E.doc.canvas.height].join('|');
+    return [E.doc.__rev || 0, docId(E.doc), V.path.length, E.root ? E.root.__rev || 0 : 0, V.cam.x, V.cam.y, V.cam.s, sz.w, sz.h, V.outline ? 1 : 0, JSON.stringify(E.channelValues()), colors.bg, E.doc.canvas.width, E.doc.canvas.height].join('|');
   }
   function renderContent(sz) {
     if (!cache.c) cache.c = document.createElement('canvas');
     var c = cache.c;
     if (c.width !== sz.w || c.height !== sz.h) { c.width = sz.w; c.height = sz.h; }
     var ctx = c.getContext('2d'), d = dpr();
+    if (V.path.length) { renderFrame(ctx, sz, d); return; }
     var W = E.doc.canvas.width, H = E.doc.canvas.height, s = d * V.cam.s, tx = d * V.cam.x, ty = d * V.cam.y;
     if (Math.abs(s - 1) < 1e-6) { s = 1; tx = Math.round(tx); ty = Math.round(ty); }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -149,6 +195,31 @@
     ctx.globalAlpha = 0.72;
     ctx.fill('evenodd');
     ctx.restore();
+  }
+  /*
+   * Inside a frame: the frames around it drawn from 64-bit screen coordinates (lib/deep.js),
+   * the frames beside it and the frame itself with the usual renderer (their numbers are small).
+   */
+  function renderFrame(ctx, sz, d) {
+    var s = d * V.cam.s, tx = d * V.cam.x, ty = d * V.cam.y, F = B.FRAME;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = colors.bg;
+    ctx.fillRect(0, 0, sz.w, sz.h);
+    var chain = [];
+    for (var i = V.path.length - 1; i >= 0; i--) chain.push({ doc: V.path[i].parent, ox: V.path[i].frame.ox, oy: V.path[i].frame.oy });
+    if (root.BDeep) root.BDeep.draw(ctx, chain, { x: V.cam.x, y: V.cam.y, s: V.cam.s, dpr: d, w: sz.w, h: sz.h }, { values: E.channelValues() });
+    var here = V.path[V.path.length - 1], box = V.visibleDocBox(), up = null;
+    V.path.forEach(function (p) { up = B.hiddenLayers(p.parent, up); }); // layers hidden outside hide what was made from them
+    (here.parent.frames || []).forEach(function (f) {
+      if (f === here.frame) return;
+      var dx = (f.ox - here.frame.ox) * F, dy = (f.oy - here.frame.oy) * F, b = B.frameBox(f);
+      if (!b || b.x1 + dx < box.x0 || b.x0 + dx > box.x1 || b.y1 + dy < box.y0 || b.y0 + dy > box.y1) return;
+      ctx.setTransform(s, 0, 0, s, tx + dx * s, ty + dy * s);
+      B.render(ctx, f.doc, { scale: s, channels: E.channelValues(), onRefine: refine, background: false, hiddenUp: up });
+    });
+    ctx.setTransform(s, 0, 0, s, tx, ty);
+    B.render(ctx, E.doc, { scale: s, channels: E.channelValues(), onRefine: refine, background: false, hiddenUp: up });
   }
   function render() {
     var ctx = V.ctx, sz = sizeCanvas(V.canvas), d = dpr();
@@ -410,6 +481,11 @@
       x.fillRect(0, 0, sz.w, sz.h);
       x.setTransform(d, 0, 0, d, 0, 0);
       if (!E.doc) return;
+      if (V.path.length) {
+        // inside a frame the page's units would need dozens of digits: say how deep instead
+        if (!vertical) { x.fillStyle = colors.muted; x.font = '11px ' + (getComputedStyle(document.body).fontFamily || 'sans-serif'); x.textBaseline = 'middle'; x.fillText('Zoomed in ' + V.path.length + (V.path.length === 1 ? ' level' : ' levels') + ' (each 4096 times)', 8, sz.ch / 2); }
+        return;
+      }
       var unit = E.doc.canvas.unit || 'px', len = vertical ? sz.ch : sz.cw, thick = vertical ? sz.cw : sz.ch;
       var off = vertical ? V.cam.y : V.cam.x, from = -off / V.cam.s, to = (len - off) / V.cam.s;
       // the page itself is lighter
@@ -621,7 +697,7 @@
       try { c.setPointerCapture(e.pointerId); } catch (err) { /* synthetic */ }
       if (pts.size === 2) {
         if (toolDown && V.tool && V.tool.cancel) V.tool.cancel();
-        toolDown = false;
+        toolDown = false; V.busy = false;
         var a = Array.from(pts.values());
         pinch = { d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y), mx: (a[0].x + a[1].x) / 2, my: (a[0].y + a[1].y) / 2 };
         return;
@@ -629,7 +705,7 @@
       if (pts.size > 2) return;
       if (e.button === 1 || spaceDown || (V.tool && V.tool.id === 'hand')) { panning = { x: e.clientX, y: e.clientY }; c.style.cursor = 'grabbing'; e.preventDefault(); return; }
       if (e.button !== 0 && e.pointerType === 'mouse') return;
-      if (V.tool && V.tool.down) { toolDown = true; V.tool.down(info(e)); }
+      if (V.tool && V.tool.down) { toolDown = true; V.busy = true; V.tool.down(info(e)); }
       e.preventDefault();
     });
     c.addEventListener('pointermove', function (e) {
@@ -644,7 +720,7 @@
         pinch = { d: dd, mx: mx, my: my };
         return;
       }
-      if (panning) { V.cam.x += e.clientX - panning.x; V.cam.y += e.clientY - panning.y; panning = { x: e.clientX, y: e.clientY }; V.changed(); return; }
+      if (panning) { V.cam.x += e.clientX - panning.x; V.cam.y += e.clientY - panning.y; panning = { x: e.clientX, y: e.clientY }; V.reframe(); V.changed(); return; }
       if (toolDown && V.tool && V.tool.move) V.tool.move(p);
       else if (V.tool && V.tool.hover) V.tool.hover(p);
       V.draw();
@@ -653,15 +729,15 @@
       pts.delete(e.pointerId);
       if (pinch) { if (pts.size < 2) pinch = null; return; }
       if (panning) { panning = null; c.style.cursor = ''; V.updateCursor(); return; }
-      if (toolDown) { toolDown = false; if (V.tool && V.tool.up) V.tool.up(info(e)); }
+      if (toolDown) { toolDown = false; if (V.tool && V.tool.up) V.tool.up(info(e)); V.busy = false; V.reframe(); }
     }
     c.addEventListener('pointerup', end);
-    c.addEventListener('pointercancel', function (e) { pts.delete(e.pointerId); pinch = null; panning = null; if (toolDown && V.tool && V.tool.cancel) V.tool.cancel(); toolDown = false; });
+    c.addEventListener('pointercancel', function (e) { pts.delete(e.pointerId); pinch = null; panning = null; if (toolDown && V.tool && V.tool.cancel) V.tool.cancel(); toolDown = false; V.busy = false; });
     c.addEventListener('pointerleave', function () { if (!toolDown) { V.cursor = null; V.hover = null; V.draw(); } });
     c.addEventListener('dblclick', function (e) { if (V.tool && V.tool.dblclick) V.tool.dblclick(info(e)); });
     c.addEventListener('wheel', function (e) {
       e.preventDefault();
-      if (e.shiftKey && !e.ctrlKey) { V.cam.x -= e.deltaY + e.deltaX; V.changed(); return; }
+      if (e.shiftKey && !e.ctrlKey) { V.cam.x -= e.deltaY + e.deltaX; V.reframe(); V.changed(); return; }
       V.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)));
     }, { passive: false });
     c.addEventListener('contextmenu', function (e) { e.preventDefault(); });

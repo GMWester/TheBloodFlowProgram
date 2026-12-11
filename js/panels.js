@@ -48,7 +48,7 @@
     opts = opts || {};
     return h('input', { type: 'number', class: 'num', value: value === undefined || value === null ? '' : +(+value).toFixed(opts.dec === undefined ? 2 : opts.dec), step: opts.step || 'any', min: opts.min, max: opts.max, onchange: function () { var v = parseFloat(this.value); if (isFinite(v)) onchange(v); } });
   }
-  function unit() { return (E.doc && E.doc.canvas.unit) || 'px'; }
+  function unit() { var D = E.root || E.doc; return (D && D.canvas.unit) || 'px'; }
   /** A length in the document's unit (accepts "10 mm", "2in" ...). */
   function len(px, onchange) {
     var u = unit(), dec = u === 'px' || u === 'pt' ? 1 : u === 'mm' ? 2 : 3;
@@ -57,6 +57,15 @@
   }
   function range(value, min, max, step, oninput, onchange) {
     return h('input', { type: 'range', min: min, max: max, step: step, value: value, oninput: function () { oninput(parseFloat(this.value)); }, onchange: onchange ? function () { onchange(parseFloat(this.value)); } : null });
+  }
+  /*
+   * Widths "on the screen": the width of new lines and brushes means screen pixels at the zoom
+   * they are drawn at (BGTools.pageWidth), so they look the same at every zoom and become as
+   * small as wanted far inside (infinite zoom). Kept between visits.
+   */
+  function setSizeOnScreen(v) { E.sizeOnScreen = !!v; BloodFlow.storage.set('sizeOnScreen', !!v); P.refresh(); }
+  function sizeSwitch() {
+    return h('div', {}, [check('Width on the screen (keeps its look at every zoom, so lines can be as fine as you zoom in)', !!E.sizeOnScreen, setSizeOnScreen)]);
   }
   function check(label, value, onchange) { return h('label', { class: 'check' }, [h('input', { type: 'checkbox', checked: value, onchange: function () { onchange(this.checked); } }), label]); }
   /** Colour control: swatch (input type=color) + opacity %, for '#rrggbbaa' or null. */
@@ -78,7 +87,7 @@
     tabs = document.getElementById('tabs');
     optbar = document.getElementById('optbar');
     tabs.addEventListener('click', function (e) { var b = e.target.closest('[data-tab]'); if (b) P.show(b.getAttribute('data-tab')); });
-    ['select', 'layers', 'rulers', 'symmetry', 'bones', 'keys', 'style', 'doc'].forEach(function (ev) { E.on(ev, P.refresh); });
+    ['select', 'layers', 'rulers', 'symmetry', 'bones', 'keys', 'style', 'doc', 'frame'].forEach(function (ev) { E.on(ev, P.refresh); });
     E.on('change', function (what) { if (what !== 'live' && what !== 'view') P.refresh(); });
     body.addEventListener('focusout', function () { if (P.deferred) { P.deferred = false; P.refresh(); } });
     P.show(P.tab);
@@ -110,6 +119,12 @@
   var LAYER_ICONS = { vector: 'i-layers', guides: 'i-ruler', symmetry: 'i-symmetry', skeleton: 'i-bone', group: 'i-folder' };
   function layersTab(el) {
     var act = E.activeLayer();
+    if (V.path && V.path.length) {
+      el.appendChild(h('div', { class: 'note deepnote' }, [
+        h('span', { text: 'Zoomed in ' + V.path.length + (V.path.length === 1 ? ' level' : ' levels') + ': these layers hold what is drawn at this zoom, inside the layers of the same name outside.' }),
+        btn('Back to the page', function () { V.toPage(); })
+      ]));
+    }
     el.appendChild(h('div', { class: 'bar' }, [
       h('select', { class: 'addlayer', onchange: function () { if (!this.value) return; E.begin('Add layer'); E.addLayer(this.value); E.commit(); this.value = ''; } }, [
         h('option', { value: '', text: '+ New layer' }), h('option', { value: 'vector', text: 'Drawing layer' }), h('option', { value: 'guides', text: 'Rulers layer' }),
@@ -186,6 +201,7 @@
     var strokeCtl = [
       row('Stroke', colorField(typeof st.stroke === 'string' ? st.stroke : null, function (c, live) { if (live) return; E.applyStyle({ stroke: c, width: c && !(st.width > 0) ? 2 : st.width }, 'Stroke colour'); }, true)),
       row('Width', len(st.width || 0, function (v) { E.applyStyle({ width: Math.max(0, v) }, 'Stroke width'); })),
+      sizeSwitch(),
       row('Ends', select([['butt', 'Flat'], ['round', 'Round'], ['square', 'Square']], st.cap || 'butt', function (v) { E.applyStyle({ cap: v }, 'Stroke ends'); })),
       row('Corners', select([['miter', 'Sharp'], ['round', 'Round'], ['bevel', 'Bevelled']], st.join || 'miter', function (v) { E.applyStyle({ join: v }, 'Stroke corners'); })),
       row('Dashes', select([['', 'Solid'], ['8,6', 'Dashed'], ['2,4', 'Dotted'], ['14,6,2,6', 'Dash-dot']], (st.dash || []).join(','), function (v) { E.applyStyle({ dash: v ? v.split(',').map(Number) : null }, 'Dashes'); }))
@@ -456,10 +472,10 @@
 
   // ------------------------------------------------------------------ document
   function documentTab(el) {
-    var c = E.doc.canvas, u = unit();
+    var D = E.root || E.doc, c = D.canvas, u = unit();
     var resize = function (w, hh) { E.begin('Page size'); E.touch(c); c.width = Math.max(1, w); c.height = Math.max(1, hh); E.commit(); V.fit(); };
     el.appendChild(section('Page', [
-      row('Title', h('input', { type: 'text', value: E.doc.meta.title || '', onchange: function () { E.begin('Title'); E.touch(E.doc.meta); E.doc.meta.title = this.value; E.commit(); } })),
+      row('Title', h('input', { type: 'text', value: D.meta.title || '', onchange: function () { E.begin('Title'); E.touch(D.meta); D.meta.title = this.value; E.commit(); } })),
       row('Width', len(c.width, function (v) { resize(v, c.height); })),
       row('Height', len(c.height, function (v) { resize(c.width, v); })),
       row('Units', select(U.ORDER.map(function (k) { return [k, B.UNITS[k].name]; }), u, function (v) { E.begin('Units'); E.touch(c); c.unit = v; E.commit(); V.draw(); })),
@@ -497,7 +513,8 @@
       return [
         h('span', { class: 'lbl', text: 'Fill' }), colorField(typeof st.fill === 'string' ? st.fill : null, function (c, live) { if (!live) E.applyStyle({ fill: c }, 'Fill'); }, true),
         h('span', { class: 'lbl', text: 'Stroke' }), colorField(typeof st.stroke === 'string' ? st.stroke : null, function (c, live) { if (!live) E.applyStyle({ stroke: c, width: c && !(st.width > 0) ? 2 : st.width }, 'Stroke'); }, true),
-        h('span', { class: 'lbl', text: 'Width' }), len(st.width || 0, function (v) { E.applyStyle({ width: Math.max(0, v) }, 'Stroke width'); })
+        h('span', { class: 'lbl', text: 'Width' }), len(st.width || 0, function (v) { E.applyStyle({ width: Math.max(0, v) }, 'Stroke width'); }),
+        check('On the screen', !!E.sizeOnScreen, setSizeOnScreen)
       ];
     };
     if (t.id === 'node') {

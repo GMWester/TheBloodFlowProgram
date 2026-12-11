@@ -15,12 +15,21 @@
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function dist(ax, ay, bx, by) { return Math.hypot(bx - ax, by - ay); }
   /** Style for new shapes: fill + stroke from the current style. */
+  /*
+   * Sizes "on the screen" (E.sizeOnScreen): a width means screen pixels at the zoom it is drawn
+   * at, so lines and brushes keep their look however far in (or out) the view is: zoomed in far
+   * enough (infinite zoom) they become as small as wanted.
+   */
+  function pageWidth(w) { return E.sizeOnScreen ? w / V.cam.s : w; }
+  T.pageWidth = pageWidth;
   function newStyle(kind) {
     var s = Object.assign({}, E.style);
     if (kind === 'stroke') { s.fill = null; if (!s.stroke) s.stroke = '#1e1e1eff'; if (!(s.width > 0)) s.width = 2; }
     if (kind === 'brush') { s.fill = s.stroke || s.fill || '#1e1e1eff'; s.stroke = null; s.width = 0; }
+    if (s.width > 0) s.width = pageWidth(s.width);
     return s;
   }
+  function brushWidth() { return pageWidth(E.style.width > 0 ? E.style.width * 3 : 8); }
 
   // ------------------------------------------------------------------ ruler and symmetry helpers
   function activeRulers() {
@@ -581,11 +590,10 @@
     if (!stroke) return;
     var s = stroke;
     stroke = null;
-    var tol = Math.max(0.2, T.opts.smooth / V.cam.s);
+    var tol = Math.max(0.05, T.opts.smooth) / V.cam.s; // screen pixels, at any zoom
     var item;
     if (kind === 'brush') {
-      var w = E.style.width > 0 ? E.style.width * 3 : 8;
-      var poly = brushOutline(s.pts, s.pr, w);
+      var poly = brushOutline(s.pts, s.pr, brushWidth());
       var simple = G.simplify(poly, tol * 0.5);
       item = { type: 'path', name: 'Brush stroke', style: newStyle('brush'), subs: [{ closed: true, nodes: G.fitNodes(simple.concat([simple[0], simple[1]]), tol, true) }] };
     } else {
@@ -601,7 +609,7 @@
     id: 'pencil', name: 'Pencil (freehand lines)', shortcut: 'n', icon: 'i-pencil', cursor: 'crosshair',
     down: strokeDown, move: strokeMove, up: function () { finishStroke('pencil'); }, cancel: function () { stroke = null; },
     hover: function () { V.hover = null; },
-    overlay: function (ctx) { if (stroke) strokePreview(ctx, stroke.pts, E.style.stroke ? B.css(E.style.stroke) : '#000', Math.max(1, (E.style.width || 2) * V.cam.s), false); }
+    overlay: function (ctx) { if (stroke) strokePreview(ctx, stroke.pts, E.style.stroke ? B.css(E.style.stroke) : '#000', Math.max(1, pageWidth(E.style.width || 2) * V.cam.s), false); }
   });
   add({
     id: 'brush', name: 'Brush (pressure)', shortcut: 'b', icon: 'i-brush', cursor: 'crosshair',
@@ -609,8 +617,7 @@
     hover: function () { V.hover = null; },
     overlay: function (ctx) {
       if (!stroke) return;
-      var w = E.style.width > 0 ? E.style.width * 3 : 8;
-      strokePreview(ctx, brushOutline(stroke.pts, stroke.pr, w), null, 1, true, E.style.stroke ? B.css(E.style.stroke) : '#000');
+      strokePreview(ctx, brushOutline(stroke.pts, stroke.pr, brushWidth()), null, 1, true, E.style.stroke ? B.css(E.style.stroke) : '#000');
     }
   });
 

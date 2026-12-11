@@ -7,7 +7,7 @@
   'use strict';
   var E = root.BGEditor, V = root.BGView, P = root.BGPanels, B = root.BGSI, G = root.BGeom, U = root.BGUnits, BF = root.BFDoc;
   var h = P.h;
-  var IO = { VERSION: '1.2.0' };
+  var IO = { VERSION: '1.3.0' };
   function $(id) { return document.getElementById(id); }
   function toast(t, err) { BloodFlow.toast(t, err ? { kind: 'error' } : undefined); }
   function fail(prefix) { return function (e) { IO.busy(false); toast(prefix + (e && e.message ? e.message : e), true); }; }
@@ -114,10 +114,16 @@
   };
 
   // ------------------------------------------------------------------ save
+  /** Inside a zoom frame: a picture w × h fitted into what the screen shows (its transform), else null. */
+  function framePlace(w, h) {
+    if (!(V.path && V.path.length)) return null;
+    var b = V.visibleDocBox(), bw = b.x1 - b.x0, bh = b.y1 - b.y0, sc = Math.min(bw * 0.8 / w, bh * 0.8 / h);
+    return [sc, 0, 0, sc, b.x0 + (bw - w * sc) / 2, b.y0 + (bh - h * sc) / 2];
+  }
   IO.save = function (as) {
-    if (!E.doc) return Promise.resolve();
+    if (!E.root) return Promise.resolve();
     IO.busy(true, 'Saving', 0.4);
-    return B.saveAsync(E.doc, { module: 'BloodGraphics ' + IO.VERSION }).then(function (bytes) {
+    return B.saveAsync(E.root, { module: 'BloodGraphics ' + IO.VERSION }).then(function (bytes) {
       IO.busy(false);
       var write = E.file && E.file.writable && !as ? BloodFlow.files.saveTo(E.file, bytes)
         : IO.pngNames().then(function (png) {
@@ -293,8 +299,8 @@
           if (o.size === 'fit') scale = Math.min(E.doc.canvas.width / res.width, E.doc.canvas.height / res.height);
           E.begin('Add picture');
           var l = E.addLayer('vector', layerName);
-          var it = seed(B.mosaicFrom(E.doc, res, 1, layerName));
-          if (scale !== 1) it.tf = G.scale(scale, scale);
+          var it = seed(B.mosaicFrom(E.doc, res, 1, layerName)), fp = framePlace(res.width, res.height);
+          if (fp) it.tf = fp; else if (scale !== 1) it.tf = G.scale(scale, scale);
           E.addItem(it, l);
           E.commit();
           E.select([it]);
@@ -320,7 +326,9 @@
         if (o.size === 'fit') scale = Math.min(E.doc.canvas.width / res.width, E.doc.canvas.height / res.height);
         E.begin('Add picture');
         var l = E.addLayer('vector', layerName);
-        it = B.smoothFrom(E.doc, res, scale, layerName);
+        var fp2 = framePlace(res.width, res.height);
+        it = B.smoothFrom(E.doc, res, fp2 ? 1 : scale, layerName);
+        if (fp2) it.tf = fp2;
         E.addItem(it, l);
         E.commit();
         E.select([it]);
@@ -523,20 +531,22 @@
 
   // ------------------------------------------------------------------ export
   IO.exportDialog = function () {
-    if (!E.doc) return;
-    var fmt = sel([['png', 'PNG picture'], ['jpeg', 'JPEG picture'], ['webp', 'WebP picture'], ['svg', 'SVG (vector)'], ['pdf', 'PDF (vector)']], IO.lastExport || 'png');
-    var dpi = E.doc.canvas.dpi || 96;
+    if (!E.root) return;
+    var deep = V.path && V.path.length;
+    var fmt = sel([['png', 'PNG picture'], ['jpeg', 'JPEG picture'], ['webp', 'WebP picture'], ['svg', 'SVG (vector)'], ['pdf', 'PDF (vector)'], ['view', 'PNG of what you see (this zoom)']], deep ? 'view' : IO.lastExport || 'png');
+    var dpi = E.root.canvas.dpi || 96;
     var scale = h('input', { type: 'text', class: 'num', value: '1' });
     var info = h('p', { class: 'muted small' });
-    var transparent = h('input', { type: 'checkbox', checked: !E.doc.canvas.background });
-    var crisp = h('input', { type: 'checkbox', checked: E.doc.meta && E.doc.meta.source === 'screenshot' });
+    var transparent = h('input', { type: 'checkbox', checked: !E.root.canvas.background });
+    var crisp = h('input', { type: 'checkbox', checked: E.root.meta && E.root.meta.source === 'screenshot' });
     var rasterRows = h('div', {}, [field('Scale', scale), info, h('label', { class: 'check' }, [transparent, 'Transparent background (PNG, WebP)'])]);
     var svgRows = h('div', {}, [h('label', { class: 'check' }, [crisp, 'Sharp edges (converted pictures show their exact pixels at 100%)'])]);
     var upd = function () {
       var f = fmt.value, s = parseFloat(scale.value) || 1;
       rasterRows.hidden = !(f === 'png' || f === 'jpeg' || f === 'webp');
       svgRows.hidden = f !== 'svg';
-      info.textContent = Math.round(E.doc.canvas.width * s) + ' × ' + Math.round(E.doc.canvas.height * s) + ' px' + (dpi !== 96 ? ' · scale ' + (dpi / 96).toFixed(2) + ' gives ' + dpi + ' dpi' : '') + (s === 1 ? ' · converted pictures come out identical' : '');
+      if (f === 'view') { rasterRows.hidden = true; return; }
+      info.textContent = Math.round(E.root.canvas.width * s) + ' × ' + Math.round(E.root.canvas.height * s) + ' px' + (dpi !== 96 ? ' · scale ' + (dpi / 96).toFixed(2) + ' gives ' + dpi + ' dpi' : '') + (s === 1 ? ' · converted pictures come out identical' : '');
     };
     fmt.onchange = upd; scale.oninput = upd;
     upd();
@@ -550,9 +560,13 @@
     o = o || {};
     IO.busy(true, 'Exporting', 0.3);
     var make;
-    if (fmt === 'svg') make = Promise.resolve({ data: B.toSVG(E.doc, { crisp: o.crisp }), ext: 'svg', name: 'SVG picture' });
-    else if (fmt === 'pdf') make = Promise.resolve({ data: IO.toPDF(E.doc), ext: 'pdf', name: 'PDF document' });
-    else make = IO.rasterBytes(fmt, o);
+    if (fmt === 'svg') make = Promise.resolve({ data: B.toSVG(E.root, { crisp: o.crisp }), ext: 'svg', name: 'SVG picture' });
+    else if (fmt === 'pdf') make = Promise.resolve({ data: IO.toPDF(E.root), ext: 'pdf', name: 'PDF document' });
+    else if (fmt === 'view') {
+      // what the screen shows, at its own pixels (also deep inside zoom frames)
+      var px = V.contentPixels();
+      make = px ? Promise.resolve({ data: BF.encodePng(px, { lossless: true }), ext: 'png', name: 'PNG picture' }) : Promise.reject(new Error('nothing on the screen'));
+    } else make = IO.rasterBytes(fmt, o);
     return make.then(function (out) {
       IO.busy(false);
       return BloodFlow.files.saveAs(out.data, { name: E.name + '.' + out.ext, types: [{ name: out.name, extensions: [out.ext] }] });
@@ -560,7 +574,7 @@
   };
   /** The drawing as picture bytes. PNG at scale 1 keeps converted pictures identical. */
   IO.rasterBytes = function (fmt, o) {
-    var s = o.scale || 1, doc = E.doc;
+    var s = o.scale || 1, doc = E.root;
     var img = B.rasterize(B.bakeSymmetry(Object.assign({}, doc, { canvas: Object.assign({}, doc.canvas, { background: o.transparent && fmt !== 'jpeg' ? null : doc.canvas.background || (fmt === 'jpeg' ? '#ffffffff' : null) }) })), { scale: s });
     if (fmt === 'png') return Promise.resolve({ data: BF.encodePng(img, { lossless: true }), ext: 'png', name: 'PNG picture' });
     var c = document.createElement('canvas');
@@ -779,9 +793,9 @@
     autosaveTimer = setTimeout(IO.autosave, 15000);
   };
   IO.autosave = function () {
-    if (!E.doc || !E.dirty) return Promise.resolve();
+    if (!E.root || !E.dirty) return Promise.resolve();
     // packed in the worker, deflate only (LZMA is slow): typing and drawing go on meanwhile
-    return B.saveAsync(E.doc, { previewSize: 0, codec: 'deflate', module: 'BloodGraphics ' + IO.VERSION + ' autosave' }).then(function (bytes) {
+    return B.saveAsync(E.root, { previewSize: 0, codec: 'deflate', module: 'BloodGraphics ' + IO.VERSION + ' autosave' }).then(function (bytes) {
       return BloodFlow.files.write('autosave.bgsi', bytes).then(function () { return BloodFlow.storage.set('autosave', { name: E.name, time: Date.now() }); });
     }).catch(function () { /* best effort */ });
   };

@@ -11,7 +11,9 @@
   'use strict';
   var B = root.BGSI, G = root.BGeom;
   var E = {
-    doc: null, name: 'Untitled', file: null, dirty: false, layerId: null, selection: [],
+    // root: the whole drawing (saved, exported); doc: the part being edited (the root, or a
+    // zoom frame deep inside it, see BGView's infinite zoom)
+    root: null, doc: null, name: 'Untitled', file: null, dirty: false, layerId: null, selection: [],
     style: B.defaultStyle(), keyEdit: null, pose: false, preview: {}
   };
   var listeners = {};
@@ -121,7 +123,7 @@
 
   // ------------------------------------------------------------------ documents
   E.setDoc = function (doc, name, file) {
-    E.doc = B.normalize ? B.normalize(doc) : doc;
+    E.doc = E.root = B.normalize ? B.normalize(doc) : doc;
     E.name = name || (doc.meta && doc.meta.title) || 'Untitled';
     E.file = file || null;
     E.dirty = false;
@@ -136,6 +138,26 @@
     E.emit('doc');
     E.emit('select');
     E.emit('change', 'doc');
+  };
+
+  /**
+   * Edit another part of the drawing (a zoom frame, or back out of one). The undo history stays:
+   * it holds the objects themselves, wherever they are. The drawing layer that goes with the
+   * active one is chosen (made from it, or of the same name).
+   */
+  E.enterDoc = function (doc) {
+    if (tx) E.commit();
+    var prev = E.activeLayer();
+    E.doc = doc;
+    E.selection = [];
+    E.keyEdit = null;
+    var v = E.vectorLayers(), pick = null;
+    if (prev) pick = v.filter(function (l) { return l.mirror === prev.id; })[0] || v.filter(function (l) { return l.id === prev.mirror; })[0] || v.filter(function (l) { return l.name === prev.name; })[0];
+    E.layerId = (pick || v[v.length - 1] || { id: null }).id;
+    E.emit('layers');
+    E.emit('select');
+    E.emit('frame');
+    E.emit('change', 'view');
   };
 
   // ------------------------------------------------------------------ layers

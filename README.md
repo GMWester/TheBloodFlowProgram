@@ -16,6 +16,21 @@ touch and pens).
 - Align, distribute, arrange, group, flip, rotate, duplicate, copy and paste (also SVG from
   other programs), undo and redo.
 
+## Infinite zoom
+- **Zoom in as far as you like and draw at every size.** Past about 50 000 % the view enters a
+  *zoom frame*: a drawing of its own inside the drawing, 4096 times smaller, which holds what you draw
+  at that zoom; frames hold frames, without end (the zoom shows as, say, 4.3×10¹³ %). Every
+  level keeps small numbers, so nothing gets blurry or shaky however deep you go.
+- What lies around is drawn exactly (edges stay sharp and in place two levels out; further out
+  you see the colour you are inside of), and what you drew deeper in shows as you zoom out.
+- **Width on the screen** (in the tool bar and Style): a line or brush width means screen pixels
+  at the zoom you draw at, so lines keep their look while you zoom, and become as fine as you
+  zoom in: a 3 px line drawn three levels in is about 10⁻¹¹ px wide on the page.
+- The layers panel says how deep you are and has **Back to the page**; **Fit the page** does
+  the same. **Infinite zoom** in the menu turns it off (zooming then stops at 100 000 %).
+- Export **PNG of what you see** saves the view at any depth; the other exports give the page.
+- Rulers, symmetry and bones belong to the page and are not used inside zoom frames.
+
 ## Units and rulers
 - Pages in pixels, millimetres, centimetres, metres, inches, feet, yards, points or picas, with
   paper presets (A3–A5, Letter, Legal ...). Pictures that store their resolution come in at their
@@ -89,6 +104,8 @@ drawn on it mirrored, live:
   smaller than before (format version 3; older files open as they are and are saved the new way).
   Smooth pictures (format version 4) store which triangles are split, one bit each, and the
   colour of each new corner as its difference from the middle of the side it splits.
+  Zoom frames (format version 5) are stored as documents inside the document, each with its
+  place in the one around it.
   Packed tightly (coordinates on the finest grid they need, delta-coded, LZMA or deflate), and
   every file records its format version, so newer versions keep opening older files.
 - Files are opened and saved in a background worker, so even very large converted pictures
