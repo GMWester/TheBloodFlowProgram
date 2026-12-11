@@ -191,9 +191,10 @@
     if (MD.drawings[m.id]) return MD.drawings[m.id];
     var p = MD.resolve(m).then(function (r) { return U.fetchBytes(r.url); }).then(function (ab) {
       var bytes = new Uint8Array(ab);
-      var doc;
-      if (m.ext === 'bgmm') { var o = root.BGMM.load(bytes); if (!o.model.doc2d) throw new Error('This model is 3D'); doc = o.model.doc2d; }
-      else doc = root.BGSI.load(bytes).doc;
+      if (m.ext === 'bgmm') { var o = root.BGMM.load(bytes); if (!o.model.doc2d) throw new Error('This model is 3D'); return o.model.doc2d; }
+      // big converted pictures are unpacked in a worker
+      return root.BGSI.loadAsync ? root.BGSI.loadAsync(bytes).then(function (o2) { return o2.doc; }) : root.BGSI.load(bytes).doc;
+    }).then(function (doc) {
       MD.docs2d[m.id] = doc;
       return doc;
     });

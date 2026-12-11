@@ -110,7 +110,7 @@
     return U.fetchBytes(d.url).then(function (ab) {
       var bytes = new Uint8Array(ab);
       if (ext === 'bgmm') { var o = root.BGMM.load(bytes); if (o.notes && o.notes.length) U.toast(o.notes.join(' ')); U.repaired(o, d, d.name); return { model: o.model, doc: d.writable ? d : null }; }
-      if (ext === 'bgsi') { var m = root.BGMM.empty('2d', name); m.doc2d = root.BGSI.load(bytes).doc; return { model: m }; }
+      if (ext === 'bgsi') { var m = root.BGMM.empty('2d', name); return (root.BGSI.loadAsync ? root.BGSI.loadAsync(bytes) : Promise.resolve(root.BGSI.load(bytes))).then(function (o2) { m.doc2d = o2.doc; return { model: m }; }); }
       var m3 = root.BGMM.empty('3d', name);
       if (ext === 'glb' || ext === 'vrm') { m3.glb = bytes; return { model: m3 }; }
       // any other 3D format becomes glTF binary inside the model
