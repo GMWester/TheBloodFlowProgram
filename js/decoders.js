@@ -1,5 +1,6 @@
 /*!
- * BleedingGallery picture decoders for formats web views cannot show: TIFF (UTIF), TGA,
+ * BleedingGallery picture decoders for formats web views cannot show: TIFF (UTIF; JPEG-compressed
+ * TIFF through the web view's JPEG decoder), TGA,
  * OpenEXR and Radiance HDR (three.js loaders, tone-mapped), Photoshop PSD (the flattened
  * picture), QOI, PCX and PNM/PAM. Licensed GPL-2.0-only.
  *   Decoders.handles(ext) -> bool
@@ -36,12 +37,55 @@
     return (s ? -1 : 1) * Math.pow(2, e - 15) * (1 + f / 1024);
   }
 
+  /*
+   * JPEG-compressed TIFF (compression 7, what cameras and scanners often write): every strip
+   * or tile is a JPEG stream that shares its tables with the others. Each becomes a complete
+   * JPEG (tables + piece) that the web view's own JPEG decoder reads.
+   */
+  function concat(parts) {
+    var n = 0, i;
+    for (i = 0; i < parts.length; i++) n += parts[i].length;
+    var out = new Uint8Array(n), o = 0;
+    for (i = 0; i < parts.length; i++) { out.set(parts[i], o); o += parts[i].length; }
+    return out;
+  }
+  function tiffJpeg(buf, ifd) {
+    var b = new Uint8Array(buf), W = ifd.t256[0], H = ifd.t257[0];
+    var tiled = !!(ifd.t322 && ifd.t324), offs = tiled ? ifd.t324 : ifd.t273, lens = tiled ? ifd.t325 : ifd.t279;
+    if (!offs || !lens) return Promise.reject(new Error('This TIFF has no picture data'));
+    var tw = tiled ? ifd.t322[0] : W, th = tiled ? ifd.t323[0] : (ifd.t278 ? Math.min(H, ifd.t278[0]) : H), across = Math.ceil(W / tw);
+    var tables = ifd.t347 ? new Uint8Array(ifd.t347) : null;
+    var rgb = ifd.t262 && ifd.t262[0] === 2; // RGB inside, not YCbCr: say so (Adobe marker), or it is converted twice
+    var adobe = new Uint8Array([0xff, 0xee, 0, 14, 0x41, 0x64, 0x6f, 0x62, 0x65, 0, 100, 0, 0, 0, 0, 0]);
+    var c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : Object.assign(document.createElement('canvas'), { width: W, height: H });
+    var x = c.getContext('2d'), jobs = [];
+    for (var i = 0; i < offs.length; i++) {
+      var piece = b.subarray(offs[i], offs[i] + lens[i]);
+      if (piece.length < 4 || piece[0] !== 0xff || piece[1] !== 0xd8) continue;
+      var parts = [new Uint8Array([0xff, 0xd8])];
+      if (rgb) parts.push(adobe);
+      if (tables && tables.length > 4) parts.push(tables.subarray(2, tables[tables.length - 2] === 0xff && tables[tables.length - 1] === 0xd9 ? tables.length - 2 : tables.length));
+      parts.push(piece.subarray(2));
+      (function (k, jpeg) {
+        jobs.push(createImageBitmap(new Blob([jpeg], { type: 'image/jpeg' })).then(function (bm) {
+          x.drawImage(bm, (k % across) * tw, Math.floor(k / across) * th);
+          if (bm.close) bm.close();
+        }));
+      })(i, concat(parts));
+    }
+    if (!jobs.length) return Promise.reject(new Error('This TIFF has no JPEG pictures inside'));
+    return Promise.all(jobs).then(function () {
+      var d = x.getImageData(0, 0, W, H);
+      return { width: W, height: H, data: d.data };
+    });
+  }
   function tiff(buf) {
     var U = T().UTIF, ifds = U.decode(buf);
     if (!ifds.length) throw new Error('No picture in this TIFF');
     // the largest picture (some TIFFs start with a thumbnail)
     var best = ifds[0];
     ifds.forEach(function (i) { if ((i.t256 ? i.t256[0] : 0) * (i.t257 ? i.t257[0] : 0) > (best.t256 ? best.t256[0] : 0) * (best.t257 ? best.t257[0] : 0)) best = i; });
+    if (best.t259 && best.t259[0] === 7 && typeof createImageBitmap !== 'undefined') return tiffJpeg(buf, best);
     U.decodeImage(buf, best);
     var rgba = U.toRGBA8(best);
     return { width: best.width, height: best.height, data: new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength) };

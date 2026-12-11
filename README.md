@@ -6,7 +6,10 @@ viewer BloodFlow uses for them by default.
 ## Where it looks
 - **Phones (Android)**: the photo, video and music library (Android asks once). With
   "All files" access (the gallery offers it, BloodFlow 1.2.2+) also drawings, 3D models and
-  video projects in every folder; folders can be added too.
+  video projects in every folder; folders can be added too. With BloodFlow 1.2.3 the camera
+  and recordings folders are looked through, and the whole phone storage, memory cards, USB
+  drives and other apps' media (Android/media) are places in the list, read when you choose
+  them. If a place cannot be read, the gallery says why and what to allow.
 - **Computers**: Pictures, Videos, Music, Desktop, Downloads and Documents, including
   sub-folders.
 - **Folders you add** (Add folder). With BloodFlow 1.2.1 or newer they are remembered after a
@@ -21,15 +24,24 @@ Thumbnails are made once and kept with the module, so the next start is instant.
 ## What it opens
 - **Pictures**: PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG, plus its own readers for TIFF,
   TGA, Photoshop PSD (the flattened picture), OpenEXR and Radiance HDR (tone-mapped), QOI,
-  PCX and PBM/PGM/PPM/PAM/PFM. Formats the system knows, such as HEIC, JPEG XR, camera RAW and
-  JPEG-compressed TIFF, are decoded by the system (BloodFlow 1.2.1+ for files in folders).
+  PCX and PBM/PGM/PPM/PAM/PFM, also JPEG-compressed TIFF. Formats the system knows, such as HEIC,
+  JPEG XR and camera RAW, are decoded by the system (BloodFlow 1.2.1+ for files in folders).
   Zoom with the wheel, pinch or + and -, drag to move, double-click for actual pixels, turn,
   and see the details: size, date, camera, lens, exposure and place from the photo's EXIF.
 - **Videos and music**: whatever the system's player supports (MP4, WebM, MOV, MKV, MP3, AAC,
   FLAC, Ogg, Opus, WAV, ...). Videos: speed, repeat and save the current frame as a picture.
-  Music: a waveform to see and click through. On Linux, playing straight from folders needs
-  BloodFlow 1.2.1 (older versions load the file into memory first, up to 1.5 GB), and the
-  codecs come from GStreamer (install gstreamer1.0-libav for H.264 and AAC).
+  Music: a waveform to see and click through. Sound the system cannot play, such as Dolby
+  Digital (AC-3), Dolby Digital Plus (E-AC-3), DTS, Dolby TrueHD, Monkey's Audio, WavPack and
+  TTA (also inside MKA and MP4), is decoded by the module itself (FFmpeg) and plays with its own
+  controls. On Linux, playing straight from folders needs BloodFlow 1.2.1 (older versions load
+  the file into memory first, up to 1.5 GB), and the codecs come from GStreamer (install
+  gstreamer1.0-libav for H.264 and AAC).
+- **A video with its sound in another file**: under **Sound** in the video's options choose a
+  sound file from the same folder (files with the video's name come first, e.g. `film.ac3`
+  next to `film.mp4`) or **Choose a file…**. The sound plays in step with the picture through
+  pause, seeking and speed changes, while the video's own sound is silent; move it earlier or
+  later in steps of 0.05 s if the file is out of step, and set its volume (the video's volume
+  control works too). The choice is kept for each video.
 - **3D models**: glTF/GLB, VRM, OBJ (with its MTL), STL, PLY, FBX, Collada (DAE), 3DS, 3MF,
   AMF, USDZ/USD, LightWave, VTK, XYZ, PCD, KMZ, MD2, MagicaVoxel and BVH motion, Blender
   `.blend` files (2.5 to 5.x, also compressed ones) and BloodFlow `.bgmm` models. Turn them
@@ -52,8 +64,9 @@ videos, sound, 3D models and projects …) and hands it over.
 still shows them and puts them right with **Repair the file**.
 
 ## Keys
-← → next and previous, Home/End first and last, Space slideshow, I details, R turn,
-0 fit, 1 actual pixels, + and - zoom, Esc back to the grid. On phones swipe sideways.
+← → next and previous, Home/End first and last, Space slideshow, I details, P options
+(on phones the options panel opens with its button), R turn, 0 fit, 1 actual pixels, + and -
+zoom, Esc back to the grid. On phones swipe sideways.
 
 ## Settings
 Slideshow: seconds per picture.
@@ -63,5 +76,5 @@ Slideshow: seconds per picture.
 library, "All files" access when you allow it, and the standard folders).
 
 Licensed under the GNU GPL v2.0 (see `LICENSE`). Third-party code and its notices are listed in
-`THIRD_PARTY.md`. Developer notes are in the Module catalog of `AI_GUIDE.md` on the `main`
+`THIRD_PARTY.md`; the sound decoder's sources are in `wasm/`. Developer notes are in the Module catalog of `AI_GUIDE.md` on the `main`
 branch.

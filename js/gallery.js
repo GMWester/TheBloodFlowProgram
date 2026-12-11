@@ -21,7 +21,8 @@
   };
   /** photo | video | audio | model | drawing */
   var VIDEO_EXT = { mp4: 1, m4v: 1, mov: 1, qt: 1, webm: 1, mkv: 1, avi: 1, ogv: 1, '3gp': 1, '3g2': 1, wmv: 1, flv: 1, mpg: 1, mpeg: 1, m2ts: 1, mts: 1 };
-  var AUDIO_EXT = { mp3: 1, m4a: 1, aac: 1, ogg: 1, oga: 1, opus: 1, wav: 1, flac: 1, weba: 1, wma: 1, aif: 1, aiff: 1, amr: 1, caf: 1, mid: 1, midi: 1 };
+  var AUDIO_EXT = { mp3: 1, m4a: 1, aac: 1, ogg: 1, oga: 1, opus: 1, wav: 1, flac: 1, weba: 1, wma: 1, aif: 1, aiff: 1, amr: 1, caf: 1, mid: 1, midi: 1, ac3: 1, eac3: 1, ec3: 1, dts: 1, thd: 1, mlp: 1, mka: 1, wv: 1, ape: 1, tta: 1 };
+  GA.AUDIO_EXT = AUDIO_EXT;
   GA.kindOf = function (it) {
     var e = it.ext;
     if (e === 'bmproj') return 'project';
@@ -74,16 +75,18 @@
   /** Scan one source: folders (recursively), the phone's library, or picked files. */
   GA.scan = function (src) {
     src.loading = true;
+    src.scanned = true;
     GA.render();
     var p;
     if (src.kind === 'folder') {
-      p = BloodFlow.files.folder.scan(src.doc, ['image', 'video', 'audio', 'model'], 60000).then(function (list) {
+      // sound files BloodFlow does not count as audio by their name come along by extension
+      p = BloodFlow.files.folder.scan(src.doc, ['image', 'video', 'audio', 'model', 'ec3', 'thd', 'mlp'], 60000).then(function (list) {
         src.items = list.filter(function (f) { return !f.folder; }).map(function (f) { return itemFromFolder(src, f); }).filter(GA.showable);
       });
     } else if (src.kind === 'library') {
       src.items = [];
       // other files (drawings, 3D models, projects) come along with "All files" access (app 1.2.2+)
-      var others = ['bgsi', 'bgmm', 'bmproj'].concat(root.Model3D && root.Model3D.FORMATS ? root.Model3D.FORMATS.filter(function (e) { return e !== 'bgmm'; }) : []);
+      var others = ['bgsi', 'bgmm', 'bmproj', 'ec3', 'thd', 'mlp'].concat(root.Model3D && root.Model3D.FORMATS ? root.Model3D.FORMATS.filter(function (e) { return e !== 'bgmm'; }) : []);
       var page = function (offset) {
         return BloodFlow.media.query({ kinds: ['image', 'video', 'audio'], offset: offset, limit: 500, extensions: others }).then(function (list) {
           list.forEach(function (m) { var it = itemFromDoc(src, m.doc, m); if (GA.showable(it)) src.items.push(it); });
@@ -109,9 +112,15 @@
     }).then(function (r) {
       var hidden = (GA.settings && GA.settings.hidden) || [];
       r[0].forEach(function (k) {
-        if (['pictures', 'videos', 'music', 'desktop', 'downloads', 'documents'].indexOf(k.id) < 0 || hidden.indexOf(k.id) >= 0) return;
-        var s = addSource({ id: 'known:' + k.id, name: k.name, kind: 'folder', doc: k.doc, icon: k.id === 'videos' ? 'i-video' : k.id === 'music' ? 'i-music' : 'i-folder', known: true });
-        if (s) tasks.push(GA.scan(s));
+        if (hidden.indexOf(k.id) >= 0) return;
+        // standard folders are looked through at once; whole drives (the phone's storage, memory
+        // cards, USB drives) and app media (app 1.2.3+, All files access) when they are chosen
+        var auto = ['pictures', 'videos', 'music', 'desktop', 'downloads', 'documents', 'camera', 'recordings'].indexOf(k.id) >= 0;
+        var drive = k.volume || k.id === 'storage' || /^volume:/.test(k.id) || k.id === 'appmedia';
+        if (!auto && !drive) return;
+        var icon = drive ? 'i-drive' : k.id === 'videos' ? 'i-video' : k.id === 'music' || k.id === 'recordings' ? 'i-music' : 'i-folder';
+        var s = addSource({ id: 'known:' + k.id, name: k.name, kind: 'folder', doc: k.doc, icon: icon, known: true, lazy: drive });
+        if (s && !s.lazy) tasks.push(GA.scan(s));
       });
       r[1].forEach(function (d) {
         if (!d.folder) return;
@@ -179,9 +188,24 @@
     }
   }
 
+  /** Why a folder could not be read, in words (Android forbids some folders to every app). */
+  GA.whyNot = function (src) {
+    var e = String(src.error || ''), path = (src.doc && src.doc.path) || '';
+    if (/\/Android\/(data|obb)(\/|$)/.test(path)) return 'Android does not let any app read the Android/data and Android/obb folders.';
+    if (GA.platform === 'android' && /denied|permission|os error 13|EACCES/i.test(e)) {
+      return GA.access && !GA.access.allFiles ? 'Android lets BloodFlow read this folder only with "All files" access: allow it above, then choose the folder again.' : 'Android does not let BloodFlow read this folder.';
+    }
+    return 'This folder could not be read: ' + e;
+  };
   /** Add a folder (remembered after restarts when BloodFlow can). */
   GA.addFolder = function () {
-    return BloodFlow.files.pick({ folder: true, title: 'Add a folder to the gallery' }).then(function (list) {
+    // Android: a folder can only be read with "All files" access; ask for it first
+    var first = Promise.resolve();
+    if (GA.platform === 'android' && GA.access && GA.access.allFilesPossible && !GA.access.allFiles && BloodFlow.media.requestAccess) {
+      toast('To read a whole folder, BloodFlow needs "All files" access. Allow it on the page that opens, then come back.');
+      first = BloodFlow.media.requestAccess({ allFiles: true }).then(function (a) { if (a) GA.access = a; }).catch(function () { /* choose anyway */ });
+    }
+    return first.then(function () { return BloodFlow.files.pick({ folder: true, title: 'Add a folder to the gallery' }); }).then(function (list) {
       if (!list || !list[0]) return;
       var d = list[0];
       var s = addSource({ id: 'folder:' + (d.path || d.token), name: d.name, kind: 'folder', doc: d, icon: 'i-folder', removable: true });
@@ -275,7 +299,8 @@
     $('empty').hidden = !empty;
     if (empty) {
       var loading = GA.sources.some(function (s) { return s.loading; });
-      $('empty-text').textContent = loading ? 'Looking for photos, videos, music and 3D models…' : GA.items.length ? 'Nothing matches.' : GA.access && GA.access.media === 'denied' && !GA.access.audio ? 'BloodFlow may not see your photos yet: use Allow above.' : 'No pictures here yet. Add a folder or open files.';
+      var cur = GA.source && GA.sources.filter(function (x) { return x.id === GA.source; })[0];
+      $('empty-text').textContent = cur && cur.error ? GA.whyNot(cur) : loading ? 'Looking for photos, videos, music and 3D models…' : GA.items.length ? 'Nothing matches.' : GA.access && GA.access.media === 'denied' && !GA.access.audio ? 'BloodFlow may not see your photos yet: use Allow above.' : 'No pictures here yet. Add a folder or open files.';
     }
     layoutRows();
     pool.forEach(function (el) { el.remove(); });
@@ -344,7 +369,14 @@
       b.innerHTML = '<svg class="ic"><use href="#' + icon + '"/></svg><span class="sname"></span><span class="count"></span>';
       b.querySelector('.sname').textContent = name;
       b.querySelector('.count').textContent = count === null ? '…' : count;
-      b.onclick = function (e) { if (e.target.closest('.rm')) return; GA.source = id; document.body.classList.remove('sources-open'); GA.collect(); };
+      b.onclick = function (e) {
+        if (e.target.closest('.rm')) return;
+        GA.source = id;
+        document.body.classList.remove('sources-open');
+        var src = GA.sources.filter(function (x) { return x.id === id; })[0];
+        if (src && src.lazy && !src.scanned && !src.loading) GA.scan(src);
+        GA.collect();
+      };
       if (extra) b.appendChild(extra);
       el.appendChild(b);
     };
@@ -360,7 +392,7 @@
         rm.innerHTML = '<svg class="ic"><use href="#i-x"/></svg>';
         rm.onclick = function () { GA.removeSource(s); };
       }
-      mk(s.id, s.name + (s.error ? ' (cannot read)' : ''), s.icon || 'i-folder', s.loading && !s.items.length ? null : s.items.length, GA.source === s.id, rm);
+      mk(s.id, s.name + (s.error ? ' (cannot read)' : ''), s.icon || 'i-folder', s.loading && !s.items.length ? null : s.lazy && !s.scanned ? '' : s.items.length, GA.source === s.id, rm);
     });
   }
 

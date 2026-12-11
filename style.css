@@ -86,6 +86,13 @@ canvas.zoomnode { transform: none !important; left: 0; top: 0; }
 .v-panel .slider { display: flex; flex-direction: column; gap: .15rem; margin: .35rem 0; }
 .v-panel .row { display: flex; gap: .4rem; align-items: center; margin: .3rem 0; }
 .v-panel select { background: #1c1c1c; color: #eee; border: 1px solid #333; border-radius: .4rem; padding: .25rem .4rem; }
+.v-panel select.wide { width: 100%; }
+.v-panel .slider .row { margin: .1rem 0; }
+.v-panel .slider .bf-btn { padding: .2rem .45rem; font-size: .78rem; }
+.v-sound-state { margin: .3rem 0; overflow-wrap: anywhere; }
+.v-player { display: flex; align-items: center; gap: .6rem; width: min(560px, 90%); margin: .4rem auto; }
+.v-player input[type=range] { flex: 1; }
+.v-player .time { font-variant-numeric: tabular-nums; font-size: .85rem; color: #bbb; white-space: nowrap; }
 .irow { display: flex; flex-direction: column; margin: .35rem 0; }
 .irow .k { color: #999; font-size: .74rem; }
 .irow .v { word-break: break-word; }

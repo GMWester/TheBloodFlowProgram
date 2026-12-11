@@ -25,6 +25,7 @@
     clear();
     $('viewer').hidden = true;
     document.body.classList.remove('viewing');
+    V.panelOpen = null;
   };
   function clear() {
     cleanup.forEach(function (f) { try { f(); } catch (e) { /* already gone */ } });
@@ -32,6 +33,7 @@
     stage.textContent = '';
     $('v-panel').textContent = '';
     $('v-panel').hidden = true;
+    $('v-panel-btn').hidden = true;
   }
   V.next = function (d) {
     var n = items().length;
@@ -65,6 +67,17 @@
     if (nx && nx.type === 'photo' && GA().webImage(nx.ext)) { var pre = new Image(); pre.src = nx.url; }
   };
   /** Which view buttons apply: 'zoom' (pictures, drawings), '3d' (fit only) or 'none'. */
+  /**
+   * Show the side panel when it has something. On phones it covers the picture, so there it waits
+   * for the panel button (the choice is kept while the viewer stays open).
+   */
+  V.panelOpen = null;
+  function showPanel() {
+    var panel = $('v-panel'), has = panel.childNodes.length > 0;
+    if (V.panelOpen === null) V.panelOpen = !(root.matchMedia && root.matchMedia('(max-width: 700px)').matches);
+    $('v-panel-btn').hidden = !has;
+    panel.hidden = !has || !V.panelOpen;
+  }
   function tools(kind) { $('viewer').setAttribute('data-tools', kind); if (kind !== 'zoom') $('v-zoom').textContent = ''; }
   function message(text, sub) {
     stage.textContent = '';
@@ -226,7 +239,7 @@
         panel.appendChild(row);
       });
     }
-    panel.hidden = !panel.childNodes.length;
+    showPanel();
   }
   function drawingView(it, bytes) {
     var b = bytes ? Promise.resolve(bytes) : fetch(it.url).then(function (r) { return r.arrayBuffer(); }).then(function (ab) { return new Uint8Array(ab); });
@@ -263,7 +276,7 @@
       var go = el('button', 'bf-btn primary', 'Open in BloodMedia');
       go.onclick = function () { V.openIn('bloodmedia'); };
       panel.appendChild(go);
-      panel.hidden = false;
+      showPanel();
     });
   }
 
@@ -339,7 +352,235 @@
       c.toBlob(function (b) { BloodFlow.files.saveAs(b, { name: it.name.replace(/\.[^.]+$/, '') + ' ' + Math.floor(v.currentTime) + 's.png', types: [{ name: 'PNG picture', extensions: ['png'] }] }).then(function (d) { if (d) GA().toast('Saved ' + d.name); }); }, 'image/png');
     };
     panel.appendChild(frame);
-    panel.hidden = false;
+    soundPanel(it, v, panel);
+    showPanel();
+  }
+
+  // ------------------------------------------------------------------ sound from another file
+  var SOUND_TYPES = ['audio/*', '.ac3', '.eac3', '.ec3', '.dts', '.thd', '.mlp', '.mka', '.m4a', '.aac', '.flac', '.opus', '.ogg', '.wav', '.mp3', '.wv', '.ape', '.tta', '.mkv', '.mp4', '.mov', '.webm'];
+  var CODECS = { ac3: 'Dolby Digital (AC-3)', eac3: 'Dolby Digital Plus (E-AC-3)', dts: 'DTS', dca: 'DTS', truehd: 'Dolby TrueHD', mlp: 'MLP', aac: 'AAC', mp3: 'MP3', mp3float: 'MP3', mp2: 'MP2', flac: 'FLAC', opus: 'Opus', vorbis: 'Vorbis', alac: 'Apple Lossless', wavpack: 'WavPack', ape: "Monkey's Audio", tta: 'True Audio', amrnb: 'AMR', amrwb: 'AMR-WB' };
+  function abs(u) { try { return new URL(u, location.href).href; } catch (e) { return u; } }
+  function stemOf(n) { return String(n || '').replace(/\.[^.]+$/, '').toLowerCase(); }
+  function dirOf(it) { return it.path ? it.path.replace(/[^/]*$/, '') : (it.folder || ''); }
+  /** One name starts with the other, then ends or goes on after . _ - a space or a bracket. */
+  function related(a, b) {
+    if (a.length > b.length) { var t = a; a = b; b = t; }
+    return a.length >= 2 && b.indexOf(a) === 0 && (b.length === a.length || /[.\s_\-([]/.test(b.charAt(a.length)));
+  }
+  /** Sound files in the video's folder, those named like the video first. */
+  function soundsNear(it) {
+    var d = dirOf(it), s = stemOf(it.name), out = [];
+    ((it.src && it.src.items) || []).forEach(function (a) {
+      if (a === it || a.type !== 'audio' || dirOf(a) !== d) return;
+      var as = stemOf(a.name);
+      out.push({ item: a, name: a.name, rank: as === s ? 0 : related(as, s) ? 1 : 2 });
+    });
+    out.sort(function (a, b) { return a.rank - b.rank || a.name.localeCompare(b.name); });
+    return out.slice(0, 40);
+  }
+  function clock(t) { t = Math.max(0, Math.round(t || 0)); var h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = t % 60; return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x; }
+  function describeSound(inf) {
+    if (!inf) return '';
+    var ch = inf.channels, parts = [];
+    if (!inf.native) parts.push(CODECS[inf.codec] || String(inf.codec || '').toUpperCase());
+    if (ch) parts.push(ch === 1 ? 'mono' : ch === 2 ? 'stereo' : ch === 6 ? '5.1 (played as stereo)' : ch === 8 ? '7.1 (played as stereo)' : ch + ' channels (played as stereo)');
+    if (inf.duration > 0) parts.push(clock(inf.duration));
+    return parts.join(' · ');
+  }
+  var soundMemory = null;
+  function sounds() {
+    if (!soundMemory) soundMemory = Promise.resolve(BloodFlow.storage.get('sounds', {})).then(function (m) { return m && typeof m === 'object' ? m : {}; }, function () { return {}; });
+    return soundMemory;
+  }
+  function soundKey(it) { return (it.src ? it.src.id : '') + '|' + (it.path || ((it.folder || '') + it.name)); }
+  function rememberSound(it, rec) {
+    sounds().then(function (m) {
+      var k = soundKey(it);
+      delete m[k];
+      if (rec) m[k] = rec;
+      var keys = Object.keys(m);
+      if (keys.length > 300) delete m[keys[0]];
+      BloodFlow.storage.set('sounds', m);
+    });
+  }
+  /**
+   * Sound: the video's own, a sound file next to it (an .ac3 with the same name …) or any file
+   * chosen; played in step with the picture, with an offset and a volume. Kept per video.
+   */
+  function soundPanel(it, v, panel) {
+    if (!root.AudioTrack) return;
+    panel.appendChild(el('h4', '', 'Sound'));
+    var sel = document.createElement('select');
+    sel.className = 'wide';
+    sel.id = 'v-sound';
+    sel.setAttribute('aria-label', 'Sound');
+    panel.appendChild(sel);
+    var state = el('p', 'muted small v-sound-state', '');
+    panel.appendChild(state);
+    var near = soundsNear(it), picked = [], track = null, cur = '', set = { offset: 0, volume: 1 };
+    // offset: + plays the sound earlier, - later
+    var offBox = el('div', 'slider'), offLab = el('span', 'small', ''), off = document.createElement('input');
+    off.type = 'range'; off.min = -10; off.max = 10; off.step = 0.05; off.value = 0; off.id = 'v-sound-offset';
+    var fine = el('div', 'row'), minus = el('button', 'bf-btn', '−0.05 s'), plus = el('button', 'bf-btn', '+0.05 s'), zero = el('button', 'bf-btn', 'Reset');
+    fine.appendChild(minus); fine.appendChild(plus); fine.appendChild(zero);
+    offBox.appendChild(offLab); offBox.appendChild(off); offBox.appendChild(fine);
+    var volBox = el('div', 'slider'), volLab = el('span', 'small', ''), vol = document.createElement('input');
+    vol.type = 'range'; vol.min = 0; vol.max = 1; vol.step = 0.01; vol.value = 1; vol.id = 'v-sound-volume';
+    volBox.appendChild(volLab); volBox.appendChild(vol);
+    panel.appendChild(offBox); panel.appendChild(volBox);
+    var showSet = function () {
+      var o = Math.round(set.offset * 100) / 100;
+      offLab.textContent = o === 0 ? 'Sound in step with the picture' : 'Sound ' + Math.abs(o).toFixed(2) + ' s ' + (o > 0 ? 'earlier' : 'later');
+      off.value = o;
+      volLab.textContent = 'Volume ' + Math.round(set.volume * 100) + ' %';
+      vol.value = set.volume;
+      offBox.hidden = volBox.hidden = !cur;
+    };
+    var opt = function (parent, value, label) { var o = document.createElement('option'); o.value = value; o.textContent = label; parent.appendChild(o); };
+    var fill = function () {
+      sel.textContent = '';
+      opt(sel, '', 'Sound of the video');
+      if (near.length) {
+        var g = document.createElement('optgroup');
+        g.label = 'In the same folder';
+        near.forEach(function (n, i) { opt(g, 'n' + i, n.name + (n.rank === 0 ? ' (same name)' : '')); });
+        sel.appendChild(g);
+      }
+      if (picked.length) {
+        var g2 = document.createElement('optgroup');
+        g2.label = 'Chosen';
+        picked.forEach(function (d, i) { opt(g2, 'p' + i, d.name); });
+        sel.appendChild(g2);
+      }
+      opt(sel, 'pick', 'Choose a file…');
+      sel.value = cur;
+    };
+    var sourceOf = function (value) {
+      if (value.charAt(0) === 'n') { var a = near[+value.slice(1)].item; return { url: abs(GA().mediaUrl(a)), fetchUrl: abs(a.url), name: a.name, size: a.size }; }
+      var d = picked[+value.slice(1)];
+      return { url: abs(d.stream || d.url), fetchUrl: abs(d.url), name: d.name, size: d.size, doc: d };
+    };
+    var save = function () {
+      if (!cur) { rememberSound(it, null); return; }
+      var s = sourceOf(cur);
+      rememberSound(it, { name: s.name, path: s.doc ? s.doc.path || null : null, offset: set.offset, volume: set.volume });
+    };
+    var use = function (value) {
+      if (track) { track.stop(); track = null; }
+      V.soundTrack = null;
+      cur = value;
+      showSet();
+      state.textContent = '';
+      if (!value) return;
+      var s = sourceOf(value);
+      state.textContent = 'Opening ' + s.name + '…';
+      var t = track = V.soundTrack = root.AudioTrack.attach(v, s, { offset: set.offset, volume: set.volume, onState: function (txt) { if (track === t) state.textContent = txt; } });
+      t.ready.then(function (inf) {
+        if (track !== t) return;
+        var text = describeSound(inf);
+        if (inf && inf.duration > 0 && v.duration > 0 && Math.abs(inf.duration - v.duration) > 2) text += ' · ' + clock(Math.abs(inf.duration - v.duration)) + (inf.duration > v.duration ? ' longer' : ' shorter') + ' than the video';
+        state.textContent = text;
+      }, function (e) {
+        if (track !== t) return;
+        track = null;
+        state.textContent = 'This sound cannot be played: ' + (e.message || e);
+      });
+    };
+    sel.onchange = function () {
+      var value = sel.value;
+      if (value !== 'pick') { use(value); save(); return; }
+      sel.value = cur;
+      BloodFlow.files.pick({ accept: SOUND_TYPES, title: 'Choose the sound for ' + it.name }).then(function (list) {
+        var d = list && list[0];
+        if (!d || V.item !== it) return;
+        picked.push(d);
+        if (BloodFlow.files.remember) Promise.resolve(BloodFlow.files.remember(d)).catch(function () { /* app 1.2.0 */ });
+        cur = 'p' + (picked.length - 1);
+        fill();
+        use(cur);
+        save();
+      }).catch(function (e) { GA().toast(e.message || String(e), true); });
+    };
+    off.oninput = function () { set.offset = +off.value; showSet(); if (track) track.setOffset(set.offset); };
+    off.onchange = save;
+    var nudge = function (d) { set.offset = Math.max(-10, Math.min(10, Math.round((set.offset + d) * 100) / 100)); showSet(); if (track) track.setOffset(set.offset); save(); };
+    minus.onclick = function () { nudge(-0.05); };
+    plus.onclick = function () { nudge(0.05); };
+    zero.onclick = function () { nudge(-set.offset); };
+    vol.oninput = function () { set.volume = +vol.value; showSet(); if (track) track.setVolume(set.volume); };
+    vol.onchange = save;
+    // the video's own volume control sets the chosen sound's volume (the video itself stays silent)
+    var onVolume = function () {
+      if (!track || v.muted) return;
+      set.volume = v.volume;
+      track.setVolume(set.volume);
+      v.muted = true;
+      showSet();
+      save();
+    };
+    v.addEventListener('volumechange', onVolume);
+    cleanup.unshift(function () { v.removeEventListener('volumechange', onVolume); if (track) track.stop(); track = null; V.soundTrack = null; });
+    fill();
+    showSet();
+    // the sound chosen for this video before
+    sounds().then(function (m) {
+      var rec = m[soundKey(it)];
+      if (!rec || V.item !== it || cur) return null;
+      set.offset = +rec.offset || 0;
+      set.volume = rec.volume === undefined || rec.volume === null ? 1 : +rec.volume;
+      for (var i = 0; i < near.length; i++) if (near[i].name === rec.name) return 'n' + i;
+      if (!rec.path || !BloodFlow.files.remembered) return null;
+      return Promise.resolve(BloodFlow.files.remembered()).then(function (docs) {
+        var d = (docs || []).filter(function (x) { return !x.folder && x.path === rec.path; })[0];
+        if (!d) return null;
+        picked.push(d);
+        return 'p' + (picked.length - 1);
+      }, function () { return null; });
+    }).then(function (value) {
+      if (!value || V.item !== it || cur) { showSet(); return; }
+      cur = value;
+      fill();
+      use(value);
+    });
+  }
+  V._sound = { soundsNear: soundsNear, related: related, describe: describeSound };
+
+  /** Sound the system cannot play (AC-3, DTS, TrueHD, Monkey's Audio …), decoded by FFmpeg. */
+  function decodedPlayer(it, box, a, wave) {
+    if (!root.AudioTrack) return Promise.reject(new Error(''));
+    a.hidden = true;
+    wave.hidden = true;
+    var c = root.AudioTrack.clock();
+    var bar = el('div', 'v-player'), btn = el('button', 'iconbtn'), seek = document.createElement('input'), time = el('span', 'time', '');
+    btn.id = 'v-decoded-play';
+    btn.setAttribute('aria-label', 'Play');
+    seek.type = 'range'; seek.min = 0; seek.max = 1; seek.step = 0.01; seek.value = 0; seek.id = 'v-decoded-seek';
+    bar.appendChild(btn); bar.appendChild(seek); bar.appendChild(time);
+    var note = el('p', 'muted small', 'Decoding…');
+    box.appendChild(bar); box.appendChild(note);
+    var dragging = false;
+    var show = function () {
+      btn.innerHTML = '<svg class="ic"><use href="#' + (c.paused ? 'i-play' : 'i-pause') + '"/></svg>';
+      if (!dragging) seek.value = c.currentTime;
+      time.textContent = clock(c.currentTime) + ' / ' + clock(c.duration);
+    };
+    btn.onclick = function () { if (c.paused) c.play(); else c.pause(); show(); };
+    seek.oninput = function () { dragging = true; time.textContent = clock(+seek.value) + ' / ' + clock(c.duration); };
+    seek.onchange = function () { dragging = false; c.currentTime = +seek.value; show(); };
+    ['play', 'pause', 'timeupdate', 'ended', 'seeked'].forEach(function (n) { c.addEventListener(n, show); });
+    var t = root.AudioTrack.attach(c, { url: abs(GA().mediaUrl(it)), fetchUrl: abs(it.url), name: it.name, size: it.size }, { decode: true, noDrift: true, onState: function (txt) { note.textContent = txt; } });
+    c.track = t;
+    cleanup.push(function () { t.stop(); c.stop(); });
+    return t.ready.then(function (inf) {
+      c.duration = inf.duration || 0;
+      seek.max = c.duration || 1;
+      it.duration = c.duration;
+      info(it);
+      note.textContent = describeSound(inf);
+      show();
+      c.play();
+      show();
+    });
   }
   function audioView(it) {
     var box = el('div', 'v-audio');
@@ -351,7 +592,12 @@
     var a = document.createElement('audio');
     a.controls = true; a.autoplay = true;
     a.onloadedmetadata = function () { it.duration = a.duration; info(it); };
-    var failed = function () { box.appendChild(el('p', 'muted', 'This sound cannot be played on this device (.' + it.ext + ').')); };
+    var failed = function () {
+      if (V.item !== it) return;
+      decodedPlayer(it, box, a, wave).catch(function (e) {
+        if (V.item === it) box.appendChild(el('p', 'muted', 'This sound cannot be played on this device (.' + it.ext + '). ' + (e && e.message ? e.message : '')));
+      });
+    };
     a.onerror = function () {
       a.onerror = failed;
       GA().mediaFallback(it).then(function (u) { if (V.item === it) { a.src = u; a.play().catch(function () { /* paused */ }); } }, failed);
@@ -452,7 +698,7 @@
       }).then(function (d) { if (d) GA().toast('Saved ' + d.name); }).catch(function (e) { GA().toast('Could not convert: ' + (e.message || e), true); }).then(function () { go.disabled = false; });
     };
     var row = el('div', 'row'); row.appendChild(fmt); row.appendChild(go); panel.appendChild(row);
-    panel.hidden = false;
+    showPanel();
   }
 
   // ------------------------------------------------------------------ details
@@ -533,6 +779,7 @@
     $('v-prev').onclick = function () { V.next(-1); };
     $('v-next').onclick = function () { V.next(1); };
     $('v-info-btn').onclick = function () { $('v-info').hidden = !$('v-info').hidden; };
+    $('v-panel-btn').onclick = function () { V.panelOpen = $('v-panel').hidden; showPanel(); };
     $('v-play').onclick = V.toggleSlideshow;
     $('v-turn').onclick = function () { if (V.zoom && V.zoom.turn) V.zoom.turn(); };
     $('v-fit').onclick = function () { if (V.zoom) V.zoom.fit(); };
@@ -547,6 +794,7 @@
       else if (k === 'Home') V.show(0);
       else if (k === 'End') V.show(items().length - 1);
       else if (k === 'i') $('v-info').hidden = !$('v-info').hidden;
+      else if (k === 'p' && !$('v-panel-btn').hidden) $('v-panel-btn').click();
       else if (k === 'r' && V.zoom && V.zoom.turn) V.zoom.turn();
       else if (k === '0' && V.zoom) V.zoom.fit();
       else if (k === '1' && V.zoom && V.zoom.actual) V.zoom.actual();

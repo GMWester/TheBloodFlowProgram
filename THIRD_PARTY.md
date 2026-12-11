@@ -2,7 +2,7 @@
 
 This module is licensed under the GNU GPL v2.0 (see `LICENSE`). It includes the following
 software under GPL-compatible licenses, minified; their notices are reproduced here. UTIF.js normally contains a JPEG decoder from pdf.js
-(Apache-2.0); it is left out, and JPEG-compressed TIFF files are decoded by the operating system.
+(Apache-2.0); it is left out, and JPEG-compressed TIFF files are decoded with the web view's own JPEG decoder.
 
 ## fflate (`lib/fflate.js`)
 
@@ -204,3 +204,18 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF 
 IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
 OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## FFmpeg 7.1 (`lib/ffaudio.js`)
+
+GNU Lesser General Public License, version 2.1 or later (the full text is in
+`wasm/COPYING.LGPLv2.1`). Copyright (c) 2000-2024 the FFmpeg developers.
+
+`lib/ffaudio.js` is FFmpeg's libavformat, libavcodec, libswresample and libavutil (audio
+demuxers, parsers and decoders only; no GPL or non-free parts) with the small wrapper
+`wasm/ffa_wasm.c` (GPL-2.0-only, part of this module), compiled to WebAssembly with
+Emscripten 3.1.6 by `wasm/build.sh`. FFmpeg is unmodified: tag `n7.1` (commit
+b08d7969c550a804a59511c7b83f2dd8cc0499b8) of https://github.com/FFmpeg/FFmpeg, also at
+https://ffmpeg.org/releases/ffmpeg-7.1.tar.xz. To use another FFmpeg build, run `wasm/build.sh`
+with its source and replace `lib/ffaudio.js`. It decodes, among others, Dolby Digital (AC-3),
+Dolby Digital Plus (E-AC-3), DTS and Dolby TrueHD; some countries may have patents on such
+formats.
