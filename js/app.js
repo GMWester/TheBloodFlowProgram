@@ -4,7 +4,7 @@
  */
 (function (root) {
   'use strict';
-  var F = root.Formats, VERSION = '1.1.0';
+  var F = root.Formats, VERSION = '1.1.1';
   F.VERSION = VERSION;
   var $ = function (id) { return document.getElementById(id); };
   var items = [], seq = 0, busy = false, mobile = false;

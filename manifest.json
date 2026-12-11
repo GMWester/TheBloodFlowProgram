@@ -1,7 +1,7 @@
 {
   "id": "bloodconvert",
   "name": "BloodConvert",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Converts pictures between formats, one or many at once: any picture (PNG, JPEG, GIF, WebP, BMP, ICO, SVG, AVIF, TIFF, TGA, PSD, QOI, EXR, HDR, PCX, PNM, JPEG XL, JPEG XR, BloodGraphics .bgsi drawings; HEIC and camera RAW with the system's help) into JPEG XL or JPEG XR, lossless or lossy, or into PNG, WebP, JPEG or vector .bgsi drawings. Checks every result pixel for pixel and saves them one by one or in a .zip.",
   "entry": "index.html",
   "icon": "icon.svg",
