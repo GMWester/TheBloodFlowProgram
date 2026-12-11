@@ -12,6 +12,9 @@
  * into shapes, so diagonal staircases become straight slanted edges when you zoom in.
  *
  * "Exact squares" keeps every pixel as a square (no diagonal links): a lossless copy.
+ * "Smooth" pictures (opts.mode 'smooth', opts.tol) are made by lib/smooth.js instead: triangles
+ * whose corners carry the pixels' colours and blend between them, so zooming in never shows a
+ * pixel; the result is { width, height, smooth: true, sm, rt, stats }.
  * "Smooth" relaxes the shared edges between colours (both neighbours move together, so no
  * gaps appear). Colours can be reduced first (median cut) for photos.
  *
@@ -592,6 +595,17 @@
     root.onmessage = function (e) {
       var m = e.data;
       try {
+        if (m.opts && m.opts.mode === 'smooth') {
+          // smooth shapes (lib/smooth.js): triangles with blended corners on the pixel centres
+          if (!root.BSmooth) importScripts('../lib/smooth.js');
+          var t0 = Date.now(), en = root.BSmooth.encode(m.data, m.width, m.height, { tol: m.opts.tol || 0, progress: function (f) { root.postMessage({ id: m.id, progress: f }); } });
+          var far = new Uint32Array(en.rt.far.size * 2), fi = 0;
+          en.rt.far.forEach(function (v, k) { far[fi++] = k; far[fi++] = v; });
+          var sres = { width: m.width, height: m.height, smooth: true, sm: en.sm, rt: { ring: en.rt.ring, split: en.rt.split, far: far },
+            stats: { smooth: true, corners: en.sm.nv, tol: en.sm.tol, exact: en.sm.tol === 0, ms: Date.now() - t0 } };
+          root.postMessage({ id: m.id, result: sres }, [en.sm.bits.buffer, en.sm.res.buffer, en.rt.ring.buffer, en.rt.split.buffer, far.buffer]);
+          return;
+        }
         var res = convert({ width: m.width, height: m.height, data: m.data }, Object.assign({}, m.opts, {
           onProgress: function (f) { root.postMessage({ id: m.id, progress: f }); }
         }));

@@ -12,6 +12,7 @@
   <script src="lib/geom.js"></script>
   <script src="lib/bfdoc.js"></script>
   <script src="lib/symmetry.js"></script>
+  <script src="lib/smooth.js"></script>
   <script src="lib/bgsi.js"></script>
   <script src="js/decoders.js"></script>
   <script src="js/formats.js"></script>
@@ -59,9 +60,7 @@
       </div>
       <label class="field" id="f-quality"><span>Quality <em id="o-quality-v">90</em></span><input type="range" id="o-quality" min="1" max="100" value="90"></label>
       <label class="field" id="f-effort"><span>Effort <em id="o-effort-v">7</em></span><input type="range" id="o-effort" min="1" max="9" value="7"><small class="muted">Higher: smaller files, slower.</small></label>
-      <label class="field" id="f-look"><span>Shapes</span><select id="o-look">
-        <option value="detailed">256 colours</option><option value="balanced">64 colours</option><option value="poster">16 colours</option>
-      </select></label>
+      <label class="field" id="f-look"><span>Shapes</span><select id="o-look"></select></label>
       <label class="field"><span>Size</span><select id="o-scale">
         <option value="0.25">25%</option><option value="0.5">50%</option><option value="1" selected>100% (as it is)</option><option value="2">200%</option><option value="4">400%</option>
       </select><small class="muted">Drawings (.bgsi) stay sharp at any size.</small></label>

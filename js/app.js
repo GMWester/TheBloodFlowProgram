@@ -4,12 +4,15 @@
  */
 (function (root) {
   'use strict';
-  var F = root.Formats, VERSION = '1.0.0';
+  var F = root.Formats, VERSION = '1.1.0';
   F.VERSION = VERSION;
   var $ = function (id) { return document.getElementById(id); };
   var items = [], seq = 0, busy = false, mobile = false;
   var ACCEPT = ['image/*', '.bgsi', '.jxl', '.jxr', '.wdp', '.hdp', '.tif', '.tiff', '.tga', '.psd', '.exr', '.hdr', '.qoi', '.pcx', '.pbm', '.pgm', '.ppm', '.pnm', '.pam', '.pfm', '.heic', '.heif', '.avif', '.dng', '.cr2', '.cr3', '.nef', '.arw', '.orf', '.rw2', '.raf'];
-  var opts = { format: 'jxl', mode: 'lossless', quality: 90, effort: 7, look: 'detailed', scale: 1, alpha: true, background: '#ffffff', check: true };
+  var opts = { format: 'jxl', mode: 'lossless', quality: 90, effort: 7, look: 'smooth', scale: 1, alpha: true, background: '#ffffff', check: true };
+  // shapes of drawings (.bgsi): smooth (colours blend, no pixels when zoomed in) or flat colours
+  var LOOKS_LOSSLESS = [['smooth', 'Smooth: no pixels when zoomed in'], ['exact', 'Flat colour squares (exact pixels)']];
+  var LOOKS_LOSSY = [['smooth', 'Smooth, fine'], ['smoothLight', 'Smooth, smaller file'], ['detailed', 'Flat, 256 colours'], ['balanced', 'Flat, 64 colours'], ['poster', 'Flat, 16 colours']];
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   function icon(name) { var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'ic'); var u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#i-' + name); s.appendChild(u); return s; }
@@ -40,10 +43,16 @@
     document.querySelectorAll('input[name=mode]').forEach(function (r) { r.checked = r.value === (ll ? 'lossless' : 'lossy'); });
     $('o-mode-note').textContent = ll
       ? (f.vector ? 'Exact colours: identical to the picture at 1:1, every pixel.' : 'Every pixel stays exactly as it is.')
-      : (f.vector ? 'Fewer colours: simpler shapes, smaller files.' : 'Smaller files; at quality 90 most people see no difference.');
+      : (f.vector ? 'Close to the picture: fewer corners or colours, smaller files.' : 'Smaller files; at quality 90 most people see no difference.');
     $('f-quality').hidden = ll || f.vector;
     $('f-effort').hidden = !f.effort;
-    $('f-look').hidden = !f.vector || ll;
+    $('f-look').hidden = !f.vector;
+    if (f.vector) {
+      var list = ll ? LOOKS_LOSSLESS : LOOKS_LOSSY, sel = $('o-look');
+      sel.textContent = '';
+      list.forEach(function (o) { var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; sel.appendChild(op); });
+      if (!list.some(function (o) { return o[0] === opts.look; })) opts.look = ll ? (opts.look && opts.look.indexOf('smooth') === 0 ? 'smooth' : 'exact') : (opts.look === 'exact' ? 'detailed' : 'smooth');
+    }
     $('f-alpha').hidden = !f.alpha;
     $('f-bg').hidden = f.alpha && opts.alpha;
     $('o-quality').value = opts.quality; $('o-quality-v').textContent = opts.quality;

@@ -212,7 +212,7 @@
     { id: 'png', name: 'PNG', ext: 'png', modes: ['lossless'], alpha: true, note: 'Lossless and opens everywhere.' },
     { id: 'webp', name: 'WebP', ext: 'webp', modes: ['lossless', 'lossy'], alpha: true, available: canWebp, note: 'Small, opens in browsers and most programs.' },
     { id: 'jpeg', name: 'JPEG', ext: 'jpg', modes: ['lossy'], alpha: false, note: 'Opens everywhere; no transparency (the background colour fills it).' },
-    { id: 'bgsi', name: 'BloodGraphics drawing (.bgsi)', ext: 'bgsi', modes: ['lossless', 'lossy'], alpha: true, vector: true, note: 'Vector shapes that stay sharp when zoomed; with exact colours identical to the picture at 1:1.' }
+    { id: 'bgsi', name: 'BloodGraphics drawing (.bgsi)', ext: 'bgsi', modes: ['lossless', 'lossy'], alpha: true, vector: true, note: 'Vector shapes instead of pixels: smooth shapes whose colours blend (zooming in never shows a pixel), or flat colour shapes. Lossless ones are identical to the picture at 1:1.' }
   ];
   F.format = function (id) { return F.FORMATS.filter(function (f) { return f.id === id; })[0]; };
   /** cjxl's mapping from a 0..100 quality to a JPEG XL distance (90 = distance 1, visually lossless). */
@@ -239,7 +239,9 @@
   var convWorker = null, convSeq = 0;
   /** Vector shapes from the pixels (the BloodGraphics converter, in its worker). */
   function toDrawing(img, opts, name) {
-    var LOOKS = { exact: { colors: 0, smooth: 0, minArea: 0 }, detailed: { colors: 256, smooth: 1, minArea: 4 }, balanced: { colors: 64, smooth: 1, minArea: 8 }, poster: { colors: 16, smooth: 2, minArea: 16 } };
+    var LOOKS = { exact: { colors: 0, smooth: 0, minArea: 0 }, detailed: { colors: 256, smooth: 1, minArea: 4 }, balanced: { colors: 64, smooth: 1, minArea: 8 }, poster: { colors: 16, smooth: 2, minArea: 16 },
+      // smooth pictures (lib/smooth.js): tol = colour levels a pixel may move to save corners
+      smoothExact: { mode: 'smooth', tol: 0 }, smooth: { mode: 'smooth', tol: 4 }, smoothLight: { mode: 'smooth', tol: 8 } };
     var look = LOOKS[opts.look] || LOOKS.exact;
     convWorker = convWorker || new Worker('js/convert-core.js');
     var id = ++convSeq, data = new Uint8ClampedArray(img.data);
@@ -251,13 +253,13 @@
         if (m.error) reject(new Error(m.error)); else resolve(m.result);
       };
       convWorker.onerror = function (e) { convWorker = null; reject(new Error(e.message || 'The converter stopped')); };
-      convWorker.postMessage({ id: id, width: img.width, height: img.height, data: data, opts: { mode: 'linked', colors: look.colors, smooth: look.smooth, minArea: look.minArea } }, [data.buffer]);
+      convWorker.postMessage({ id: id, width: img.width, height: img.height, data: data, opts: look.mode === 'smooth' ? { mode: 'smooth', tol: look.tol } : { mode: 'linked', colors: look.colors, smooth: look.smooth, minArea: look.minArea } }, [data.buffer]);
     }).then(function (res) {
       var B = root.BGSI, doc = B.newDoc({ widthPx: res.width, heightPx: res.height, background: null, title: name || 'Picture' });
       doc.meta.source = 'picture';
       doc.layers[0].name = name || 'Picture';
-      var it = B.mosaicFrom(doc, res, 1, name || 'Picture');
-      if (look.colors === 0 && res.stats && res.stats.exact) B.seedPixels(it.m, img);
+      var it = res.smooth ? B.smoothFrom(doc, res, 1, name || 'Picture') : B.mosaicFrom(doc, res, 1, name || 'Picture');
+      if (!res.smooth && look.colors === 0 && res.stats && res.stats.exact) B.seedPixels(it.m, img);
       doc.layers[0].items.push(it);
       return B.saveAsync(doc, { module: 'BloodConvert ' + (F.VERSION || '') }).then(function (bytes) { B.forget(doc); return bytes; });
     });
@@ -282,7 +284,12 @@
       case 'png': { var c3 = copy(); return codec('encode-png', { img: c3, alpha: keepAlpha }, [c3.data.buffer]); }
       case 'webp': return viaCanvas(src, 'image/webp', lossless ? 1 : q / 100);
       case 'jpeg': return viaCanvas(src, 'image/jpeg', q / 100);
-      case 'bgsi': return toDrawing(src, { look: lossless ? 'exact' : opts.look || 'detailed', onProgress: opts.onProgress }, opts.name);
+      case 'bgsi': {
+        // smooth or flat shapes; lossless keeps every pixel's colour at 1:1
+        var smooth = !opts.look || opts.look.indexOf('smooth') === 0;
+        var lk = lossless ? (smooth ? 'smoothExact' : 'exact') : smooth ? (opts.look === 'smoothLight' ? 'smoothLight' : 'smooth') : opts.look || 'detailed';
+        return toDrawing(src, { look: lk, onProgress: opts.onProgress }, opts.name);
+      }
     }
     return Promise.reject(new Error('Unknown format ' + id));
   };

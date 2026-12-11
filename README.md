@@ -14,8 +14,10 @@ and other formats the web view cannot read are decoded by the operating system (
   (quality 1–100; 90 is visually lossless). Effort 1–9 trades speed for size.
 - **JPEG XR** (.jxr): lossless or lossy, with transparency.
 - **PNG** (lossless), **WebP** (lossless or lossy, where the device can write it), **JPEG**.
-- **BloodGraphics drawing (.bgsi)**: vector shapes; with exact colours identical to the picture
-  at 1:1, or simpler shapes with 256, 64 or 16 colours.
+- **BloodGraphics drawing (.bgsi)**: vector shapes. *Smooth* (the default): triangles whose
+  corners carry the pixels' colours and blend between them, so zooming in never shows a pixel;
+  lossless is identical to the picture at 1:1, lossy *fine* or *smaller file* merges even areas.
+  *Flat colours*: exact pixel squares (lossless) or simpler shapes with 256, 64 or 16 colours.
 
 Transparency is kept (or filled with a background colour you choose), pictures can be scaled, and
 every result is read back and checked: lossless results are confirmed pixel for pixel, lossy ones
