@@ -143,7 +143,24 @@
     // the drawing or model itself; its file preview (a film frame) if it cannot be read
     if (it.type === 'model') return model3d(it).catch(function (e) { if (it.ext === 'bgmm') return preview(); throw e; });
     if (it.ext === 'bgsi') {
-      return fetch(it.url).then(function (r) { return r.arrayBuffer(); }).then(function (ab) { var c = drawDoc(root.BGSI.load(new Uint8Array(ab)).doc); return save(it, c, c.width, c.height); }).catch(preview);
+      return fetch(it.url).then(function (r) { return r.arrayBuffer(); }).then(function (ab) {
+        var u8 = new Uint8Array(ab);
+        // drawn small in the worker: big drawings never come to the page for their thumbnail
+        var here = function () {
+          return (root.BGSI.loadAsync ? root.BGSI.loadAsync(u8) : Promise.resolve(root.BGSI.load(u8))).then(function (o) {
+            var c = drawDoc(o.doc);
+            if (root.BGSI.forget) root.BGSI.forget(o.doc);
+            return c;
+          });
+        };
+        if (!root.BGSI.thumbAsync) return here();
+        return root.BGSI.thumbAsync(u8, SIZE).then(function (t) {
+          var c = document.createElement('canvas');
+          c.width = t.width; c.height = t.height;
+          c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(t.data.buffer, t.data.byteOffset, t.data.length), t.width, t.height), 0, 0);
+          return c;
+        }, function (e) { if (e && e.fallback) return here(); throw e; });
+      }).then(function (c) { return save(it, c, c.width, c.height); }).catch(preview);
     }
     return TH.picture(it).then(function (p) { return save(it, p.source, p.w, p.h); });
   }

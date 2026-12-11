@@ -175,7 +175,15 @@
   function vectorView(doc, opts) {
     opts = opts || {};
     var c = document.createElement('canvas'), ctx = c.getContext('2d'), W = doc.canvas.width, H = doc.canvas.height, channels = {};
-    var draw = function (cam) {
+    // one drawing per frame at most; big converted pictures sharpen as their tiles are made
+    var queued = false, gone = false;
+    var redraw = function () {
+      if (queued || gone || !camRef) return;
+      queued = true;
+      (root.requestAnimationFrame || setTimeout)(function () { queued = false; if (!gone && camRef) paint(camRef); });
+    };
+    cleanup.push(function () { gone = true; if (root.BGSI.forget) root.BGSI.forget(doc); });
+    var paint = function (cam) {
       var r = c.parentNode.getBoundingClientRect(), d = root.devicePixelRatio || 1;
       c.style.width = r.width + 'px'; c.style.height = r.height + 'px';
       if (c.width !== Math.round(r.width * d) || c.height !== Math.round(r.height * d)) { c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); }
@@ -186,10 +194,11 @@
       ctx.setTransform(s, 0, 0, s, tx, ty);
       if (!doc.canvas.background) { ctx.fillStyle = '#ffffff10'; ctx.fillRect(0, 0, W, H); }
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
-      root.BGSI.render(ctx, doc, { scale: s, channels: channels });
+      root.BGSI.render(ctx, doc, { scale: s, channels: channels, onRefine: redraw });
       ctx.restore();
       $('v-zoom').textContent = Math.round(cam.s * d * 100) + '%';
     };
+    var draw = function (cam) { camRef = cam; redraw(); };
     var camRef = null;
     var z = zoomable(c, W, H, { upscale: true, onView: function (cam) { camRef = cam; draw(cam); } });
     void z;
@@ -221,9 +230,13 @@
   }
   function drawingView(it, bytes) {
     var b = bytes ? Promise.resolve(bytes) : fetch(it.url).then(function (r) { return r.arrayBuffer(); }).then(function (ab) { return new Uint8Array(ab); });
+    message('Opening…');
     return b.then(function (u8) {
-      var o = root.BGSI.load(u8);
+      // unpacked in a worker: big converted pictures do not stop the gallery
+      return root.BGSI.loadAsync ? root.BGSI.loadAsync(u8) : root.BGSI.load(u8);
+    }).then(function (o) {
       if (V.item !== it) return;
+      stage.textContent = '';
       it.width = o.doc.canvas.width; it.height = o.doc.canvas.height;
       info(it);
       vectorView(o.doc);
