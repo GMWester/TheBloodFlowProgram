@@ -33,6 +33,13 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .ctl { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid var(--bf-border); border-radius: 12px; background: var(--bf-surface); color: var(--bf-text); font-size: 22px; font-weight: 600; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,.25); }
 .ctl[aria-pressed="true"] { color: #2f7ed8; border-color: #2f7ed8; }
 .ctl.follow { background: #2f7ed8; color: #fff; }
+.ctl.compass { position: relative; padding: 0; margin-bottom: 0.95rem; }
+.ctl.compass svg { width: 2.1rem; height: 2.1rem; transition: transform .12s linear; }
+.ctl.compass .north { fill: #e0302a; }
+.ctl.compass .south { fill: var(--bf-muted); }
+.ctl.compass .n { fill: #fff; font: 700 4.2px var(--bf-font, sans-serif); text-anchor: middle; dominant-baseline: middle; }
+.ctl.compass.heading { border-color: #2f7ed8; box-shadow: 0 0 0 2px #2f7ed8, 0 2px 10px rgba(0,0,0,.25); }
+.ctl.compass .deg { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 2px); font-size: 10px; font-weight: 700; color: var(--bf-text); background: var(--bf-surface); border: 1px solid var(--bf-border); border-radius: 6px; padding: 0 4px; white-space: nowrap; pointer-events: none; }
 .attribution { position: absolute; z-index: 3; left: 0.5rem; bottom: 0.375rem; padding: 0.125rem 0.5rem; border: 0; border-radius: 6px; background: color-mix(in srgb, var(--bf-surface) 85%, transparent); color: var(--bf-muted); font-size: 11px; cursor: pointer; }
 .scale { position: absolute; z-index: 3; right: 4.25rem; bottom: 0.5rem; padding: 0 0.375rem; border: 2px solid var(--bf-muted); border-top: 0; color: var(--bf-muted); font-size: 11px; text-align: center; background: color-mix(in srgb, var(--bf-surface) 70%, transparent); }
 

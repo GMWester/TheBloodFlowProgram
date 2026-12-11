@@ -36,7 +36,7 @@
         lastPush = Date.now();
         setTimeout(() => {
           try {
-            map.draw();
+            map.draw(true);
             BloodFlow.widgets.update('around-me', { title: 'Around you', subtitle: G.fmtCoord(pos.lat, pos.lon), image: $('map').toDataURL('image/png') });
           } catch { /* ignore */ }
         }, 1500);

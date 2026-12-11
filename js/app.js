@@ -56,8 +56,10 @@
       drawScale();
     },
     onSelection: (b) => { selection = b; if (panel === 'download') drawDownloadStats(); },
+    onRotate: (byUser) => { if (byUser && compassMode === 'heading') setCompassMode('free'); drawCompass(); },
   });
   let onMoveT = null;
+  window.__bleedingmaps = { map }; // for tests
   map.setView(view0.lon, view0.lat, view0.z);
   await OFF.init(map.world).catch((e) => BloodFlow.toast(`Country maps: ${e.message || e}`, { kind: 'error' }));
   OFF.onChange(() => { map.invalidate(); if (panel === 'areas') drawAreas(); if (panel === 'getmaps') drawGetMaps(); suggestMap(); });
@@ -79,6 +81,55 @@
 
   $('zin').addEventListener('click', () => map.zoomBy(2));
   $('zout').addEventListener('click', () => map.zoomBy(0.5));
+
+  // ------------------------------------------------------------------ compass
+  // The rose points to north on the map; tap: the map turns the way you face (heading up),
+  // tap again (or turned by hand, tap): north up. Under it: which way the phone faces.
+  let compassMode = 'north'; // 'north' | 'heading' | 'free'
+  let heading = null, stopCompass = null, turnAnim = 0;
+  const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  function drawCompass() {
+    $('compass-rose').style.transform = `rotate(${-map.bearing}deg)`;
+    $('compass').classList.toggle('heading', compassMode === 'heading');
+    const deg = $('compass-deg');
+    deg.hidden = heading === null;
+    if (heading !== null) deg.textContent = `${Math.round(heading) % 360}° ${DIRS[Math.round(heading / 45) % 8]}`;
+  }
+  function setCompassMode(m) { compassMode = m; drawCompass(); }
+  function turnTo(target) {
+    cancelAnimationFrame(turnAnim);
+    const from = map.bearing, diff = ((target - from + 540) % 360) - 180, t0 = performance.now();
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / 300), e = 1 - Math.pow(1 - k, 3);
+      map.setBearing(from + diff * e);
+      drawCompass();
+      if (k < 1) turnAnim = requestAnimationFrame(step);
+    };
+    turnAnim = requestAnimationFrame(step);
+  }
+  /** Start the phone's compass (asked from a tap on iPhone/iPad): the arrow at your location follows it. */
+  async function startCompass() {
+    if (stopCompass) return true;
+    // iPhone/iPad ask first (from this tap); other systems may answer without asking. Listen
+    // in any case, and tell only when nothing comes and it was refused.
+    const allowed = await BM.compass.ask();
+    if (!allowed) setTimeout(() => { if (heading === null) BloodFlow.toast('The compass was not allowed. Allow motion and orientation access for BloodFlow to see which way you face.', { kind: 'error' }); }, 3000);
+    stopCompass = BM.compass.watch((h) => {
+      heading = h;
+      if (location && !(location.speed > 2.5 && Number.isFinite(location.gpsHeading))) { location.heading = h; map.setOverlay('location', location); }
+      if (compassMode === 'heading') { cancelAnimationFrame(turnAnim); map.setBearing(h); }
+      drawCompass();
+    });
+    return true;
+  }
+  $('compass').addEventListener('click', async () => {
+    if (compassMode === 'heading' || map.bearing !== 0) { setCompassMode('north'); turnTo(0); return; }
+    if (!(await startCompass())) return;
+    setCompassMode('heading');
+    if (heading !== null) turnTo(heading);
+    else setTimeout(() => { if (heading === null && compassMode === 'heading') { setCompassMode('north'); BloodFlow.toast('No compass found on this device.'); } }, 2500);
+  });
+  drawCompass();
   $('attribution').addEventListener('click', () => BloodFlow.openUrl('https://www.openstreetmap.org/copyright'));
 
   // ------------------------------------------------------------------ banner
@@ -518,13 +569,16 @@
   }
   function onLocation(pos) {
     const first = !location;
-    location = { lat: pos.lat, lon: pos.lon, accuracy: pos.accuracy, heading: pos.heading };
+    // which way you face: the compass, or the GPS course while moving fast (driving, cycling)
+    const gpsHeading = Number.isFinite(pos.heading) ? pos.heading : null, speed = Number.isFinite(pos.speed) ? pos.speed : 0;
+    location = { lat: pos.lat, lon: pos.lon, accuracy: pos.accuracy, speed, gpsHeading, heading: speed > 2.5 && gpsHeading !== null ? gpsHeading : heading !== null ? heading : gpsHeading };
     map.setOverlay('location', location);
     if (follow || first) { const v = map.getView(); map.setView(location.lon, location.lat, first ? Math.max(v.z, 16) : v.z); if (first) setFollow(true); }
     if (directions.nav) navTick();
     pushWidget();
   }
   $('locate').addEventListener('click', async () => {
+    startCompass(); // from this tap: iPhone/iPad ask for the compass here
     if (!stopWatch && !manualLocation) { setFollow(true); await startLocation(); return; }
     if (location) { setFollow(true); map.setView(location.lon, location.lat, Math.max(map.getView().z, 16)); }
   });
@@ -552,7 +606,7 @@
     snapView.overlays.location = { lat: loc.lat, lon: loc.lon };
     snapView.setView(loc.lon, loc.lat, z);
     for (let i = 0; i < 30 && (snapView.tilesForDraw(), snapView.loading.size); i++) await new Promise((r) => setTimeout(r, 100));
-    snapView.draw();
+    snapView.draw(true);
     return snapView.canvas.toDataURL('image/png');
   }
 
