@@ -68,7 +68,8 @@ Thumbnails are made once and kept with the module, so the next start is instant.
   background worker and stay smooth to zoom and pan: their own pixels show at once, and the
   vector detail sharpens tile by tile when zoomed in. Their thumbnails are drawn in the worker
   too. Smooth pictures (BloodGraphics 1.2) show their blended triangles when zoomed in: no
-  pixel squares at any zoom.
+  pixel squares at any zoom. Drawings with zoom frames (BloodGraphics 1.3 infinite zoom) open,
+  with what is drawn deeper in as the fine detail it is.
 - **Video projects**: BloodMedia `.bmproj` files show their picture; open them in BloodMedia.
 
 BloodFlow opens files in BleedingGallery first. **Open in…** (the pen button) lists the other
