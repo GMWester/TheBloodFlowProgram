@@ -88,8 +88,8 @@ if (!manifest.includes('.IconDark')) {
 }
 // ------------------------------------------------------------------ opening files
 // 1.2.2 adds 3D files to the first filter, 1.2.4 pictures, videos and sound that phones do not
-// know by name (.jxl, .heic, .mkv, .ac3 ...): rebuild the block when it is an older one.
-if (manifest.includes('bloodflow-open-files') && !manifest.includes('.*\\\\.jxl')) {
+// know by name (.jxl, .heic, .mkv, .ac3, .rm, .mxf ...): rebuild the block when it is an older one.
+if (manifest.includes('bloodflow-open-files') && !manifest.includes('.*\\\\.wtv')) {
   manifest = manifest.replace(/\s*<!-- bloodflow-open-files:[\s\S]*?<\/intent-filter>\s*<intent-filter>[\s\S]*?<\/intent-filter>/, '');
 }
 if (!manifest.includes('bloodflow-open-files')) {
@@ -98,8 +98,9 @@ if (!manifest.includes('bloodflow-open-files')) {
   const ours = ['bgsi', 'bgmm', 'bmproj', 'glb', 'gltf', 'vrm', 'obj', 'stl', 'ply', 'fbx', 'dae', '3ds', '3mf', 'usdz', 'blend',
     'jxl', 'jxr', 'wdp', 'hdp', 'heic', 'heif', 'avif', 'psd', 'exr', 'hdr', 'tga', 'qoi', 'pcx', 'pnm', 'ppm', 'pgm', 'pbm', 'pam', 'pfm', 'dds',
     'dng', 'cr2', 'cr3', 'nef', 'arw', 'orf', 'rw2', 'raf',
-    'mkv', 'webm', 'avi', 'wmv', 'flv', 'ts', 'm2ts', 'mts', 'vob', 'ogv', 'mpg', 'mpeg', 'divx',
-    'ac3', 'eac3', 'ec3', 'dts', 'thd', 'mlp', 'mka', 'ape', 'wv', 'tta', 'opus'];
+    'mkv', 'webm', 'avi', 'wmv', 'asf', 'flv', 'f4v', 'ts', 'm2ts', 'mts', 'vob', 'ogv', 'mpg', 'mpeg', 'm2v', 'divx',
+    'rm', 'rmvb', 'mxf', 'dv', 'ivf', 'y4m', 'nut', 'bik', 'smk', 'wtv', 'gxf', 'h264', 'h265', 'hevc',
+    'ac3', 'eac3', 'ec3', 'dts', 'thd', 'mlp', 'mka', 'ape', 'wv', 'tta', 'opus', 'weba', 'oga', 'dsf', 'w64', 'ra'];
   const pathPatterns = (ext) => ['.*\\\\.', '.*\\\\..*\\\\.', '.*\\\\..*\\\\..*\\\\.'].map((p) => `<data android:pathPattern="${p}${ext}" />`).join('\n                ');
   const filters = `
             <!-- bloodflow-open-files: documents and media other apps hand to BloodFlow -->

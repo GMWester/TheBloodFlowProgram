@@ -13,12 +13,13 @@ pub const IMAGE_EXTS: &[&str] = &[
 pub const VIDEO_EXTS: &[&str] = &[
     "mp4", "m4v", "mov", "qt", "webm", "mkv", "avi", "wmv", "asf", "flv", "f4v", "ogv", "mpg", "mpeg", "mpe", "m1v",
     "m2v", "ts", "m2ts", "mts", "3gp", "3g2", "vob", "mxf", "divx", "rm", "rmvb", "dv", "y4m", "ivf", "h264", "h265",
-    "hevc", "av1", "mjpeg", "mjpg",
+    "hevc", "av1", "mjpeg", "mjpg", "nut", "bik", "smk", "wtv", "gxf",
 ];
 /// Audio.
 pub const AUDIO_EXTS: &[&str] = &[
     "mp3", "wav", "wave", "ogg", "oga", "opus", "flac", "aac", "m4a", "m4b", "wma", "aif", "aiff", "aifc", "mid",
-    "midi", "amr", "ac3", "eac3", "ape", "wv", "mka", "caf", "au", "snd", "spx", "dts", "tta",
+    "midi", "amr", "ac3", "eac3", "ape", "wv", "mka", "caf", "au", "snd", "spx", "dts", "tta", "ec3", "thd",
+    "mlp", "weba", "dsf", "w64", "ra",
 ];
 /// 3D models and scenes.
 pub const MODEL_EXTS: &[&str] = &[
@@ -131,6 +132,11 @@ pub fn for_ext(ext: &str) -> &'static str {
         "rm" | "rmvb" => "application/vnd.rn-realmedia",
         "dv" => "video/dv",
         "y4m" | "ivf" | "h264" | "h265" | "hevc" | "av1" | "mjpeg" | "mjpg" => "video/x-raw-stream",
+        "nut" => "video/x-nut",
+        "bik" => "video/vnd.radgamettools.bink",
+        "smk" => "video/vnd.radgamettools.smacker",
+        "wtv" => "video/x-ms-wtv",
+        "gxf" => "application/gxf",
         // audio
         "mp3" => "audio/mpeg",
         "wav" | "wave" => "audio/wav",
@@ -143,7 +149,12 @@ pub fn for_ext(ext: &str) -> &'static str {
         "aif" | "aiff" | "aifc" => "audio/aiff",
         "mid" | "midi" => "audio/midi",
         "amr" => "audio/amr",
-        "ac3" | "eac3" => "audio/ac3",
+        "ac3" | "eac3" | "ec3" => "audio/ac3",
+        "thd" | "mlp" => "audio/vnd.dolby.mlp",
+        "weba" => "audio/webm",
+        "dsf" => "audio/x-dsf",
+        "w64" => "audio/x-w64",
+        "ra" => "audio/vnd.rn-realaudio",
         "ape" => "audio/x-ape",
         "wv" => "audio/x-wavpack",
         "mka" => "audio/x-matroska",
@@ -263,5 +274,14 @@ mod tests {
         assert!(e.contains(&"png".to_string()) && e.contains(&"bgsi".to_string()));
         assert!(accept_extensions(&["*/*".into()]).is_empty());
         assert_eq!(accept_extensions(&["model/gltf-binary".into()]), vec!["glb".to_string()]);
+        // 1.2.4: videos and sound the gallery's own players read
+        for v in ["rmvb", "mxf", "nut", "bik", "wtv", "ts", "vob"] {
+            assert_eq!(kind_of(&format!("clip.{v}")), "video", "{v}");
+        }
+        for a in ["ec3", "thd", "mlp", "weba", "dsf", "w64", "ra"] {
+            assert_eq!(kind_of(&format!("sound.{a}")), "audio", "{a}");
+            assert_ne!(for_ext(a), "application/octet-stream", "{a}");
+        }
+        assert!(accept_extensions(&["audio/*".into()]).contains(&"thd".to_string()));
     }
 }

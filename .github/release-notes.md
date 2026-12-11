@@ -1,15 +1,14 @@
 The BloodFlow Program: a small app hub. Install it, then add the modules you need from **Library** inside the app.
 
-## What's new in 1.2.3
+## What's new in 1.2.4
 
-- **BloodFlow as the default app in one click:** Settings › Files › **Make BloodFlow the default** makes BloodFlow open every kind of file its modules handle (pictures, videos, music, 3D models and BloodFlow documents) on Windows, macOS and Linux. Windows protects types you once chose another app for: press **Set default** in the Windows page that opens. On Android, **Check all** shows which app opens each kind of file now and where to change it.
-- **Compass for modules:** modules may now read the phone's motion sensors, so BleedingMaps shows which way you face and has a compass.
-- **The whole phone in the gallery (Android):** with "All files" access BleedingGallery can read the phone's whole storage, memory cards, USB drives, other apps' media (Android/media, where messaging apps keep pictures) and the Recordings folder.
+- **Open more files with BloodFlow on Android:** JPEG XL (.jxl) and JPEG XR pictures, HEIC, camera RAW, Photoshop, EXR and other pictures, videos such as .mkv, .ts/.m2ts/.mts, .vob, .wmv, .flv, .rm/.rmvb, .mxf and .dv, and sound such as .ac3, .dts, .thd, .mka, .ape and .opus now offer BloodFlow in "Open with" and "Share", also when the app that hands them over does not know the type (89 extensions).
+- **More types on Windows, macOS, Linux and iPhone/iPad:** the same video and sound types (and more pictures on iPhone/iPad) can be opened with BloodFlow there too.
 - **Module updates (in Library):**
-  - **BleedingMaps 1.2**: much smoother moving and zooming, turn the map with two fingers, a compass (tap for heading up), the location arrow points where the phone faces, and restaurants, cafes, shops, banks, petrol stations, pharmacies and other places get their own icons.
-  - **BleedingGallery 1.3**: play a video with its sound from another file (for example `film.ac3` next to `film.mp4`) or any file you choose, in step through pause, seeking and speed, with an offset and a volume. Sound the system cannot play (AC-3, E-AC-3, DTS, TrueHD, Monkey's Audio, WavPack …) now plays. JPEG-compressed TIFF pictures open.
-  - **BloodGraphics 1.1** and BleedingGallery: big converted pictures (.bgsi) open, zoom and save much faster, and the files are 25–40 % smaller.
-  - **New: BloodConvert 1.0**: turn pictures of any format, also .bgsi drawings, into JPEG XL or JPEG XR (lossless or lossy), PNG, WebP, JPEG or .bgsi; many at once.
+  - **BleedingGallery 1.4**: its own video player for videos the phone or computer cannot play (HEVC, MPEG-2, Xvid/DivX, WMV, MPEG-TS, RealMedia, ProRes and more, also 10-bit H.264), using the device's video decoder where it can. Volume up to 500 % (with a warning above 200 %). The arrows fade away while you watch. On phones the video's options open below the video instead of over it.
+  - **BleedingMaps 1.3**: search for streets, addresses (street and house number), places, shops and stops anywhere in your downloaded maps, your saved places, coordinates, cities, countries and regions; each result has a directions button, and the Directions panel searches for the start and destination and finds the route at once.
+  - **BloodGraphics 1.2**: pictures and camera photos as smooth shapes (blended triangles) with no pixel squares however far you zoom in.
+  - **BloodConvert 1.1** and **BloodMedia 1.0.3**: the smooth pictures of BloodGraphics 1.2.
 
 ## Which file do I download?
 

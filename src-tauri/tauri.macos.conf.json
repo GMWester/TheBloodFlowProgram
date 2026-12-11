@@ -173,7 +173,12 @@
           "hevc",
           "av1",
           "mjpeg",
-          "mjpg"
+          "mjpg",
+          "nut",
+          "bik",
+          "smk",
+          "wtv",
+          "gxf"
         ],
         "name": "Video",
         "role": "Viewer",
@@ -212,7 +217,14 @@
           "snd",
           "spx",
           "dts",
-          "tta"
+          "tta",
+          "ec3",
+          "thd",
+          "mlp",
+          "weba",
+          "dsf",
+          "w64",
+          "ra"
         ],
         "name": "Audio",
         "role": "Viewer",

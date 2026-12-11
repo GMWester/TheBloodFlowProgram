@@ -147,7 +147,14 @@ widget-*.html      optional widget pages
 `fileTypes` (*app 1.2.0+*): document types the module owns. BloodFlow opens them when the user double-clicks them,
 registers them with Windows and Linux when the module is installed, and declares them in the macOS/iOS/Android
 builds (those need an app release to add a new type: add it to `src-tauri/tauri.macos.conf.json`,
-`tauri.ios.conf.json` and `scripts/prepare-android.mjs`).
+`tauri.ios.conf.json` and `scripts/prepare-android.mjs`). The same goes for `opens`: Windows and Linux
+expand `image/*`, `video/*`, `audio/*` and `model/*` with the extension lists in `src-tauri/src/mime.rs`
+(`IMAGE_EXTS` …), macOS and iOS declare those groups in their configs, and Android takes every MIME type of
+those groups plus, for files that other apps hand over as `application/octet-stream` (types phones do not
+know by name: .jxl, .jxr, .heic, .mkv, .ts, .rm, .mxf, .ac3, .dts, .thd …), the extension list of
+`prepare-android.mjs` as `pathPattern`s (1.2.4: 89 extensions). When you add an extension there, change
+the marker extension in its rebuild check so existing manifests are rebuilt, then run
+`node scripts/prepare-android.mjs --no-icons` and commit the manifest.
 
 ```jsonc
 "fileTypes": [{
