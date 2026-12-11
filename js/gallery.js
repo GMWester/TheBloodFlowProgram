@@ -20,7 +20,7 @@
     return m ? m[1] : '';
   };
   /** photo | video | audio | model | drawing */
-  var VIDEO_EXT = { mp4: 1, m4v: 1, mov: 1, qt: 1, webm: 1, mkv: 1, avi: 1, ogv: 1, '3gp': 1, '3g2': 1, wmv: 1, flv: 1, mpg: 1, mpeg: 1, m2ts: 1, mts: 1 };
+  var VIDEO_EXT = { mp4: 1, m4v: 1, mov: 1, qt: 1, webm: 1, mkv: 1, avi: 1, ogv: 1, '3gp': 1, '3g2': 1, wmv: 1, asf: 1, flv: 1, f4v: 1, mpg: 1, mpeg: 1, m2v: 1, ts: 1, m2ts: 1, mts: 1, vob: 1, divx: 1, mxf: 1 };
   var AUDIO_EXT = { mp3: 1, m4a: 1, aac: 1, ogg: 1, oga: 1, opus: 1, wav: 1, flac: 1, weba: 1, wma: 1, aif: 1, aiff: 1, amr: 1, caf: 1, mid: 1, midi: 1, ac3: 1, eac3: 1, ec3: 1, dts: 1, thd: 1, mlp: 1, mka: 1, wv: 1, ape: 1, tta: 1 };
   GA.AUDIO_EXT = AUDIO_EXT;
   GA.kindOf = function (it) {
@@ -28,8 +28,10 @@
     if (e === 'bmproj') return 'project';
     if (e === 'bgsi' || e === 'svg' || e === 'svgz') return 'drawing';
     if (e === 'bgmm' || it.kind === 'model' || (root.Model3D && root.Model3D.handles(e))) return 'model';
-    if (it.kind === 'video' || (!it.kind && VIDEO_EXT[e])) return 'video';
-    if (it.kind === 'audio' || (!it.kind && AUDIO_EXT[e])) return 'audio';
+    // a kind that is not a medium (text/vnd.trolltech.linguist for .ts …) does not count
+    var media = it.kind === 'image' || it.kind === 'video' || it.kind === 'audio' || it.kind === 'model';
+    if (it.kind === 'video' || (!media && VIDEO_EXT[e])) return 'video';
+    if (it.kind === 'audio' || (!media && AUDIO_EXT[e])) return 'audio';
     return 'photo';
   };
   /** Files the gallery can show (not material libraries and other 3D formats it cannot read). */

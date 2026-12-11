@@ -220,6 +220,21 @@ with its source and replace `lib/ffaudio.js`. It decodes, among others, Dolby Di
 Dolby Digital Plus (E-AC-3), DTS and Dolby TrueHD; some countries may have patents on such
 formats.
 
+## FFmpeg 7.1 (`lib/ffvideo.js`)
+
+GNU Lesser General Public License, version 2.1 or later (the full text is in
+`wasm/COPYING.LGPLv2.1`). Copyright (c) 2000-2024 the FFmpeg developers.
+
+`lib/ffvideo.js` is FFmpeg's libavformat, libavcodec, libswscale, libswresample and libavutil
+(video and sound demuxers, parsers and decoders only; no GPL or non-free parts) with the small
+wrapper `wasm/ffv_wasm.c` (GPL-2.0-only, part of this module), compiled to WebAssembly with
+Emscripten 3.1.6 by `wasm/build-video.sh`. FFmpeg is unmodified: tag `n7.1` (commit
+b08d7969c550a804a59511c7b83f2dd8cc0499b8) of https://github.com/FFmpeg/FFmpeg, also at
+https://ffmpeg.org/releases/ffmpeg-7.1.tar.xz. To use another FFmpeg build, run
+`wasm/build-video.sh` with its source and replace `lib/ffvideo.js`. It decodes, among others,
+H.264, HEVC/H.265, MPEG-2, MPEG-4 Part 2, VC-1/WMV, Dolby Digital (AC-3) and DTS; some countries
+may have patents on such formats.
+
 ## jxrlib (`lib/jxr.js`, compiled to WebAssembly)
 
 JPEG XR reference library by Microsoft (jxrlib 1.2, git 20170615), BSD 2-Clause License. Built with

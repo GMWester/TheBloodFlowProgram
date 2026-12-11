@@ -12,6 +12,16 @@ Audio, WavPack, TTA … also inside MKA/MP4): `js/audio-worker.js` loads it in a
 FFmpeg source: `git clone --depth 1 --branch n7.1 https://github.com/FFmpeg/FFmpeg.git src`
 (commit b08d7969c550a804a59511c7b83f2dd8cc0499b8), then `./build.sh src`. Notices: `THIRD_PARTY.md`.
 
+## Videos
+
+`lib/ffvideo.js` is the gallery's own video player (`js/videoplayer.js`), loaded by
+`js/video-worker.js` in a worker only when a video plays with it.
+
+| File | What it is |
+| --- | --- |
+| `ffv_wasm.c` | The wrapper (GPL-2.0-only, this module): opens a video read through `Module.readAt`, lists its streams, seeks, and gives its coded packets (for the device's decoders through WebCodecs), or its pictures decoded here as 8-bit I420, and its sound as stereo float samples. |
+| `build-video.sh` | Configures and builds FFmpeg 7.1 (LGPL-2.1-or-later; video and sound demuxers, parsers and decoders, libswscale and libswresample) and links it with the wrapper into one `.js` file (Emscripten 3.1.6). Run `./build-video.sh src` with the FFmpeg source above. |
+
 ## Pictures
 
 | File | Built from |

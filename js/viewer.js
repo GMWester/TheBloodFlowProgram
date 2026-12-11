@@ -17,6 +17,7 @@
   V.open = function (i, list) {
     V.list = list || null;
     $('viewer').hidden = false;
+    if (V.wake) V.wake();
     document.body.classList.add('viewing');
     V.show(i);
   };
@@ -325,18 +326,95 @@
   };
 
   // ------------------------------------------------------------------ video and music
+  /**
+   * A video: the system's player first; when it cannot play the file (or shows no picture),
+   * BloodFlow's own player (js/videoplayer.js: FFmpeg with the web view's hardware decoders).
+   * The options panel can switch between them.
+   */
+  var VIDEO_EXT_PICTURE = /^(mp4|m4v|mov|qt|mkv|webm|avi|wmv|asf|flv|f4v|ogv|mpg|mpeg|m2v|ts|m2ts|mts|3gp|3g2|vob|divx|mxf)$/;
   function videoView(it) {
+    if (V.ownPlayer[it.id]) return ownVideoView(it, '');
     var v = document.createElement('video');
     v.controls = true; v.autoplay = true; v.playsInline = true; v.className = 'v-media';
-    var failed = function () { message('This video cannot be played on this device.', 'Its format (.' + it.ext + ') or the codec inside it is not supported by this system\'s video player.'); };
+    var switched = false;
+    var failed = function () {
+      if (V.item !== it || switched) return;
+      switched = true;
+      ownVideoView(it, 'The system\'s player cannot play this video: BloodFlow plays it itself.');
+    };
     v.onerror = function () {
-      v.onerror = failed;
+      if (v.__reloading) return; // (read again for a volume above 100 %)
+      v.onerror = function () { if (!v.__reloading) failed(); };
       GA().mediaFallback(it).then(function (u) { if (V.item === it) { v.src = u; v.play().catch(function () { /* paused */ }); } }, failed);
     };
     v.src = GA().mediaUrl(it);
-    v.onloadedmetadata = function () { it.duration = v.duration; it.width = v.videoWidth; it.height = v.videoHeight; info(it); };
+    v.onloadedmetadata = function () {
+      it.duration = v.duration; it.width = v.videoWidth; it.height = v.videoHeight; info(it);
+      // sound but no picture (a codec the system lacks, such as HEVC): BloodFlow's own player
+      if (!v.videoWidth && VIDEO_EXT_PICTURE.test(it.ext)) failed();
+    };
     stage.appendChild(v);
-    cleanup.push(function () { v.pause(); v.removeAttribute('src'); v.load(); });
+    // playing without sound (AC-3, DTS … that the system lacks, or no sound at all): offer ours
+    var hint = null, hintTimer = setTimeout(function check() {
+      if (V.item !== it || switched) return;
+      if (v.paused || v.currentTime < 1.5) { hintTimer = setTimeout(check, 700); return; }
+      if (v.webkitAudioDecodedByteCount === 0 && !hint) {
+        hint = el('div', 'v-note v-nosound');
+        hint.appendChild(el('span', '', 'No sound?'));
+        var go = el('button', 'bf-btn', 'Play with BloodFlow\'s own player'), x = el('button', 'iconbtn', '×');
+        go.onclick = function () { switched = true; ownVideoView(it, ''); };
+        x.onclick = function () { hint.remove(); };
+        x.setAttribute('aria-label', 'Close');
+        hint.appendChild(go); hint.appendChild(x);
+        stage.appendChild(hint);
+        setTimeout(function () { if (hint) hint.remove(); }, 12000);
+      }
+    }, 2200);
+    cleanup.push(function () { clearTimeout(hintTimer); v.pause(); v.removeAttribute('src'); v.load(); });
+    videoPanel(it, v, function () {
+      var c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+      return c;
+    }, false);
+  }
+  V.ownPlayer = {}; // items playing with BloodFlow's own player (kept while the gallery is open)
+  /** The video with BloodFlow's own player. */
+  function ownVideoView(it, why) {
+    clear();
+    V.ownPlayer[it.id] = true;
+    var player = V.player = root.VideoPlayer.open(stage, { url: abs(GA().mediaUrl(it)), fetchUrl: abs(it.url), name: it.name, size: it.size }, {});
+    cleanup.push(function () { player.destroy(); V.player = null; });
+    videoPanel(it, player.media, function () { return player.snapshot(); }, true, why);
+    return player.ready.then(function (inf) {
+      if (V.item !== it) return;
+      it.duration = inf.duration;
+      var vs = inf.video >= 0 ? inf.streams[inf.video] : null, ss = inf.sound >= 0 ? inf.streams[inf.sound] : null;
+      if (vs) { it.width = vs.width; it.height = vs.height; }
+      info(it);
+      var st = document.querySelector('.v-player-state');
+      if (st) st.textContent = [vs ? vs.codec.toUpperCase() + ' ' + vs.width + ' × ' + vs.height + (inf.decoder === 'hardware' ? ' (decoded by the device)' : ' (decoded by BloodFlow)') : null, ss ? ss.codec.toUpperCase() + (ss.channels ? ', ' + (ss.channels > 2 ? ss.channels + ' channels as stereo' : ss.channels === 1 ? 'mono' : 'stereo') : '') : 'no sound'].filter(Boolean).join(' · ');
+    }, function (e) {
+      if (V.item !== it) return;
+      message('This video cannot be played on this device.', (e && e.message) || String(e));
+    });
+  }
+  /**
+   * Volume 0-500 % for a media element (through Web Audio above 100 %) or the own player's
+   * media (its gain), with a warning above 200 %.
+   */
+  function volumeRow(v, own, what) {
+    var VB = root.VolumeBoost, r;
+    if (own) {
+      r = VB.row('Volume', v.volume, function (x) { v.volume = x; });
+      v.addEventListener('volumechange', function () { r.show(v.volume); });
+      return r;
+    }
+    var boost = v.__boost = VB.forElement(v, function () { GA().toast(what + ' cannot play louder than 100 % here', true); });
+    r = VB.row('Volume', boost.level, function (x) { boost.set(x); });
+    boost.onchange = function (l) { r.show(l); };
+    return r;
+  }
+  /** Video options: speed, repeat, save this frame, which player, the sound. */
+  function videoPanel(it, v, snapshot, own, why) {
     var panel = $('v-panel');
     var speed = document.createElement('select');
     [0.25, 0.5, 1, 1.5, 2].forEach(function (s) { var o = document.createElement('option'); o.value = s; o.textContent = s + '×'; if (s === 1) o.selected = true; speed.appendChild(o); });
@@ -346,16 +424,28 @@
     panel.appendChild(el('h4', '', 'Video'));
     var row = el('label', 'row'); row.appendChild(el('span', '', 'Speed ')); row.appendChild(speed); panel.appendChild(row);
     panel.appendChild(loop);
+    panel.appendChild(volumeRow(v, own, 'This video').el);
     var frame = el('button', 'bf-btn', 'Save this frame');
     frame.onclick = function () {
-      var c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+      var c = snapshot();
+      if (!c) return;
       c.toBlob(function (b) { BloodFlow.files.saveAs(b, { name: it.name.replace(/\.[^.]+$/, '') + ' ' + Math.floor(v.currentTime) + 's.png', types: [{ name: 'PNG picture', extensions: ['png'] }] }).then(function (d) { if (d) GA().toast('Saved ' + d.name); }); }, 'image/png');
     };
     panel.appendChild(frame);
+    // which player
+    var who = document.createElement('select');
+    who.id = 'v-player';
+    [['system', 'The system\'s'], ['own', 'BloodFlow\'s own (FFmpeg)']].forEach(function (o) { var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; who.appendChild(op); });
+    who.value = own ? 'own' : 'system';
+    who.onchange = function () {
+      if (who.value === 'own') ownVideoView(it, '');
+      else { delete V.ownPlayer[it.id]; V.show(V.index); }
+    };
+    var prow = el('label', 'row'); prow.appendChild(el('span', '', 'Player ')); prow.appendChild(who); panel.appendChild(prow);
+    panel.appendChild(el('p', 'muted small v-player-state', own ? (why || 'Opening…') : 'No picture or no sound? BloodFlow\'s own player plays nearly every video (HEVC, AVI, MKV, WMV, AC-3, DTS …).'));
     soundPanel(it, v, panel);
     showPanel();
   }
-
   // ------------------------------------------------------------------ sound from another file
   var SOUND_TYPES = ['audio/*', '.ac3', '.eac3', '.ec3', '.dts', '.thd', '.mlp', '.mka', '.m4a', '.aac', '.flac', '.opus', '.ogg', '.wav', '.mp3', '.wv', '.ape', '.tta', '.mkv', '.mp4', '.mov', '.webm'];
   var CODECS = { ac3: 'Dolby Digital (AC-3)', eac3: 'Dolby Digital Plus (E-AC-3)', dts: 'DTS', dca: 'DTS', truehd: 'Dolby TrueHD', mlp: 'MLP', aac: 'AAC', mp3: 'MP3', mp3float: 'MP3', mp2: 'MP2', flac: 'FLAC', opus: 'Opus', vorbis: 'Vorbis', alac: 'Apple Lossless', wavpack: 'WavPack', ape: "Monkey's Audio", tta: 'True Audio', amrnb: 'AMR', amrwb: 'AMR-WB' };
@@ -424,16 +514,16 @@
     var fine = el('div', 'row'), minus = el('button', 'bf-btn', '−0.05 s'), plus = el('button', 'bf-btn', '+0.05 s'), zero = el('button', 'bf-btn', 'Reset');
     fine.appendChild(minus); fine.appendChild(plus); fine.appendChild(zero);
     offBox.appendChild(offLab); offBox.appendChild(off); offBox.appendChild(fine);
-    var volBox = el('div', 'slider'), volLab = el('span', 'small', ''), vol = document.createElement('input');
-    vol.type = 'range'; vol.min = 0; vol.max = 1; vol.step = 0.01; vol.value = 1; vol.id = 'v-sound-volume';
-    volBox.appendChild(volLab); volBox.appendChild(vol);
+    var volR = root.VolumeBoost.row('Volume', 1, function (x) { set.volume = x; if (track) track.setVolume(set.volume); });
+    var volBox = volR.el, vol = volR.input;
+    vol.id = 'v-sound-volume';
+    vol.addEventListener('change', function () { save(); });
     panel.appendChild(offBox); panel.appendChild(volBox);
     var showSet = function () {
       var o = Math.round(set.offset * 100) / 100;
       offLab.textContent = o === 0 ? 'Sound in step with the picture' : 'Sound ' + Math.abs(o).toFixed(2) + ' s ' + (o > 0 ? 'earlier' : 'later');
       off.value = o;
-      volLab.textContent = 'Volume ' + Math.round(set.volume * 100) + ' %';
-      vol.value = set.volume;
+      volR.show(set.volume);
       offBox.hidden = volBox.hidden = !cur;
     };
     var opt = function (parent, value, label) { var o = document.createElement('option'); o.value = value; o.textContent = label; parent.appendChild(o); };
@@ -507,8 +597,6 @@
     minus.onclick = function () { nudge(-0.05); };
     plus.onclick = function () { nudge(0.05); };
     zero.onclick = function () { nudge(-set.offset); };
-    vol.oninput = function () { set.volume = +vol.value; showSet(); if (track) track.setVolume(set.volume); };
-    vol.onchange = save;
     // the video's own volume control sets the chosen sound's volume (the video itself stays silent)
     var onVolume = function () {
       if (!track || v.muted) return;
@@ -557,7 +645,11 @@
     seek.type = 'range'; seek.min = 0; seek.max = 1; seek.step = 0.01; seek.value = 0; seek.id = 'v-decoded-seek';
     bar.appendChild(btn); bar.appendChild(seek); bar.appendChild(time);
     var note = el('p', 'muted small', 'Decoding…');
-    box.appendChild(bar); box.appendChild(note);
+    var dVol = root.VolumeBoost.row('Volume', 1, function (x) { t.setVolume(x); });
+    dVol.el.classList.add('v-audio-vol');
+    var oldVol = box.querySelector('.v-audio-vol');
+    if (oldVol) oldVol.remove();
+    box.appendChild(bar); box.appendChild(dVol.el); box.appendChild(note);
     var dragging = false;
     var show = function () {
       btn.innerHTML = '<svg class="ic"><use href="#' + (c.paused ? 'i-play' : 'i-pause') + '"/></svg>';
@@ -599,11 +691,15 @@
       });
     };
     a.onerror = function () {
-      a.onerror = failed;
+      if (a.__reloading) return; // (read again for a volume above 100 %)
+      a.onerror = function () { if (!a.__reloading) failed(); };
       GA().mediaFallback(it).then(function (u) { if (V.item === it) { a.src = u; a.play().catch(function () { /* paused */ }); } }, failed);
     };
     a.src = GA().mediaUrl(it);
     box.appendChild(a);
+    var aVol = volumeRow(a, false, 'This sound');
+    aVol.el.classList.add('v-audio-vol');
+    box.appendChild(aVol.el);
     stage.appendChild(box);
     cleanup.push(function () { a.pause(); a.removeAttribute('src'); a.load(); });
     // waveform, with where the playback is
@@ -773,8 +869,24 @@
       }, 0);
     }).catch(function (e) { GA().toast(e.message || String(e), true); });
   };
+  /** The arrows (and the own player's bar) fade out after the pointer rests for 2.5 s. */
+  function idleWatch() {
+    var t = 0, viewer = $('viewer');
+    var wake = function () {
+      viewer.classList.remove('idle');
+      clearTimeout(t);
+      t = setTimeout(function () {
+        // not while the pointer is on an arrow or a control, or a menu is open
+        if (document.querySelector('.v-nav:hover, .vp-bar:hover, .menu-pop')) { wake(); return; }
+        viewer.classList.add('idle');
+      }, 2500);
+    };
+    ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (n) { viewer.addEventListener(n, wake, { passive: true }); });
+    V.wake = wake;
+  }
   V.init = function () {
     stage = $('v-stage');
+    idleWatch();
     $('v-close').onclick = V.close;
     $('v-prev').onclick = function () { V.next(-1); };
     $('v-next').onclick = function () { V.next(1); };

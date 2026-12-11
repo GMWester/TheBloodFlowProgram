@@ -186,7 +186,14 @@
       setTimeout(function () { if (a.oncanplay) reject(new Error('not playable here')); }, 8000);
     });
     self.setOffset = function (s) { offset = s; sync(); };
-    self.setVolume = function (v) { a.volume = Math.max(0, Math.min(1, v)); };
+    var boost = null;
+    // above 100 %: through Web Audio (js/volume.js)
+    self.setVolume = function (v) {
+      v = Math.max(0, v);
+      if (v <= 1 && !boost) { a.volume = v; return; }
+      if (!boost && root.VolumeBoost) boost = root.VolumeBoost.forElement(a);
+      if (boost) boost.set(v); else a.volume = Math.min(1, v);
+    };
     self.heard = function () { return a.paused ? null : a.currentTime; };
     self.stop = function () { stopped = true; clearInterval(tick); if (waitTap) waitTap(); Object.keys(on).forEach(function (k) { video.removeEventListener(k, on[k]); }); a.pause(); a.removeAttribute('src'); a.load(); };
   }

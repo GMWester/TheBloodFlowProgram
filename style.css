@@ -96,8 +96,12 @@ canvas.zoomnode { transform: none !important; left: 0; top: 0; }
 .irow { display: flex; flex-direction: column; margin: .35rem 0; }
 .irow .k { color: #999; font-size: .74rem; }
 .irow .v { word-break: break-word; }
-.v-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border: 0; border-radius: .6rem; background: #0006; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: .55; }
+.v-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 44px; height: 64px; border: 0; border-radius: .6rem; background: #0006; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: .55; transition: opacity .3s; z-index: 3; }
 .v-nav:hover { opacity: 1; }
+/* the arrows fade away while the pointer rests (they come back when it moves) */
+.viewer.idle .v-nav, .viewer.idle .vp-bar { opacity: 0; pointer-events: none; }
+.viewer.idle .v-stage { cursor: none; }
+.vp-bar { transition: opacity .3s; }
 .v-prev { left: 8px; }
 .v-next { right: 8px; }
 .v-panel:not([hidden]) ~ .v-next, .v-info:not([hidden]) ~ .v-next { right: 268px; }
@@ -124,7 +128,10 @@ canvas.zoomnode { transform: none !important; left: 0; top: 0; }
   .top .bf-btn span { display: none; }
   .sources { position: fixed; left: 0; top: 0; bottom: 0; z-index: 15; width: 75vw; transform: translateX(-102%); transition: transform .2s; box-shadow: 10px 0 30px #0008; padding-top: calc(.4rem + var(--bf-inset-top, 0px)); }
   body.sources-open .sources { transform: none; }
-  .v-panel, .v-info { position: absolute; right: 0; top: 0; bottom: 0; z-index: 2; width: 70vw; }
+  /* options and details open as a sheet under the picture, which stays whole above it */
+  .v-body { flex-direction: column; }
+  .v-stage { min-height: 0; }
+  .v-panel, .v-info { position: relative; z-index: 2; width: auto; max-height: 45%; border-left: 0; border-top: 1px solid #2a2a2a; border-radius: 14px 14px 0 0; padding-bottom: calc(.6rem + var(--bf-inset-bottom, 0px)); box-shadow: 0 -8px 24px #0008; }
   .v-nav { display: none; }
   .v-top .bf-btn, #v-turn { display: none; }
   .tile .tname { display: none; }
@@ -138,3 +145,22 @@ canvas.zoomnode { transform: none !important; left: 0; top: 0; }
 .menu-pop button { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
 .menu-pop button:hover, .menu-pop button:focus-visible { background: var(--bf-surface-2); }
 .menu-pop .muted { padding: 6px 10px; font-size: .85em; }
+
+/* BloodFlow's own video player */
+.vp { position: absolute; inset: 0; display: flex; flex-direction: column; background: #000; }
+.vp-canvas { flex: 1; min-height: 0; width: 100%; height: 100%; display: block; cursor: pointer; }
+.vp-bar { display: flex; align-items: center; gap: .5rem; padding: .35rem .6rem calc(.35rem + var(--bf-inset-bottom, 0px)); background: #111d; }
+.vp-bar .iconbtn { flex: none; }
+.vp-seek { flex: 1; min-width: 60px; }
+.vp-vol { width: 80px; }
+.vp-time { font-variant-numeric: tabular-nums; font-size: .82rem; color: #ccc; white-space: nowrap; }
+.vp-note { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); max-width: 80%; text-align: center; color: #ddd; background: #000a; padding: .6rem .9rem; border-radius: .6rem; }
+.vp-note[hidden] { display: none; }
+@media (max-width: 700px) { .vp-vol { display: none; } }
+
+/* volume up to 500 % */
+.slider.vol.loud input[type=range] { accent-color: #f0a020; }
+.vol-warn { margin: .2rem 0 .3rem; color: #f0a020; }
+.vol-warn[hidden] { display: none; }
+.v-audio-vol { width: min(420px, 90%); margin: .4rem auto; }
+.vp.loud .vp-vol { accent-color: #f0a020; }

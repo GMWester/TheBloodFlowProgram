@@ -30,7 +30,18 @@ Thumbnails are made once and kept with the module, so the next start is instant.
   Zoom with the wheel, pinch or + and -, drag to move, double-click for actual pixels, turn,
   and see the details: size, date, camera, lens, exposure and place from the photo's EXIF.
 - **Videos and music**: whatever the system's player supports (MP4, WebM, MOV, MKV, MP3, AAC,
-  FLAC, Ogg, Opus, WAV, ...). Videos: speed, repeat and save the current frame as a picture.
+  FLAC, Ogg, Opus, WAV, ...), and videos it cannot play with BloodFlow's own player: H.264
+  (also 10-bit), HEVC/H.265, VP8, VP9, MPEG-1/2/4 (DivX, Xvid), WMV, VC-1, H.263, FLV, Theora,
+  Motion JPEG and, where the device decodes it, AV1, in MP4, MOV, 3GP, MKV, WebM, AVI,
+  MPEG-TS (.ts, .m2ts, .mts), MPEG-PS (.mpg, .vob), WMV/ASF, FLV and Ogg, with any of the
+  sounds below. It switches to its own
+  player by itself when the system's cannot show the video, and **Player** in the video's
+  options chooses either one (kept for each video), e.g. when the system plays the picture but
+  not the sound. The pictures are decoded by the device's video decoder where the web view
+  offers one (WebCodecs) and otherwise by the module (FFmpeg). Videos: speed, repeat, volume up
+  to 500 % (with a warning above 200 %) and save the current frame as a picture. The arrows to
+  the next and previous file and the player's bar fade out while the pointer rests and come
+  back when it moves or the screen is touched.
   Music: a waveform to see and click through. Sound the system cannot play, such as Dolby
   Digital (AC-3), Dolby Digital Plus (E-AC-3), DTS, Dolby TrueHD, Monkey's Audio, WavPack and
   TTA (also inside MKA and MP4), is decoded by the module itself (FFmpeg) and plays with its own
@@ -41,8 +52,8 @@ Thumbnails are made once and kept with the module, so the next start is instant.
   sound file from the same folder (files with the video's name come first, e.g. `film.ac3`
   next to `film.mp4`) or **Choose a file…**. The sound plays in step with the picture through
   pause, seeking and speed changes, while the video's own sound is silent; move it earlier or
-  later in steps of 0.05 s if the file is out of step, and set its volume (the video's volume
-  control works too). The choice is kept for each video.
+  later in steps of 0.05 s if the file is out of step, and set its volume up to 500 % (the
+  video's volume control works too). The choice is kept for each video.
 - **3D models**: glTF/GLB, VRM, OBJ (with its MTL), STL, PLY, FBX, Collada (DAE), 3DS, 3MF,
   AMF, USDZ/USD, LightWave, VTK, XYZ, PCD, KMZ, MD2, MagicaVoxel and BVH motion, Blender
   `.blend` files (2.5 to 5.x, also compressed ones) and BloodFlow `.bgmm` models. Turn them
