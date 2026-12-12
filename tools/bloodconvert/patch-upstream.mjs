@@ -71,23 +71,29 @@ const configureFn = `# BloodFlow: FFmpeg 5.1 without threads, GPL-2.0-or-later (
 # x265 (needs threads), and the Apache-2.0 AMR encoders with --enable-version3 (they would make
 # FFmpeg GPL-3.0; FFmpeg still reads AMR with its own decoders).
 bf_ffmpeg_configure() {
-    local help opt name args=()
-    help=$(./configure --help)
-    for opt in "$@"; do
-        case "$opt" in
+    # POSIX sh (the recipe runs build.sh with sh): each option is taken from the front of "$@"
+    # and put back at the end when it stays
+    bf_help=$(./configure --help)
+    bf_n=$#
+    while [ "$bf_n" -gt 0 ]; do
+        bf_opt=$1
+        shift
+        bf_n=$((bf_n - 1))
+        case "$bf_opt" in
             --enable-*|--disable-*)
-                name=\${opt#--*able-}; name=\${name%%=*}
+                bf_name=\${bf_opt#--*able-}
+                bf_name=\${bf_name%%=*}
                 case " libx265 libopencore-amrnb libopencore-amrwb libvo-amrwbenc version3 " in
-                    *" $name "*) echo "BloodFlow: leaving out $opt"; continue ;;
+                    *" $bf_name "*) echo "BloodFlow: leaving out $bf_opt"; continue ;;
                 esac
-                if ! grep -qE -- "--(enable|disable)-\${name}([^a-z0-9_-]|\\$)" <<<"$help"; then
-                    echo "BloodFlow: leaving out $opt (FFmpeg $(cat RELEASE 2>/dev/null) does not have it)"
+                if ! printf '%s\\n' "$bf_help" | grep -qE -- "--(enable|disable)-\${bf_name}([^a-z0-9_-]|\\$)"; then
+                    echo "BloodFlow: leaving out $bf_opt (FFmpeg $(cat RELEASE 2>/dev/null) does not have it)"
                     continue
                 fi ;;
         esac
-        args+=("$opt")
+        set -- "$@" "$bf_opt"
     done
-    emconfigure ./configure --disable-pthreads "\${args[@]}"
+    emconfigure ./configure --disable-pthreads "$@"
 }
 
 `;
