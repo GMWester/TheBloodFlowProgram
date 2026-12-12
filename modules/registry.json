@@ -33,6 +33,14 @@
     {
       "id": "bloodnotes",
       "branch": "bloodnotes"
+    },
+    {
+      "id": "bloodtranslate",
+      "branch": "bloodtranslate"
+    },
+    {
+      "id": "bloodunits",
+      "branch": "bloodunits"
     }
   ]
 }
