@@ -1,0 +1,63 @@
+# BloodReEncoder
+
+A BloodFlow module that converts pictures, animations and videos between formats, one or many at
+once, on every platform BloodFlow runs on.
+
+## What it reads
+Pictures: PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, ICNS, SVG, TIFF (also JPEG-compressed), TGA, PSD,
+QOI, OpenEXR and Radiance HDR (tone-mapped), PCX, PNM/PAM, **JPEG XL**, **JPEG XR** (.jxr, .wdp,
+.hdp), JPEG 2000, DDS, DPX, Cineon, SGI, Sun Raster, XWD, XBM, XPM, FITS, JPEG-LS, farbfeld, WBMP and
+BloodGraphics drawings (**.bgsi**, drawn at any size: they stay sharp). HEIC, camera RAW and other
+formats the web view cannot read are decoded by the operating system (BloodFlow 1.2.0+).
+
+Videos and animations: MP4, MKV, WebM, MOV, AVI, WMV/ASF, FLV, MPEG-1/2, MPEG-TS (.ts, .mts,
+.m2ts), 3GP, OGV, MXF, DV, Y4M, IVF, raw H.264/HEVC/AV1 and anything else FFmpeg reads, plus animated
+GIF, APNG and (where the web view decodes it) animated WebP. Sound files can be converted to sound.
+
+## What it writes
+**Pictures (35 formats)**, each with the options that make it worth choosing:
+- **JPEG XL**: lossless (usually the smallest lossless files) or lossy (quality 1–100), effort 1–9.
+- **AVIF**: AV1 pictures, very small, with transparency, 4:4:4 colour and 10-bit.
+- **WebP**: lossless or lossy with transparency; kind of picture (photo, drawing, icon, text...) and effort.
+- **PNG**: lossless; or a 256-colour palette (with a choice of dithering) or grey for much smaller files; best compression.
+- **JPEG**: colour detail 4:2:0, 4:2:2 or 4:4:4, optimal Huffman tables. **JPEG 2000** (lossless or lossy, JP2 or J2K), **JPEG-LS**, **JPEG XR**.
+- **GIF** (2–256 colours, dithering, transparency), **TIFF** (LZW, Deflate, PackBits), **BMP** (32/24/16/8/1-bit), **TGA** (RLE), **QOI**.
+- **Windows icon (.ico)** and **Apple icon (.icns)** with every size you tick (16 to 1024).
+- High dynamic range: **OpenEXR** (16/32-bit float, ZIP/RLE), **Radiance HDR**, **PFM** — the picture in linear light.
+- **DDS** textures for games: BC1/BC3 (DXT1/DXT5) or exact RGBA, with mipmaps.
+- **PDF** (lossless or JPEG inside, picture size, A4 or Letter), **SVG** (the picture inside, or real vector shapes in flat colours).
+- Netpbm **PPM/PGM/PBM/PAM**, **PCX**, **SGI**, **Sun Raster**, **XWD**, **XBM**, **FITS**, **DPX** (8/10/16-bit), **farbfeld**, **WBMP**.
+- **BloodGraphics drawing (.bgsi)**: vector shapes. *Smooth* (the default): triangles whose corners carry
+  the pixels' colours and blend between them, so zooming in never shows a pixel; lossless is identical
+  to the picture at 1:1. *Flat colours*: exact pixel squares or simpler shapes with 256, 64 or 16 colours.
+
+**Animations**: animated **GIF** (colours, dithering, palette per frame or for moving parts), **APNG**
+(lossless, transparency), animated **WebP** (lossless or lossy), or every frame as pictures in a .zip.
+
+**Video (17 formats)**: MP4 (H.264, AV1), WebM (VP9 with transparency and lossless RGB, VP8, AV1),
+Matroska (H.264, VP9, AV1, MPEG-4, MJPEG; Opus, AAC, FLAC, Vorbis, MP3, AC-3), Matroska FFV1 lossless
+archive, QuickTime ProRes (Proxy to 4444 XQ with transparency), QuickTime (H.264, PNG, QuickTime
+Animation, MJPEG), AVI (MJPEG, Xvid, HuffYUV, Ut Video), Ogg Theora, MPEG-2, MPEG-TS, FLV, 3GP, WMV and
+uncompressed Y4M. Options: quality, speed, colour detail, size (144p to 4K), frames per second, a part
+(from–to), sound kept or removed and its quality; still pictures become videos of 1–30 seconds.
+
+**Sound only**: MP3, M4A (AAC), Opus, Ogg Vorbis, FLAC, WAV.
+
+Every result is read back and checked: lossless pictures pixel for pixel, lossless videos and
+animations frame for frame (an MD5 of every frame against the converted source), lossy ones with
+their quality (PSNR in dB); sound is played to the end. Save each result, or all of them in one .zip.
+
+## How
+Videos, animations and most picture formats go through **FFmpeg 5.1**, built for BloodFlow without
+threads (WebAssembly threads need a cross-origin isolated page, which BloodFlow's module frames are not),
+with x264, libvpx, libaom, dav1d, libwebp, LAME, Opus, Vorbis, Theora, Speex and zlib. It is the same
+build as BloodConvert's, made by BloodFlow's `bloodconvert-sync` workflow (`tools/bloodconvert` in the
+BloodFlow repository, published on its `ffmpeg-single-thread` branch); its sources are listed in `wasm/README.md`. JPEG XL and JPEG XR use the reference
+libraries (libjxl, jxrlib); ICO, ICNS, AVIF containers, PDF, DDS, HDR, farbfeld, WBMP and SVG are written
+by this module itself. Everything runs in background workers, so the module keeps answering.
+
+BloodReEncoder was called BloodImageryConvert (1.2) and, before that, BloodConvert (1.0–1.1); the
+name BloodConvert now belongs to the universal converter based on p2r3/convert.
+
+Licensed under the GNU GPL v2.0 (see `LICENSE`). Third-party code and its notices are listed in
+`THIRD_PARTY.md`. Developer notes are in the Module catalog of `AI_GUIDE.md` on the `main` branch.

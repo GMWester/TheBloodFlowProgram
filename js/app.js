@@ -1,0 +1,467 @@
+/*!
+ * BloodReEncoder: pictures, animations and videos into any of 35 picture formats, animated
+ * GIF/APNG/WebP, 15 video formats or sound, lossless or lossy, one at a time or many at once.
+ * Licensed GPL-2.0-only.
+ */
+(function (root) {
+  'use strict';
+  var F = root.Formats, Md = root.Media, E = root.Engine, VERSION = '1.3.0';
+  F.VERSION = VERSION;
+  var $ = function (id) { return document.getElementById(id); };
+  var items = [], seq = 0, busy = false, mobile = false, engineOk = null;
+  var ACCEPT = ['image/*', 'video/*', '.bgsi', '.jxl', '.jxr', '.wdp', '.hdp', '.tif', '.tiff', '.tga', '.psd', '.exr', '.hdr', '.qoi', '.pcx', '.pbm', '.pgm', '.ppm', '.pnm', '.pam', '.pfm',
+    '.heic', '.heif', '.avif', '.dng', '.cr2', '.cr3', '.nef', '.arw', '.orf', '.rw2', '.raf', '.jp2', '.j2k', '.jpf', '.jpx', '.dds', '.dpx', '.cin', '.sgi', '.rgb', '.ras', '.xwd', '.xbm', '.xpm',
+    '.fits', '.fit', '.jls', '.icns', '.ff', '.wbmp', '.mkv', '.webm', '.mp4', '.m4v', '.mov', '.avi', '.wmv', '.flv', '.mpg', '.mpeg', '.ts', '.mts', '.m2ts', '.3gp', '.ogv', '.mxf', '.y4m', '.ivf'];
+  // lossless or lossy is chosen per group: pictures default to lossless, moving pictures to lossy
+  var opts = { format: 'jxl', mode: 'lossless', modes: { picture: 'lossless', animation: 'lossy', video: 'lossy', audio: 'lossy' }, quality: 90, vquality: 75, effort: 7, look: 'smooth', scale: 1, alpha: true, background: '#ffffff', check: true, fo: {}, mo: {} };
+  // shapes of drawings (.bgsi): smooth (colours blend, no pixels when zoomed in) or flat colours
+  var LOOKS_LOSSLESS = [['smooth', 'Smooth: no pixels when zoomed in'], ['exact', 'Flat colour squares (exact pixels)']];
+  var LOOKS_LOSSY = [['smooth', 'Smooth, fine'], ['smoothLight', 'Smooth, smaller file'], ['detailed', 'Flat, 256 colours'], ['balanced', 'Flat, 64 colours'], ['poster', 'Flat, 16 colours']];
+  var GROUPS = [['picture', 'Pictures'], ['animation', 'Animations (every frame)'], ['video', 'Video'], ['audio', 'Sound only']];
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  function icon(name) { var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'ic'); var u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#i-' + name); s.appendChild(u); return s; }
+  function kb(n) { return n >= 1048576 ? (n / 1048576).toFixed(n >= 10485760 ? 0 : 1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  function status(t) { $('status').textContent = t; }
+  function toast(t, err) { if (root.BloodFlow && BloodFlow.toast) BloodFlow.toast(t, err ? { kind: 'error' } : undefined); else status(t); }
+  function baseName(n) { return String(n || 'picture').replace(/\.(bgsi|bgmm|bmproj)\.png$/i, '').replace(/\.[^.\/]+$/, '') || 'picture'; }
+  function allFormats() { return F.FORMATS.concat(Md ? Md.FORMATS : []); }
+
+  // ------------------------------------------------------------------ what an item is
+  /** Videos, sound and moving GIF/APNG/WebP go to FFmpeg whole; everything else as pixels. */
+  function isMedia(it) {
+    if (it.kind === 'video' || it.kind === 'audio') return true;
+    return !!it.animated;
+  }
+
+  // ------------------------------------------------------------------ options
+  function fmt() { return F.format(opts.format); }
+  function groupMode(f) { return (opts.modes && opts.modes[f.group]) || (f.group === 'picture' ? opts.mode : 'lossy'); }
+  function lossless() { var f = fmt(); return f.modes.indexOf('lossy') < 0 || (groupMode(f) === 'lossless' && f.modes.indexOf('lossless') >= 0); }
+  /** Pictures and moving pictures keep their own quality (90 suits pictures, 75 video). */
+  function quality() { return fmt().media ? opts.vquality || 75 : opts.quality; }
+  function fo() { var f = fmt(); return F.optionValues(f, opts.fo[f.id]); }
+  function usable(f) {
+    if (f.media && engineOk === false) return false;
+    if (f.available && !f.available()) return false;
+    if (f.engine === 'ffmpeg' && engineOk === false) return false;
+    return true;
+  }
+  function fillFormats() {
+    var sel = $('o-format');
+    sel.textContent = '';
+    GROUPS.forEach(function (g) {
+      var list = allFormats().filter(function (f) { return f.group === g[0] && usable(f); });
+      if (!list.length) return;
+      var og = document.createElement('optgroup');
+      og.label = g[1];
+      list.forEach(function (f) { var o = el('option', '', f.name); o.value = f.id; og.appendChild(o); });
+      sel.appendChild(og);
+    });
+    sel.value = opts.format;
+    if (sel.value !== opts.format) { opts.format = 'jxl'; sel.value = 'jxl'; }
+  }
+  /** The format's own options, built from its description. */
+  function buildExtra() {
+    var f = fmt(), box = $('f-extra'), o = fo(), ll = lossless();
+    box.textContent = '';
+    (f.options || []).forEach(function (op) {
+      if (op.when && !op.when(o, ll)) return;
+      var store = function (v) { opts.fo[f.id] = Object.assign({}, opts.fo[f.id] || {}); opts.fo[f.id][op.id] = v; saveOptions(); };
+      if (op.type === 'check') {
+        var lab = el('label', 'check'), cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.checked = o[op.id] !== false; cb.id = 'x-' + op.id;
+        cb.onchange = function () { store(cb.checked); };
+        lab.appendChild(cb); lab.appendChild(document.createTextNode(' ' + op.label));
+        box.appendChild(lab);
+      } else if (op.type === 'sizes') {
+        var field = el('div', 'field'), sizes = el('div', 'sizes');
+        field.appendChild(el('span', '', op.label));
+        op.choices.forEach(function (s) {
+          var l = el('label', 'chip'), c = document.createElement('input');
+          c.type = 'checkbox'; c.checked = (o[op.id] || []).indexOf(s) >= 0; c.value = String(s);
+          c.onchange = function () {
+            var now = Array.prototype.filter.call(sizes.querySelectorAll('input'), function (x) { return x.checked; }).map(function (x) { return +x.value; });
+            if (!now.length) { c.checked = true; return; }
+            store(now);
+          };
+          l.appendChild(c); l.appendChild(document.createTextNode(' ' + s));
+          sizes.appendChild(l);
+        });
+        field.appendChild(sizes);
+        box.appendChild(field);
+      } else {
+        var fl = el('label', 'field'), sel = document.createElement('select');
+        fl.appendChild(el('span', '', op.label));
+        op.choices.forEach(function (c) { var oo = el('option', '', c[1]); oo.value = c[0]; sel.appendChild(oo); });
+        sel.value = String(o[op.id]);
+        sel.id = 'x-' + op.id;
+        sel.onchange = function () { store(sel.value); };
+        fl.appendChild(sel);
+        box.appendChild(fl);
+      }
+    });
+  }
+  /** Size, frame rate, cut, sound... for animations, videos and sound; the frame for pictures. */
+  function buildMedia() {
+    var f = fmt(), box = $('f-media'), mo = Md ? Md.commonValues(opts.mo) : {};
+    box.textContent = '';
+    if (!Md) return;
+    var anyVideo = items.some(isMedia), anyStill = items.some(function (it) { return !isMedia(it); });
+    var sel = function (key, label) {
+      var C = Md.COMMON[key], fl = el('label', 'field'), s = document.createElement('select');
+      fl.appendChild(el('span', '', label || C.label));
+      C.choices.forEach(function (c) { var o = el('option', '', c[1]); o.value = c[0]; s.appendChild(o); });
+      s.value = String(mo[key]); s.id = 'm-' + key;
+      s.onchange = function () { opts.mo = Object.assign({}, opts.mo); opts.mo[key] = s.value; saveOptions(); };
+      fl.appendChild(s);
+      box.appendChild(fl);
+    };
+    var text = function (key, label, ph) {
+      var fl = el('label', 'field'), i = document.createElement('input');
+      fl.appendChild(el('span', '', label));
+      i.type = 'text'; i.value = mo[key] || ''; i.placeholder = ph; i.id = 'm-' + key; i.inputMode = 'decimal';
+      i.onchange = function () {
+        var v = i.value.trim();
+        if (v && !isFinite(Md.seconds(v))) { toast('Write a time like 12.5 or 1:05', true); i.value = mo[key] || ''; return; }
+        opts.mo = Object.assign({}, opts.mo); opts.mo[key] = v; saveOptions();
+      };
+      fl.appendChild(i);
+      return fl;
+    };
+    if (f.group === 'picture') {
+      if (anyVideo) box.appendChild(text('frameAt', 'Frame of videos at (seconds)', 'first frame'));
+      return;
+    }
+    if (f.group !== 'audio') { sel('vsize'); sel('fps'); }
+    var row = el('div', 'row2');
+    row.appendChild(text('start', 'From', '0:00'));
+    row.appendChild(text('end', 'To', 'the end'));
+    box.appendChild(row);
+    if (f.group === 'video') {
+      if (!f.noAudio) { sel('audio'); if (mo.audio !== 'remove') sel('abr'); }
+      if (anyStill) sel('still');
+    }
+    if (f.group === 'audio') sel('abr');
+  }
+  function showOptions() {
+    var f = fmt(), both = f.modes.length > 1, ll = lossless(), media = !!f.media;
+    $('o-note').textContent = f.note;
+    $('f-mode').hidden = !both;
+    document.querySelectorAll('input[name=mode]').forEach(function (r) { r.checked = r.value === (ll ? 'lossless' : 'lossy'); });
+    $('o-mode-note').textContent = ll
+      ? (f.vector ? 'Exact colours: identical to the picture at 1:1, every pixel.' : media ? 'Every frame stays exactly as it is.' : 'Every pixel stays exactly as it is.')
+      : (f.vector ? 'Close to the picture: fewer corners or colours, smaller files.' : media ? 'Smaller files; at quality 75 most people see no difference.' : 'Smaller files; at quality 90 most people see no difference.');
+    var noQuality = ll || f.vector || f.quality === false || f.group === 'audio' || (f.media && f.vcodec && Md && Md.VC[f.vcodec] && Md.VC[f.vcodec].lossless) || (f.id === 'frames' && fo().frame !== 'jpg');
+    $('f-quality').hidden = !!noQuality;
+    $('f-effort').hidden = !f.effort;
+    $('f-look').hidden = !f.vector;
+    if (f.vector) {
+      var list = ll ? LOOKS_LOSSLESS : LOOKS_LOSSY, sel = $('o-look');
+      sel.textContent = '';
+      list.forEach(function (o) { var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; sel.appendChild(op); });
+      if (!list.some(function (o) { return o[0] === opts.look; })) opts.look = ll ? (opts.look && opts.look.indexOf('smooth') === 0 ? 'smooth' : 'exact') : (opts.look === 'exact' ? 'detailed' : 'smooth');
+    }
+    var alphaPossible = media ? f.alpha || (f.vcodec ? Md.VC[f.vcodec].alpha : true) : F.keepsAlpha(f, fo(), true);
+    $('f-alpha').hidden = !alphaPossible || f.group === 'audio';
+    $('f-bg').hidden = (alphaPossible && opts.alpha) || media;
+    $('f-scale').hidden = media;
+    $('o-quality').value = quality(); $('o-quality-v').textContent = quality();
+    $('o-effort').value = opts.effort; $('o-effort-v').textContent = opts.effort;
+    $('o-look').value = opts.look;
+    $('o-scale').value = String(opts.scale);
+    $('o-alpha').checked = opts.alpha;
+    $('o-bg').value = opts.background;
+    $('o-check').checked = opts.check;
+    $('o-check-note').textContent = media ? 'Check every result (lossless: frame for frame)' : 'Check every result (lossless: pixel for pixel)';
+    buildExtra();
+    buildMedia();
+  }
+  function saveOptions() {
+    showOptions();
+    if (root.BloodFlow && BloodFlow.storage) BloodFlow.storage.set('options', opts).catch(function () { /* not kept */ });
+    // results made with other options are stale
+    items.forEach(function (it) { if (it.out && it.out.key !== key()) { it.out = null; draw(it); } });
+    buttons();
+  }
+  function key() { var f = fmt(); return JSON.stringify([opts.format, lossless(), quality(), opts.effort, opts.look, opts.scale, opts.alpha, opts.background, fo(), f.group === 'picture' ? Md && Md.commonValues(opts.mo).frameAt : Md && Md.commonValues(opts.mo)]); }
+  function bindOptions() {
+    $('o-format').onchange = function () { opts.format = this.value; saveOptions(); };
+    document.querySelectorAll('input[name=mode]').forEach(function (r) {
+      r.onchange = function () {
+        if (!r.checked) return;
+        var f = fmt();
+        opts.modes = Object.assign({}, opts.modes);
+        opts.modes[f.group] = r.value;
+        if (f.group === 'picture') opts.mode = r.value;
+        saveOptions();
+      };
+    });
+    $('o-quality').oninput = function () { $('o-quality-v').textContent = this.value; };
+    $('o-quality').onchange = function () { if (fmt().media) opts.vquality = +this.value; else opts.quality = +this.value; saveOptions(); };
+    $('o-effort').oninput = function () { $('o-effort-v').textContent = this.value; };
+    $('o-effort').onchange = function () { opts.effort = +this.value; saveOptions(); };
+    $('o-look').onchange = function () { opts.look = this.value; saveOptions(); };
+    $('o-scale').onchange = function () { opts.scale = +this.value; saveOptions(); };
+    $('o-alpha').onchange = function () { opts.alpha = this.checked; saveOptions(); };
+    $('o-bg').onchange = function () { opts.background = this.value; saveOptions(); };
+    $('o-check').onchange = function () { opts.check = this.checked; saveOptions(); };
+  }
+
+  // ------------------------------------------------------------------ the list
+  function buttons() {
+    $('empty').hidden = items.length > 0;
+    $('btn-go').disabled = busy || !items.some(function (it) { return !it.out; });
+    $('btn-zip').disabled = busy || !items.some(function (it) { return it.out; });
+    $('btn-stop').hidden = !busy;
+  }
+  function outName(it) {
+    var f = fmt();
+    return baseName(it.name) + '.' + (f.id === 'bgsi' && mobile ? 'bgsi.png' : f.id === 'frames' ? 'frames.zip' : f.ext);
+  }
+  function metaOf(it) {
+    var i = it.info, parts = [(it.kind === 'unknown' ? (F.extOf(it.name) || '?') : it.animated ? it.kind + ' animation' : it.kind).toUpperCase()];
+    if (i && i.video && !i.video.cover) parts.push(i.video.width + ' × ' + i.video.height);
+    else if (it.dims) parts.push(it.dims);
+    if (i && i.duration && isMedia(it)) parts.push(Md.fmtTime(i.duration));
+    if (i && i.video && isMedia(it) && !i.animated) parts.push(i.video.codec + (i.video.fps ? ' ' + Math.round(i.video.fps * 100) / 100 + ' fps' : ''));
+    if (i && i.audio) parts.push(i.audio.codec);
+    parts.push(kb(it.bytes.length));
+    return parts.filter(Boolean).join(' · ');
+  }
+  function draw(it) {
+    var li = it.li;
+    li.textContent = '';
+    var th = el('div', 'thumb');
+    if (it.thumb) th.appendChild(it.thumb); else th.appendChild(icon(it.kind === 'video' ? 'film' : it.kind === 'audio' ? 'sound' : 'pic'));
+    var info = el('div', 'info');
+    info.appendChild(el('div', 'iname', it.name));
+    info.appendChild(el('div', 'meta', metaOf(it)));
+    if (it.progress !== undefined) { var p = el('progress'); p.max = 1; if (it.progress >= 0) p.value = it.progress; info.appendChild(p); }
+    var res = el('div', 'result' + (it.error ? ' bad' : it.out ? ' ok' : ''));
+    if (it.error) res.textContent = it.error;
+    else if (it.out) res.textContent = '→ ' + it.out.name + ' · ' + kb(it.out.size) + ' (' + Math.round(it.out.size / it.bytes.length * 100) + '% of the original)' + (it.out.check || '');
+    else if (it.state) res.textContent = it.state;
+    info.appendChild(res);
+    var acts = el('div', 'acts');
+    var save = el('button', 'iconbtn');
+    save.title = 'Save'; save.setAttribute('aria-label', 'Save ' + it.name);
+    save.appendChild(icon('save'));
+    save.disabled = !it.out;
+    save.onclick = function () { saveOne(it); };
+    var rm = el('button', 'iconbtn');
+    rm.title = 'Remove'; rm.setAttribute('aria-label', 'Remove ' + it.name);
+    rm.appendChild(icon('x'));
+    rm.disabled = it.progress !== undefined;
+    rm.onclick = function () { items = items.filter(function (x) { return x !== it; }); li.remove(); buttons(); showOptions(); };
+    acts.appendChild(save); acts.appendChild(rm);
+    li.appendChild(th); li.appendChild(info); li.appendChild(acts);
+  }
+  function thumbOf(img) {
+    var s = Math.min(1, 128 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.width * s)); c.height = Math.max(1, Math.round(img.height * s));
+    var full = document.createElement('canvas');
+    full.width = img.width; full.height = img.height;
+    full.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
+    var x = c.getContext('2d');
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(full, 0, 0, c.width, c.height);
+    return c;
+  }
+  /** A small picture and what is in the file, read once when added (then the pixels are let go). */
+  var thumbQueue = Promise.resolve();
+  function makeThumb(it) {
+    thumbQueue = thumbQueue.then(function () {
+      if (it.kind === 'video' || it.kind === 'audio' || it.animated) {
+        if (!E) throw new Error('FFmpeg is missing');
+        return E.probe(F.ffName(it), it.bytes).then(function (info) {
+          it.info = info;
+          if (it.animated && it.kind === 'webp') info.duration = info.duration || 0;
+          draw(it);
+          if (!info.video || (it.kind === 'webp' && it.animated)) {
+            if (it.kind === 'webp') return F.read(it, {}).then(function (img) { it.thumb = thumbOf(img); draw(it); });
+            return null;
+          }
+          var at = info.duration > 2 ? Math.min(1, info.duration / 2) : 0;
+          return E.frame(F.ffName(it), it.bytes, { at: at, maxSide: 256 }).then(function (img) { it.thumb = thumbOf(img); draw(it); }, function () { /* no picture */ });
+        });
+      }
+      return F.read(it, {}).then(function (img) {
+        it.dims = img.width + ' × ' + img.height + (img.note ? ' (' + img.note + ')' : '');
+        it.thumb = thumbOf(img);
+        draw(it);
+      });
+    }).catch(function (e) { it.error = e.message || String(e); draw(it); buttons(); });
+  }
+  function add(name, bytes, doc) {
+    var it = { id: ++seq, name: name, bytes: bytes, doc: doc || null, li: el('li', 'item') };
+    it.kind = F.kindOf(bytes, name);
+    it.animated = (it.kind === 'gif' || it.kind === 'png' || it.kind === 'webp') && F.animated(bytes, it.kind);
+    items.push(it);
+    $('list').appendChild(it.li);
+    draw(it);
+    buttons();
+    makeThumb(it);
+    showOptions();
+    return it;
+  }
+  function addDocs(docs) {
+    return (docs || []).reduce(function (p, d) {
+      return p.then(function () {
+        return fetch(d.url).then(function (r) { return r.arrayBuffer(); }).then(function (ab) { add(d.name, new Uint8Array(ab), d); });
+      }).catch(function (e) { toast('Could not read ' + d.name + ': ' + (e.message || e), true); });
+    }, Promise.resolve()).then(function () { status(items.length + ' file' + (items.length === 1 ? '' : 's')); });
+  }
+  function addFiles(list) {
+    return Array.prototype.reduce.call(list || [], function (p, f) {
+      return p.then(function () { return f.arrayBuffer(); }).then(function (ab) { add(f.name, new Uint8Array(ab), null); });
+    }, Promise.resolve());
+  }
+
+  // ------------------------------------------------------------------ converting
+  function zipOf(files) {
+    var z = {};
+    Object.keys(files).forEach(function (n) { z[n] = [files[n], { level: 0 }]; });
+    return root.fflate.zipSync(z);
+  }
+  function convertPicture(it, f, k) {
+    var img = null, mo = Md ? Md.commonValues(opts.mo) : {};
+    return F.read(it, { scale: opts.scale, at: Md ? Md.seconds(mo.frameAt) : 0 }).then(function (px) {
+      img = px;
+      it.state = 'Converting to ' + f.name + (lossless() ? ' (lossless)' : '');
+      draw(it);
+      return F.write(img, f.id, { lossless: lossless(), quality: quality(), effort: opts.effort, look: opts.look, alpha: opts.alpha, background: opts.background, name: baseName(it.name), fo: opts.fo[f.id],
+        onProgress: function (p) { it.progress = p; draw(it); } });
+    }).then(function (bytes) {
+      var out = { bytes: bytes, size: bytes.length, name: outName(it), key: k, fmt: f.id, check: '' };
+      if (!opts.check) return out;
+      it.state = 'Checking'; draw(it);
+      return F.check(bytes, f.id, img, { alpha: opts.alpha, background: opts.background, fo: opts.fo[f.id] }).then(function (r) {
+        out.check = r.exact ? ' · identical, pixel for pixel' : ' · ' + (r.size ? 'reads back as ' + r.size : isFinite(r.psnr) ? r.psnr.toFixed(1) + ' dB PSNR' : 'differs');
+        if (lossless() && !r.exact && f.id !== 'bgsi' && !(f.exactWhen && !f.exactWhen(fo()))) out.check += ' — not identical!';
+        return out;
+      }, function () { out.check = ' · (could not be read back here)'; return out; });
+    });
+  }
+  function convertMedia(it, f, k) {
+    var stillInput = !isMedia(it) || (it.kind === 'webp' && it.animated && typeof root.ImageDecoder === 'undefined');
+    var pixels = stillInput ? F.read(it, { scale: opts.scale }) : Promise.resolve(null);
+    return pixels.then(function (img) {
+      it.state = 'Converting to ' + f.name + (lossless() ? ' (lossless)' : '');
+      draw(it);
+      var o = { quality: quality(), lossless: lossless(), fo: opts.fo[f.id], mo: opts.mo, alpha: opts.alpha, img: img,
+        onProgress: function (p) { it.progress = p; draw(it); } };
+      var item = { name: it.name, bytes: it.bytes, kind: it.kind, info: it.info, animatedFrames: !stillInput };
+      return Md.convert(item, f.id, o).then(function (res) {
+        var bytes = res.files ? zipOf(res.files) : res.bytes;
+        var out = { bytes: bytes, size: bytes.length, name: outName(it), key: k, fmt: f.id, check: res.count ? ' · ' + res.count + ' frames' : '' };
+        if (!opts.check || res.files) return out;
+        it.state = 'Checking'; it.progress = -1; draw(it);
+        return Md.check(res, item, f.id, o).then(function (r) {
+          out.check = ' · ' + r.text;
+          return out;
+        }, function (e) { out.check = ' · (could not be played back: ' + (e.message || e) + ')'; return out; });
+      });
+    });
+  }
+  function convertOne(it) {
+    var f = fmt(), k = key(), t0 = Date.now();
+    it.error = null; it.out = null; it.progress = -1; it.state = 'Reading';
+    draw(it);
+    var job;
+    if (f.media) job = convertMedia(it, f, k);
+    else job = convertPicture(it, f, k);
+    return job.then(function (out) {
+      it.out = out; it.progress = undefined; it.state = '';
+      out.ms = Date.now() - t0;
+      draw(it);
+    }, function (e) {
+      it.progress = undefined; it.state = ''; it.error = 'Not converted: ' + (e.message || e);
+      draw(it);
+    });
+  }
+  var stopped = false;
+  function convertAll() {
+    if (busy) return;
+    busy = true; stopped = false; buttons();
+    var todo = items.filter(function (it) { return !it.out; }), done = 0;
+    status('Converting ' + todo.length + ' file' + (todo.length === 1 ? '' : 's') + '…');
+    todo.reduce(function (p, it) {
+      return p.then(function () { if (stopped) return null; return convertOne(it).then(function () { done++; status('Converted ' + done + ' of ' + todo.length); }); });
+    }, Promise.resolve()).then(function () {
+      busy = false; buttons();
+      var ok = items.filter(function (it) { return it.out; }).length;
+      status(ok + ' converted · press the save button of a file, or Save all for one .zip file');
+    });
+  }
+  function stop() {
+    stopped = true;
+    if (E) E.cancel();
+    status('Stopped');
+  }
+  function typesOf(f, name) {
+    var ext = /\.([a-z0-9]+)$/i.exec(name);
+    return [{ name: f.name, extensions: [ext ? ext[1] : f.ext] }];
+  }
+  function saveOne(it) {
+    if (!it.out) return;
+    var f = F.format(it.out.fmt);
+    BloodFlow.files.saveAs(it.out.bytes, { name: it.out.name, types: typesOf(f, it.out.name) }).then(function (d) {
+      if (d) toast('Saved ' + d.name);
+    }).catch(function (e) { toast('Could not save: ' + (e.message || e), true); });
+  }
+  function saveAll() {
+    var done = items.filter(function (it) { return it.out; });
+    if (!done.length) return;
+    var files = {}, used = {};
+    done.forEach(function (it) {
+      var n = it.out.name, i = 2;
+      while (used[n]) { n = it.out.name.replace(/(\.[^.]+(\.png|\.zip)?)$/, ' (' + i++ + ')$1'); }
+      used[n] = 1;
+      files[n] = [it.out.bytes, { level: 0 }]; // the results are compressed already
+    });
+    var zip = root.fflate.zipSync(files);
+    BloodFlow.files.saveAs(zip, { name: 'converted.zip', types: [{ name: 'ZIP archive', extensions: ['zip'] }] }).then(function (d) {
+      if (d) toast('Saved ' + done.length + ' files in ' + d.name);
+    }).catch(function (e) { toast('Could not save: ' + (e.message || e), true); });
+  }
+
+  // ------------------------------------------------------------------ start
+  function setup() {
+    fillFormats();
+    bindOptions();
+    showOptions();
+    buttons();
+    $('btn-add').onclick = function () {
+      BloodFlow.files.pick({ accept: ACCEPT, multiple: true, title: 'Pictures and videos to convert' }).then(addDocs).catch(function (e) { toast(e.message || String(e), true); });
+    };
+    $('btn-go').onclick = convertAll;
+    $('btn-stop').onclick = stop;
+    $('btn-zip').onclick = saveAll;
+    var drop = $('drop');
+    drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('drop'); });
+    drop.addEventListener('dragleave', function () { drop.classList.remove('drop'); });
+    drop.addEventListener('drop', function (e) {
+      e.preventDefault();
+      drop.classList.remove('drop');
+      addFiles(e.dataTransfer && e.dataTransfer.files);
+    });
+    if (BloodFlow.files && BloodFlow.files.onOpen) BloodFlow.files.onOpen(function (docs) { addDocs(docs); });
+    // FFmpeg starts in the background; its formats show once it answers
+    if (E) E.available().then(function (ok) {
+      engineOk = ok;
+      if (!ok) { fillFormats(); showOptions(); status('Video and some picture formats are not available here: FFmpeg cannot run in this web view'); }
+    });
+  }
+  root.__bloodreencoder = { items: function () { return items; }, opts: opts, add: add, convertAll: convertAll, convertOne: convertOne, saveOptions: saveOptions, busy: function () { return busy; }, fillFormats: fillFormats, version: VERSION };
+
+  BloodFlow.ready().then(function () {
+    try { mobile = !!(BloodFlow.app && BloodFlow.app().mobile); } catch (e) { mobile = false; }
+    return Promise.resolve(BloodFlow.storage.get('options', null)).then(function (o) {
+      if (o) Object.assign(opts, o);
+      opts.fo = opts.fo || {}; opts.mo = opts.mo || {};
+      // options saved by 1.2 had one mode for everything: it was meant for pictures
+      opts.modes = Object.assign({ picture: opts.mode || 'lossless', animation: 'lossy', video: 'lossy', audio: 'lossy' }, (o && o.modes) || {});
+    });
+  }).catch(function () { /* defaults */ }).then(setup);
+})(typeof self !== 'undefined' ? self : this);
