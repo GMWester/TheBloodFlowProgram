@@ -71,6 +71,13 @@ const configureFn = `# BloodFlow: FFmpeg 5.1 without threads, GPL-2.0-or-later (
 # x265 (needs threads), and the Apache-2.0 AMR encoders with --enable-version3 (they would make
 # FFmpeg GPL-3.0; FFmpeg still reads AMR with its own decoders).
 bf_ffmpeg_configure() {
+    # libraries built with meson's threads dependency (dav1d) list -pthread for linking, which
+    # would turn on shared memory: FFmpeg links them without it
+    for bf_pc in "$PREFIX"/lib/pkgconfig/*.pc "$PREFIX"/share/pkgconfig/*.pc; do
+        if [ -f "$bf_pc" ]; then
+            sed -i -e 's/[[:space:]]-pthread\\b//g' -e 's/[[:space:]]-lpthread\\b//g' "$bf_pc"
+        fi
+    done
     # POSIX sh (the recipe runs build.sh with sh): each option is taken from the front of "$@"
     # and put back at the end when it stays
     bf_help=$(./configure --help)
