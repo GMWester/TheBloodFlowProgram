@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: bloodconvert-sync
@@ -25,6 +26,8 @@ jobs:
   sync:
     runs-on: ubuntu-24.04
     timeout-minutes: 340
+    outputs:
+      ffmpeg: ${{ steps.artifact.outcome == 'success' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -96,6 +99,7 @@ jobs:
 
       - name: Keep the single-threaded FFmpeg (BloodReEncoder uses the same build)
         if: steps.check.outputs.build == 'true'
+        id: artifact
         uses: actions/upload-artifact@v4
         with:
           name: ffmpeg-single-thread
@@ -145,3 +149,11 @@ jobs:
             -m "Built automatically from https://github.com/p2r3/convert/commit/$SHA by the bloodconvert-sync workflow."
           git push origin HEAD:bloodconvert
           echo "Published BloodConvert $VERSION (p2r3/convert ${SHA:0:7})"
+
+  # the FFmpeg build on the ffmpeg-single-thread branch, also when a later step of the sync failed
+  ffmpeg-branch:
+    needs: sync
+    if: always() && needs.sync.outputs.ffmpeg == 'true'
+    uses: ./.github/workflows/ffmpeg-build-branch.yml
+    with:
+      run_id: ${{ github.run_id }}
