@@ -93,6 +93,14 @@ jobs:
           export PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           bun run cache:build
 
+      - name: Keep the single-threaded FFmpeg (BloodImageryConvert uses the same build)
+        if: steps.check.outputs.build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-single-thread
+          path: upstream/built/ffmpeg
+          retention-days: 90
+
       - name: Assemble and validate the module
         if: steps.check.outputs.build == 'true'
         env:
