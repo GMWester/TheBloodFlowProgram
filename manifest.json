@@ -1,7 +1,7 @@
 {
   "id": "bleedingmaps",
   "name": "BleedingMaps",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Offline OpenStreetMap maps like other offline map apps: download a whole country or region (Sweden 792 MB) or only a part of a big one (about 85–230 MB), from a list of every country and region in the world. The map, search for streets, addresses and places anywhere in your maps (also as the start and destination of a route), your location and walking, cycling, driving and wheelchair directions all work without internet. For small areas you can also download every detail OpenStreetMap has, and keep it up to date.",
   "entry": "index.html",
   "icon": "icon.svg",

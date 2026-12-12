@@ -166,7 +166,7 @@
       this.view = { x: 0.5, y: 0.5, z: 2, b: 0 };
       this.cache = new Map(); // key -> decoded tile (Map keeps insertion order for LRU)
       this.loading = new Set();
-      this.overlays = { location: null, route: null, favorites: [], pin: null, selection: null, regions: [] };
+      this.overlays = { location: null, route: null, favorites: [], pin: null, selection: null, regions: [], results: null };
       this.pointers = new Map();
       this.dpr = window.devicePixelRatio || 1;
       this._pic = null;      // the cached map picture
@@ -817,6 +817,18 @@
           ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = S.halo; ctx.strokeText(f.name, sx, sy + 19); ctx.fillStyle = S.text; ctx.fillText(f.name, sx, sy + 19);
         }
       }
+      // search results: numbered pins (the highlighted one last, so it is on top)
+      if (o.results && o.results.items.length) {
+        const items = o.results.items, act = o.results.active;
+        const font = this._font || 'sans-serif';
+        for (let i = items.length - 1; i >= -1; i--) {
+          const k = i < 0 ? act : i;
+          if (k < 0 || k >= items.length || (i >= 0 && k === act)) continue;
+          const [sx, sy] = this.screenOf(items[k].lon, items[k].lat);
+          if (sx < -40 || sx > this.w + 40 || sy < -10 || sy > this.h + 60) continue;
+          numberedPin(ctx, sx, sy, k + 1, k === act, font);
+        }
+      }
       // pin (search result or tapped point)
       if (o.pin) {
         const [sx, sy] = this.screenOf(o.pin.lon, o.pin.lat);
@@ -855,6 +867,18 @@
     }
 
     // ---------------------------------------------------------------- hit testing
+    /** Index of the search-result pin at a screen point (the one drawn on top), or -1. */
+    resultAt(sx, sy) {
+      const o = this.overlays.results;
+      if (!o || !o.items.length) return -1;
+      const order = [o.active, ...o.items.keys()].filter((k, j) => k >= 0 && k < o.items.length && (j === 0 || k !== o.active));
+      for (const k of order) {
+        const s = k === o.active ? PIN_ACTIVE : 1;
+        const [px, py] = this.screenOf(o.items[k].lon, o.items[k].lat);
+        if (Math.hypot(sx - px, sy - (py - 20 * s)) <= 17 * s || (Math.abs(sx - px) <= 8 * s && sy <= py + 2 && sy >= py - 32 * s)) return k;
+      }
+      return -1;
+    }
     hitTest(sx, sy) {
       const z = this.view.z, ws = this.worldSize, a = ws / Q;
       const [wx, wy] = this.toWorld(sx, sy);
@@ -990,8 +1014,10 @@
           const tapP = p;
           setTimeout(() => {
             if (lastTap !== now) return; // became a double tap
-            const hit = this.hitTest(tapP[0], tapP[1]);
             const [lon, lat] = this.lonLatAt(tapP[0], tapP[1]);
+            const result = this.resultAt(tapP[0], tapP[1]);
+            if (result >= 0) { this.opts.onTap({ hit: null, result, lon, lat, sx: tapP[0], sy: tapP[1] }); return; }
+            const hit = this.hitTest(tapP[0], tapP[1]);
             this.opts.onTap({ hit, lon, lat, sx: tapP[0], sy: tapP[1] });
           }, 260);
         }
@@ -1009,7 +1035,32 @@
     }
   }
 
-  function star(ctx, x, y, r, fill, halo) {
+  const PIN_ACTIVE = 1.3;
+/** A map pin with a number in its head (search results); the highlighted one is larger and brighter. */
+function numberedPin(ctx, sx, sy, n, active, font) {
+  const k = active ? PIN_ACTIVE : 1;
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.scale(k, k);
+  if (active) { ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 2; }
+  ctx.fillStyle = active ? '#ff2100' : '#9a0202';
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 2 / k;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(-13, -14, -12, -32, 0, -32);
+  ctx.bezierCurveTo(12, -32, 13, -14, 0, 0);
+  ctx.fill();
+  ctx.shadowColor = 'transparent';
+  ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.font = `800 ${n > 99 ? 8.5 : n > 9 ? 10 : 11.5}px ${font}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(n), 0, -20);
+  ctx.restore();
+}
+function star(ctx, x, y, r, fill, halo) {
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {
       const rr = i % 2 ? r * 0.45 : r;

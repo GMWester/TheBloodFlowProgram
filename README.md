@@ -28,6 +28,11 @@ Offline OpenStreetMap maps for [The BloodFlow Program](https://github.com/GMWest
   - your saved places, coordinates ("59.3293, 18.0686"), cities of the whole world, your maps,
     and every country and region of the map list (to see it, or to download its map)
   - and online with OpenStreetMap when you tap **Search online** (or press Enter)
+  - every result is a **numbered pin on the map** with the same number as in the list. **Show on
+    the map** fits them all on the screen; tap a pin to open that place, and step through the
+    others with ‹ ›, so you can see which "Main Street" or "Casino" is the one you want. In
+    Directions, tapping a pin makes it the start or destination. The pins stay until you clear
+    the search or start a route.
   The arrow button of each result gives directions there at once.
 - **Your location** and **which way you face.** GPS on phones and tablets, system location on computers. You can also long-press the map and choose "I'm here". The arrow at your location follows the phone's compass (tilt and landscape taken into account) and the GPS course while you drive or cycle (BloodFlow 1.2.3 lets modules read the compass; iPhone and iPad ask once).
 - **Compass.** The rose on the map always points north and shows the way you face (e.g. 270° W). Tap it: the map turns the way you face and keeps turning with you; tap again: north up. Turn the map with two fingers (or Shift + mouse wheel); labels stay upright.

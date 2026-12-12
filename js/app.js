@@ -59,7 +59,7 @@
     onRotate: (byUser) => { if (byUser && compassMode === 'heading') setCompassMode('free'); drawCompass(); },
   });
   let onMoveT = null;
-  window.__bleedingmaps = { map }; // for tests
+  window.__bleedingmaps = { map, get searchPins() { return searchPins; } }; // for tests
   map.setView(view0.lon, view0.lat, view0.z);
   await OFF.init(map.world).catch((e) => BloodFlow.toast(`Country maps: ${e.message || e}`, { kind: 'error' }));
   OFF.onChange(() => { map.invalidate(); if (panel === 'areas') drawAreas(); if (panel === 'getmaps') drawGetMaps(); suggestMap(); });
@@ -161,6 +161,7 @@
     document.querySelectorAll('[data-panel]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
     if (selection) { selection = null; map.overlays.selectionEditable = false; map.setOverlay('selection', null); }
     map.setOverlay('pin', null);
+    if (searchPins) { searchPins.chosen = -1; highlightPin(-1); }
   }
   const body = (...kids) => $('panel-body').replaceChildren(...kids.flat(Infinity).filter(Boolean));
 
@@ -798,25 +799,33 @@
   const svgIcon = (inner) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = inner; return s; };
   const ROUTE_ICON = '<path d="M6 20V10a4 4 0 0 1 4-4h9m0 0-3.5-3.5M19 6l-3.5 3.5"/><circle cx="6" cy="20" r="1.2"/>';
   /** One result: the place (pick), and a directions button when route is given. */
-  function resultRow(r, pick, route) {
-    return h('div', { class: 'r' },
-      h('button', { class: 'pick', onclick: () => pick(r) }, h('span', { class: 'n' }, r.name), h('span', { class: 'd' }, r.desc || '')),
+  function resultRow(r, pick, route, num) {
+    const lit = (on) => { if (num && searchPins && searchPins.rows[num - 1] === r) highlightPin(on ? num - 1 : searchPins.chosen); };
+    return h('div', { class: 'r', onpointerenter: () => lit(true), onpointerleave: () => lit(false) },
+      h('button', { class: num ? 'pick has-num' : 'pick', onclick: () => pick(r), onfocus: () => lit(true), onblur: () => lit(false) },
+        num ? h('span', { class: 'num', 'aria-label': `Pin ${num}` }, String(num)) : null, h('span', { class: 'n' }, r.name), h('span', { class: 'd' }, r.desc || '')),
       route && r.kind !== 'area' && r.kind !== 'map' ? h('button', { class: 'go', title: 'Directions', 'aria-label': `Directions to ${r.name}`, onclick: () => route(r) }, svgIcon(ROUTE_ICON)) : null);
   }
   /**
    * Wires a search field to a result box. pick(row) when a place is chosen; route(row) adds a
    * directions button to each; opts.route keeps whole maps out; empty() when the field is cleared.
    */
-  function searchField(input, box, { pick, route, forRoute, empty }) {
+  function searchField(input, box, { pick, route, forRoute, empty, choose }) {
     let t = null, seq = 0;
     async function run(online) {
       const q = input.value.trim(), my = ++seq;
-      if (!q) { if (empty) empty(); else box.hidden = true; return; }
+      if (!q) { clearPins(input); if (empty) empty(); else box.hidden = true; return; }
       const groups = await findPlaces(q, { route: forRoute });
       if (my !== seq) return;
       const canOnline = settings.onlineSearch !== false;
-      const parts = [];
-      for (const g of groups) parts.push(h('h4', {}, g.title), g.rows.map((r) => resultRow(r, pick, route)));
+      // every result with a place gets a numbered pin on the map (whole maps and countries do not)
+      const rows = [];
+      const numOf = (r) => (Number.isFinite(r.lat) && Number.isFinite(r.lon) && r.kind !== 'map' && r.kind !== 'area' ? rows.push(r) : 0);
+      const head = h('div', { class: 'res-head' });
+      const drawHead = () => head.replaceChildren(...(rows.length ? [h('span', {}, rows.length === 1 ? '1 place on the map' : `${rows.length} places on the map`),
+        h('button', { class: 'show-all', onclick: () => showPinsOnMap(box) }, svgIcon(PIN_ICON), 'Show on the map')] : []));
+      const parts = [head];
+      for (const g of groups) parts.push(h('h4', {}, g.title), g.rows.map((r) => resultRow(r, pick, route, numOf(r))));
       let onlineBox = null;
       if (canOnline && online) { onlineBox = h('div', { class: 'empty' }, 'Searching OpenStreetMap…'); parts.push(h('h4', {}, 'Online results'), onlineBox); }
       if (!groups.length && !online) parts.push(h('div', { class: 'empty' }, 'Nothing found on your maps.'));
@@ -825,11 +834,15 @@
       if (canOnline && !online) parts.push(h('button', { class: 'more', onclick: () => { clearTimeout(t); run(true); } }, svgIcon('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'), `Search online for “${q}”`));
       box.replaceChildren(...parts.flat(Infinity));
       box.hidden = false;
+      drawHead();
+      setPins(rows, input, choose || ((i) => { pick(rows[i]); clearPins(input); }), q);
       if (!onlineBox) return;
       try {
         const list = await findOnline(q);
         if (my !== seq || !onlineBox.isConnected) return;
-        onlineBox.replaceWith(...(list.length ? list.map((r) => resultRow(r, pick, route)) : [h('div', { class: 'empty' }, 'No online results.')]));
+        onlineBox.replaceWith(...(list.length ? list.map((r) => resultRow(r, pick, route, numOf(r))) : [h('div', { class: 'empty' }, 'No online results.')]));
+        drawHead();
+        setPins(rows, input, choose || ((i) => { pick(rows[i]); clearPins(input); }), q);
       } catch {
         if (my === seq) onlineBox.textContent = 'Online search is not available right now (no internet?).';
       }
@@ -840,7 +853,7 @@
   }
 
   // the bar at the top
-  const topSearch = searchField($('q'), $('results'), { pick: showResult, route: routeTo });
+  const topSearch = searchField($('q'), $('results'), { pick: showResult, route: routeTo, choose: (i) => chooseResult(i) });
   $('q').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('results').hidden = true; });
   $('q').addEventListener('focus', () => { if ($('q').value.trim()) { if ($('results').childElementCount) $('results').hidden = false; else topSearch.run(false); } });
   $('q-go').addEventListener('click', () => { if ($('q').value.trim()) topSearch.run(false); else $('q').focus(); });
@@ -848,15 +861,80 @@
   function showResult(r) {
     $('results').hidden = true;
     $('q').blur();
+    banner(null);
     if (r.bbox && G.bboxAreaKm2(r.bbox) > 0.05) map.fitBounds(r.bbox, 60); else map.setView(r.lon, r.lat, r.zoom || 17);
     setFollow(false);
     if (r.kind === 'area' || r.kind === 'map') return; // a whole country or map: only show it
-    showPlace({ name: r.name, desc: r.desc, lat: r.lat, lon: r.lon });
+    const i = searchPins && searchPins.owner === $('q') ? searchPins.rows.indexOf(r) : -1;
+    showPlace({ name: r.name, desc: r.desc, lat: r.lat, lon: r.lon }, i >= 0 ? i : undefined);
+  }
+
+  // ------------------------------------------------------------------ search results on the map
+  // Every result of a search is a numbered pin (the same number as in the list), so the right
+  // one is easy to find; a tapped pin opens that place, and ‹ › step through the others.
+  const PIN_ICON = '<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>';
+  let searchPins = null; // { rows, owner (the search field), choose(i), q, chosen }
+  function setPins(rows, owner, choose, q) {
+    if (!rows.length) { clearPins(owner); return; }
+    const keep = searchPins && searchPins.owner === owner && searchPins.q === q ? searchPins.chosen : -1;
+    searchPins = { rows, owner, choose, q, chosen: keep };
+    map.setOverlay('results', { items: rows.map((r) => ({ lon: r.lon, lat: r.lat })), active: keep });
+  }
+  function clearPins(owner) {
+    if (!searchPins || (owner && searchPins.owner !== owner)) return;
+    searchPins = null;
+    map.setOverlay('results', null);
+    if ($('banner').classList.contains('pins')) banner(null);
+  }
+  function highlightPin(i) {
+    const o = map.overlays.results;
+    if (!o || o.active === i) return;
+    o.active = i == null ? -1 : i;
+    map.redraw();
+  }
+  /** Moves the map so that every result pin can be seen. */
+  function fitPins() {
+    if (!searchPins) return;
+    let w = 180, s = 90, e = -180, n = -90;
+    for (const r of searchPins.rows) { w = Math.min(w, r.lon); e = Math.max(e, r.lon); s = Math.min(s, r.lat); n = Math.max(n, r.lat); }
+    if (G.distance(s, w, n, e) < 150) map.setView((w + e) / 2, (s + n) / 2, Math.max(map.getView().z, 16));
+    else {
+      const padX = (e - w) * 0.08, padY = (n - s) * 0.12; // room for the pins' heads
+      map.fitBounds([w - padX, s - padY * 0.4, e + padX, n + padY], 56);
+    }
+    setFollow(false);
+  }
+  /** Hides the list and shows all results as pins, with a note how to choose one. */
+  function showPinsOnMap(box) {
+    if (!searchPins) return;
+    const owner = searchPins.owner;
+    if (owner === $('q')) { box.hidden = true; owner.blur(); if (panel === 'info') closePanel(); }
+    fitPins();
+    banner([h('div', { class: 'txt' }, h('b', {}, 'Tap a numbered pin to choose it'), h('span', {}, `${searchPins.rows.length} results for “${searchPins.q}”`)),
+      owner === $('q') ? h('button', { class: 'bf-btn btn-s', onclick: () => { banner(null); box.hidden = false; } }, 'List') : null,
+      h('button', { class: 'bf-btn btn-s quiet', 'aria-label': 'Hide the result pins', onclick: () => clearPins() }, '×')], 'pins');
+  }
+  /** A result chosen on the map (or with ‹ ›): its place card; the other pins stay. */
+  function chooseResult(i, step) {
+    const p = searchPins;
+    if (!p || !p.rows[i]) return;
+    const r = p.rows[i];
+    p.chosen = i;
+    highlightPin(i);
+    banner(null);
+    $('results').hidden = true;
+    if (step) {
+      const [sx, sy] = map.screenOf(r.lon, r.lat);
+      if (sx < 40 || sy < 90 || sx > map.w - 40 || sy > map.h - 40) map.setView(r.lon, r.lat);
+      setFollow(false);
+    }
+    showPlace({ name: r.name, desc: r.desc, lat: r.lat, lon: r.lon }, i);
   }
   /** Directions to a place: from your location (or the start chosen before), found at once when possible. */
   function routeTo(r) {
     $('results').hidden = true;
     $('q').blur();
+    clearPins();
     directions.to = { type: 'point', lat: r.lat, lon: r.lon, name: r.name };
     if (!directions.from) directions.from = { type: 'me' };
     directions.result = null;
@@ -873,6 +951,7 @@
   // ------------------------------------------------------------------ taps, info and favourites
   function onTap(e) {
     $('results').hidden = true;
+    if (e.result != null && searchPins && !pickTarget) { searchPins.choose(e.result); return; }
     if (pickTarget) {
       directions[pickTarget] = { type: 'point', lat: e.lat, lon: e.lon, name: e.hit && e.hit.feature.name ? e.hit.feature.name : 'Point on map' };
       directions.result = null;
@@ -899,11 +978,17 @@
       p.pin ? h('button', { class: 'bf-btn quiet', onclick: () => { manualLocation = true; if (stopWatch) { stopWatch(); stopWatch = null; } onLocation({ lat: p.lat, lon: p.lon, accuracy: null }); BloodFlow.toast('Location set by hand'); } }, "I'm here") : null);
   }
 
-  function showPlace(p) {
-    map.setOverlay('pin', { lat: p.lat, lon: p.lon });
-    openPanel('info', 'Place');
+  function showPlace(p, result) {
+    const sp = result != null && searchPins && searchPins.rows[result] ? searchPins : null;
+    openPanel('info', sp ? `Result ${result + 1} of ${sp.rows.length}` : 'Place');
+    if (sp) { sp.chosen = result; highlightPin(result); map.setOverlay('pin', null); } else map.setOverlay('pin', { lat: p.lat, lon: p.lon });
     const dist = location ? `${G.fmtDistance(G.distance(location.lat, location.lon, p.lat, p.lon), units())} from you` : '';
-    body(h('div', { class: 'info-title' }, p.name), p.desc ? h('p', { class: 'muted' }, p.desc) : null, dist ? h('p', { class: 'small muted' }, dist) : null,
+    const nav = sp && sp.rows.length > 1 ? h('div', { class: 'res-nav' },
+      h('button', { class: 'bf-btn btn-s', 'aria-label': 'Previous result', disabled: result <= 0 || null, onclick: () => chooseResult(result - 1, true) }, '‹'),
+      h('span', { class: 'num' }, String(result + 1)),
+      h('button', { class: 'bf-btn btn-s', 'aria-label': 'Next result', disabled: result >= sp.rows.length - 1 || null, onclick: () => chooseResult(result + 1, true) }, '›'),
+      h('button', { class: 'bf-btn btn-s quiet', onclick: () => showPinsOnMap($('results')) }, `All ${sp.rows.length} on the map`)) : null;
+    body(nav, h('div', { class: 'info-title' }, p.name), p.desc ? h('p', { class: 'muted' }, p.desc) : null, dist ? h('p', { class: 'small muted' }, dist) : null,
       placeActions(p), h('p', { class: 'small muted' }, G.fmtCoord(p.lat, p.lon)));
   }
 
