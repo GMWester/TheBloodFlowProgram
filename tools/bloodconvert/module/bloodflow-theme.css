@@ -1,0 +1,23 @@
+/* BloodConvert: the converter's colours from the BloodFlow theme. GPL-2.0-or-later. */
+:root, :root[data-theme="dark"], :root[data-theme="light"] {
+  --primary: var(--bf-accent, #9a0202);
+  --text-on-primary: var(--bf-on-accent, #fff);
+  --danger: var(--bf-danger, #ff5a52);
+  --success: var(--bf-success, #46c07a);
+  --bg-page: var(--bf-bg, #262626);
+  --bg-card: var(--bf-surface, #2f2f2f);
+  --bg-card-alt: var(--bf-surface-2, #3a3a3a);
+  --bg-card-alt-hover: color-mix(in srgb, var(--bf-surface-2, #3a3a3a) 82%, var(--bf-text, #ececec));
+  --bg-section: var(--bf-surface-2, #3a3a3a);
+  --bg-input: var(--bf-bg, #262626);
+  --bg-light: var(--bf-surface-2, #3a3a3a);
+  --text-primary: var(--bf-text, #ececec);
+  --text-secondary: var(--bf-muted, #a8a8a8);
+  --text-tertiary: var(--bf-muted, #a8a8a8);
+  --text-muted: var(--bf-muted, #a8a8a8);
+  --border-primary: var(--bf-border, #474747);
+  --border-secondary: var(--bf-border, #474747);
+  --btn-border: var(--bf-border, #474747);
+}
+html, body { background-color: var(--bf-bg, #262626); }
+.bf-header { padding-top: max(var(--bf-inset-top, 0px), 0px); }

@@ -1,0 +1,127 @@
+# Keeps the BloodConvert module (branch `bloodconvert`) in step with https://github.com/p2r3/convert:
+# every day, when upstream's main branch has a new commit, this builds it for BloodFlow
+# (tools/bloodconvert/: single-threaded FFmpeg, the BloodFlow bridge) and publishes the next
+# version, so BloodFlow's Library offers the update. A failed build publishes nothing.
+name: BloodConvert from p2r3/convert
+
+on:
+  schedule:
+    - cron: '41 5 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Build and publish even if upstream did not change
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bloodconvert-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: main
+
+      - name: Compare upstream with the published module
+        id: check
+        env:
+          FORCE: ${{ inputs.force }}
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          git clone --depth 1 https://github.com/p2r3/convert upstream
+          SHA=$(git -C upstream rev-parse HEAD)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "date=$(git -C upstream log -1 --format=%cI)" >> "$GITHUB_OUTPUT"
+          OLD=""; PREV=""
+          if git clone --depth 1 --branch bloodconvert "https://x-access-token:${TOKEN}@github.com/${REPO}" published; then
+            OLD=$(node -e "try{console.log(require('./published/upstream.json').commit||'')}catch{console.log('')}")
+            PREV=$(node -e "try{console.log(require('./published/manifest.json').version||'')}catch{console.log('')}")
+          fi
+          echo "previous=$PREV" >> "$GITHUB_OUTPUT"
+          if [ "$SHA" = "$OLD" ] && [ "$FORCE" != "true" ]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "BloodConvert $PREV is up to date with p2r3/convert $SHA"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "p2r3/convert is at $SHA (published: ${OLD:-none}, version ${PREV:-none})"
+          fi
+
+      - uses: oven-sh/setup-bun@v2
+        if: steps.check.outputs.build == 'true'
+        with:
+          bun-version: latest
+
+      - name: Patch for BloodFlow
+        if: steps.check.outputs.build == 'true'
+        run: node main/tools/bloodconvert/patch-upstream.mjs upstream
+
+      - name: Install dependencies
+        if: steps.check.outputs.build == 'true'
+        working-directory: upstream
+        run: bun install --frozen-lockfile || bun install
+
+      - name: Single-threaded FFmpeg from the cache
+        if: steps.check.outputs.build == 'true'
+        id: ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: |
+            upstream/prebuilt/ffmpeg.json
+            upstream/.cache/convert-build/prebuilts
+          key: bloodconvert-ffmpeg-${{ hashFiles('upstream/recipe/ffmpeg/**', 'upstream/recipe/toolchains/**', 'upstream/recipe/requirements.config.ts', 'main/tools/bloodconvert/patch-upstream.mjs') }}
+
+      - name: Build FFmpeg without threads
+        if: steps.check.outputs.build == 'true' && steps.ffmpeg.outputs.cache-hit != 'true'
+        working-directory: upstream
+        run: bun run build:prebuild ffmpeg
+
+      - name: Build the converter
+        if: steps.check.outputs.build == 'true'
+        working-directory: upstream
+        run: |
+          bun run build:assemble
+          bunx vite build
+          export PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          bun run cache:build
+
+      - name: Assemble and validate the module
+        if: steps.check.outputs.build == 'true'
+        env:
+          PREV: ${{ steps.check.outputs.previous }}
+          SHA: ${{ steps.check.outputs.sha }}
+          DATE: ${{ steps.check.outputs.date }}
+        run: |
+          VERSION=$(node -e "const p=(process.env.PREV||'0.0.0').split('.').map(Number); console.log(p[0] >= 2 ? [p[0], p[1], (p[2]||0) + 1].join('.') : '2.0.0')")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          node main/tools/bloodconvert/assemble-module.mjs upstream/dist out --version "$VERSION" --commit "$SHA" --date "$DATE"
+          node main/scripts/validate-module.mjs out
+
+      - name: Publish on the bloodconvert branch
+        if: steps.check.outputs.build == 'true'
+        env:
+          SHA: ${{ steps.check.outputs.sha }}
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ ! -d published/.git ]; then
+            git init -b bloodconvert published
+            git -C published remote add origin "https://x-access-token:${TOKEN}@github.com/${REPO}"
+          fi
+          cd published
+          git rm -rq --ignore-unmatch . || true
+          cp -a ../out/. .
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "BloodConvert $VERSION: p2r3/convert ${SHA:0:7}" \
+            -m "Built automatically from https://github.com/p2r3/convert/commit/$SHA by the bloodconvert-sync workflow."
+          git push origin HEAD:bloodconvert
+          echo "Published BloodConvert $VERSION (p2r3/convert ${SHA:0:7})"

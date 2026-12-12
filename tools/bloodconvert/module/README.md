@@ -1,0 +1,35 @@
+# BloodConvert
+
+**Converts any file to any other format**, all on your device, for
+[The BloodFlow Program](https://github.com/GMWester/TheBloodFlowProgram). It is
+[Convert to it!](https://convert.to.it/) ([p2r3/convert](https://github.com/p2r3/convert), GPL-2.0-or-later)
+running inside BloodFlow.
+
+- Documents, images, video, audio, archives, fonts, 3D models, spreadsheets and data formats, e-books,
+  and many game and niche formats. When no single tool converts one format to another, it finds a chain
+  of conversions through other formats.
+- Nothing is uploaded: every tool (FFmpeg, ImageMagick, pandoc, Typst, MuPDF, pdf.js, 7-Zip, three.js,
+  SQLite and dozens more) runs in WebAssembly or JavaScript inside the module.
+- **Open with:** files opened with BloodFlow, shared to it or sent from another module's *Open in…* go
+  straight into the converter. Results are saved with BloodFlow's save dialog.
+
+**Always up to date.** A scheduled job in the BloodFlow repository checks p2r3/convert's `main` branch
+every day. When it changed, the job builds it, wraps it for BloodFlow and publishes a new BloodConvert
+version, so the Library offers the update (or installs it, with automatic module updates).
+
+This build: version {{VERSION}}, from p2r3/convert commit [`{{COMMIT}}`](https://github.com/p2r3/convert/commit/{{COMMIT_FULL}}) ({{DATE}}).
+
+## Differences from convert.to.it
+
+BloodFlow runs modules in frames that are not cross-origin isolated (Android's web view cannot be), so:
+
+- **FFmpeg is built without threads** (one core): slower, but it works everywhere. The build leaves out
+  x265 (HEVC encoding), vvenc (VVC encoding), and opencore-amr and vo-amrwbenc (AMR encoding; their Apache
+  licence would make FFmpeg GPL-3.0). These formats can still be read.
+- **clang** (C/C++ to programs, 137 MB) is not included.
+
+Everything else is the upstream converter, unchanged except for the bridge (`bloodflow-bridge.js`,
+`bloodflow-theme.css`) that saves results, takes opened files and uses BloodFlow's colours. The scripts
+that make this module are in the BloodFlow repository under `tools/bloodconvert/`.
+
+Licence: GPL-2.0-or-later. Bundled third-party components keep their own licences, see `THIRD_PARTY.md`.
