@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <!-- Two pictures with arrows turning one into the other: converting between formats -->
+  <!-- Two documents of different kinds and a circle of arrows: any file into any other -->
   <rect x="10" y="10" width="80" height="80" rx="14" fill="#000"/>
-  <rect x="19" y="21" width="30" height="24" rx="4" fill="none" stroke="#ff6b00" stroke-width="4.5"/>
-  <path d="M22 42L30 32L36 38L40 34L46 42Z" fill="#ff6b00"/>
-  <rect x="51" y="55" width="30" height="24" rx="4" fill="#ff2100"/>
-  <path d="M54 76L62 66L68 72L72 68L78 76Z" fill="#000"/>
-  <path d="M58 27c10 0 17 6 17 16" fill="none" stroke="#ff0000" stroke-width="5" stroke-linecap="round"/>
-  <path d="M68 39l7 7l7-7" fill="none" stroke="#ff0000" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M42 73c-10 0-17-6-17-16" fill="none" stroke="#ff0000" stroke-width="5" stroke-linecap="round"/>
-  <path d="M32 61l-7-7l-7 7" fill="none" stroke="#ff0000" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M18 20h20l8 8v26H18z" fill="#ff6b00"/>
+  <path d="M38 20v8h8" fill="#000" opacity=".35"/>
+  <path d="M23 34h16M23 40h16M23 46h11" stroke="#000" stroke-width="3" stroke-linecap="round"/>
+  <path d="M54 46h20l8 8v26H54z" fill="#ff2100" stroke="#000" stroke-width="2"/>
+  <circle cx="64" cy="64" r="4" fill="#000"/>
+  <path d="M58 76l7-8 5 5 4-4 4 7" fill="none" stroke="#000" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M56 22a20 20 0 0 1 22 18m0 0-5-3m5 3 3-5" fill="none" stroke="#ff0000" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M44 78a20 20 0 0 1-22-18m0 0 5 3m-5-3-3 5" fill="none" stroke="#ff0000" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

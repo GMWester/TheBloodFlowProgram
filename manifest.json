@@ -1,12 +1,12 @@
 {
   "id": "bloodconvert",
   "name": "BloodConvert",
-  "version": "1.1.1",
-  "description": "Converts pictures between formats, one or many at once: any picture (PNG, JPEG, GIF, WebP, BMP, ICO, SVG, AVIF, TIFF, TGA, PSD, QOI, EXR, HDR, PCX, PNM, JPEG XL, JPEG XR, BloodGraphics .bgsi drawings; HEIC and camera RAW with the system's help) into JPEG XL or JPEG XR, lossless or lossy, or into PNG, WebP, JPEG or vector .bgsi drawings. Checks every result pixel for pixel and saves them one by one or in a .zip.",
+  "version": "2.0.0",
+  "description": "Converts any file to any other format, all on your device: documents, images, video, audio, archives, fonts, 3D, data and many game and niche formats, finding a chain of conversions when no tool does it directly. Based on Convert to it! (p2r3/convert), updated automatically.",
   "entry": "index.html",
   "icon": "icon.svg",
-  "author": "GMWester",
-  "license": "GPL-2.0-only",
+  "author": "p2r3 and the convert contributors; BloodFlow version by GMWester",
+  "license": "GPL-2.0-or-later",
   "minAppVersion": "1.2.0",
   "permissions": [
     "files"
@@ -17,26 +17,13 @@
   "opens": {
     "role": "editor",
     "mime": [
-      "image/*"
-    ],
-    "extensions": [
-      "bgsi",
-      "jxl",
-      "jxr",
-      "wdp",
-      "hdp",
-      "qoi",
-      "psd",
-      "tga",
-      "exr",
-      "hdr",
-      "pcx",
-      "pnm",
-      "pbm",
-      "pgm",
-      "ppm",
-      "pam",
-      "pfm"
+      "*/*"
     ]
+  },
+  "upstream": {
+    "repository": "https://github.com/p2r3/convert",
+    "branch": "main",
+    "commit": "a48a1afe983ad86b0e8a3ba49fec233f1f15cade",
+    "date": "2026-12-11T19:34:50+02:00"
   }
 }

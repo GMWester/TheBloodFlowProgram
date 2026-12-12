@@ -1,31 +1,39 @@
 # BloodConvert
 
-A BloodFlow module that converts pictures between formats, one or many at once, on every
-platform BloodFlow runs on.
+**Converts any file to any other format**, all on your device, for
+[The BloodFlow Program](https://github.com/GMWester/TheBloodFlowProgram). It is
+[Convert to it!](https://convert.to.it/) ([p2r3/convert](https://github.com/p2r3/convert), GPL-2.0-or-later)
+running inside BloodFlow.
 
-## What it reads
-PNG, JPEG, GIF (first frame), WebP, BMP, ICO, SVG, AVIF, TIFF (also JPEG-compressed), TGA, PSD,
-QOI, OpenEXR and Radiance HDR (tone-mapped), PCX, PNM/PAM, **JPEG XL**, **JPEG XR** (.jxr, .wdp,
-.hdp) and BloodGraphics drawings (**.bgsi**, drawn at any size: they stay sharp). HEIC, camera RAW
-and other formats the web view cannot read are decoded by the operating system (BloodFlow 1.2.0+).
+- Documents, images, video, audio, archives, fonts, 3D models, spreadsheets and data formats, e-books,
+  and many game and niche formats. When no single tool converts one format to another, it finds a chain
+  of conversions through other formats.
+- Nothing is uploaded: every tool (FFmpeg, ImageMagick, pandoc, Typst, MuPDF, pdf.js, 7-Zip, three.js,
+  SQLite and dozens more) runs in WebAssembly or JavaScript inside the module.
+- **Open with:** files opened with BloodFlow, shared to it or sent from another module's *Open in…* go
+  straight into the converter. Results are saved with BloodFlow's save dialog.
 
-## What it writes
-- **JPEG XL** (.jxl): lossless (every pixel kept, usually the smallest lossless files) or lossy
-  (quality 1–100; 90 is visually lossless). Effort 1–9 trades speed for size.
-- **JPEG XR** (.jxr): lossless or lossy, with transparency.
-- **PNG** (lossless), **WebP** (lossless or lossy, where the device can write it), **JPEG**.
-- **BloodGraphics drawing (.bgsi)**: vector shapes. *Smooth* (the default): triangles whose
-  corners carry the pixels' colours and blend between them, so zooming in never shows a pixel;
-  lossless is identical to the picture at 1:1, lossy *fine* or *smaller file* merges even areas.
-  *Flat colours*: exact pixel squares (lossless) or simpler shapes with 256, 64 or 16 colours.
+**Always up to date.** A scheduled job in the BloodFlow repository checks p2r3/convert's `main` branch
+every day. When it changed, the job builds it, wraps it for BloodFlow and publishes a new BloodConvert
+version, so the Library offers the update (or installs it, with automatic module updates).
 
-Transparency is kept (or filled with a background colour you choose), pictures can be scaled, and
-every result is read back and checked: lossless results are confirmed pixel for pixel, lossy ones
-show their quality (PSNR). Save each picture, or all of them in one .zip file.
+This build: version 2.0.0, from p2r3/convert commit [`a48a1af`](https://github.com/p2r3/convert/commit/a48a1afe983ad86b0e8a3ba49fec233f1f15cade) (2026-12-11).
 
-The JPEG XL and JPEG XR encoders are the reference libraries (libjxl, jxrlib) compiled to
-WebAssembly; they run in a background worker, so BloodConvert keeps answering while big pictures
-are converted. Sources and build scripts: `wasm/`.
+## Differences from convert.to.it
 
-Licensed under the GNU GPL v2.0 (see `LICENSE`). Third-party code and its notices are listed in
-`THIRD_PARTY.md`. Developer notes are in the Module catalog of `AI_GUIDE.md` on the `main` branch.
+BloodFlow runs modules in frames that are not cross-origin isolated (Android's web view cannot be), and
+WebAssembly threads only run in isolated pages, so:
+
+- **FFmpeg 5.1 without threads.** Upstream builds FFmpeg 9 with threads; since FFmpeg 6 the ffmpeg command
+  line cannot run without them. BloodConvert builds FFmpeg 5.1.9, the newest one that can, with upstream's
+  libraries, build script and patches. It uses one core, so it is slower, and it lacks what FFmpeg added
+  after 2022 (VVC, animated WebP input and some rare formats), but it works on every platform. Left out:
+  x265 (HEVC encoding; it cannot run without threads) and opencore-amr and vo-amrwbenc (AMR encoding;
+  their Apache licence would make FFmpeg GPL-3.0). HEVC and AMR files can still be read.
+- **clang** (C/C++ to programs, 137 MB) is not included.
+
+Everything else is the upstream converter, unchanged except for the bridge (`bloodflow-bridge.js`,
+`bloodflow-theme.css`) that saves results, takes opened files and uses BloodFlow's colours. The scripts
+that make this module are in the BloodFlow repository under `tools/bloodconvert/`.
+
+Licence: GPL-2.0-or-later. Bundled third-party components keep their own licences, see `THIRD_PARTY.md`.

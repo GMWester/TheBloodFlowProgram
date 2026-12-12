@@ -1,74 +1,41 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>BloodConvert</title>
-  <link rel="stylesheet" href="/_sdk/bloodflow.css">
-  <link rel="stylesheet" href="style.css">
-  <script src="/_sdk/bloodflow.js"></script>
-  <script src="lib/fflate.js"></script>
-  <script src="lib/lzma.js"></script>
-  <script src="lib/geom.js"></script>
-  <script src="lib/bfdoc.js"></script>
-  <script src="lib/symmetry.js"></script>
-  <script src="lib/smooth.js"></script>
-  <script src="lib/bgsi.js"></script>
-  <script src="js/decoders.js"></script>
-  <script src="js/formats.js"></script>
-  <script src="js/app.js" defer></script>
-</head>
-<body>
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <defs>
-      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-      <symbol id="i-go" viewBox="0 0 24 24"><path d="M4 12h13M12 6l6 6-6 6"/></symbol>
-      <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/></symbol>
-      <symbol id="i-zip" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M11 3v2h2v2h-2v2h2v2h-2v2"/><rect x="10" y="14" width="4" height="4" rx="1"/></symbol>
-      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
-      <symbol id="i-pic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5"/><circle cx="9" cy="10" r="2"/><path d="M3 17l5-4 4 3 3-2 6 5"/></symbol>
-      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
-    </defs>
-  </svg>
-  <header class="bf-header top">
-    <strong class="name">BloodConvert</strong>
-    <span class="grow"></span>
-    <button class="bf-btn" id="btn-add"><svg class="ic"><use href="#i-plus"/></svg><span>Add pictures</span></button>
-    <button class="bf-btn primary" id="btn-go" disabled><svg class="ic"><use href="#i-go"/></svg><span>Convert</span></button>
-    <button class="bf-btn" id="btn-zip" disabled title="Save every converted picture in one .zip file"><svg class="ic"><use href="#i-zip"/></svg><span>Save all</span></button>
-  </header>
-  <div class="main">
-    <section class="list-wrap" id="drop" aria-label="Pictures">
-      <div class="empty" id="empty">
-        <svg class="ic big"><use href="#i-pic"/></svg>
-        <p><strong>Add pictures to convert</strong></p>
-        <p class="muted small">Any picture: PNG, JPEG, GIF, WebP, BMP, ICO, SVG, AVIF, TIFF, TGA, PSD, QOI, EXR, HDR, PCX, PNM, JPEG XL, JPEG XR and BloodGraphics drawings (.bgsi); HEIC and camera RAW with the system's help. Drop them here, open them with BloodConvert, or press Add pictures.</p>
-      </div>
-      <ul class="list" id="list"></ul>
-    </section>
-    <aside class="opts" id="opts" aria-label="Convert to">
-      <h2>Convert to</h2>
-      <label class="field"><span>Format</span><select id="o-format"></select></label>
-      <p class="muted small" id="o-note"></p>
-      <div class="field" id="f-mode">
-        <span>Kind</span>
-        <div class="seg" role="radiogroup">
-          <label><input type="radio" name="mode" value="lossless" checked> Lossless</label>
-          <label><input type="radio" name="mode" value="lossy"> Lossy</label>
-        </div>
-        <p class="muted small" id="o-mode-note"></p>
-      </div>
-      <label class="field" id="f-quality"><span>Quality <em id="o-quality-v">90</em></span><input type="range" id="o-quality" min="1" max="100" value="90"></label>
-      <label class="field" id="f-effort"><span>Effort <em id="o-effort-v">7</em></span><input type="range" id="o-effort" min="1" max="9" value="7"><small class="muted">Higher: smaller files, slower.</small></label>
-      <label class="field" id="f-look"><span>Shapes</span><select id="o-look"></select></label>
-      <label class="field"><span>Size</span><select id="o-scale">
-        <option value="0.25">25%</option><option value="0.5">50%</option><option value="1" selected>100% (as it is)</option><option value="2">200%</option><option value="4">400%</option>
-      </select><small class="muted">Drawings (.bgsi) stay sharp at any size.</small></label>
-      <label class="check" id="f-alpha"><input type="checkbox" id="o-alpha" checked> Keep transparency</label>
-      <label class="field" id="f-bg"><span>Background</span><input type="color" id="o-bg" value="#ffffff"></label>
-      <label class="check"><input type="checkbox" id="o-check" checked> Check every result (lossless: pixel for pixel)</label>
-    </aside>
-  </div>
-  <footer class="status" id="status">Ready</footer>
-</body>
+  <head>
+    <script src="/_sdk/bloodflow.js"></script>
+    <script src="bloodflow-bridge.js"></script>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+    <link rel="shortcut icon" href="./assets/favicon-Bfod-rsk.ico" type="image/x-icon" />
+    <title>Convert to it!</title>
+
+    <meta name="url" content="https://convert.to.it" />
+    <meta name="identifier-URL" content="https://convert.to.it" />
+    <meta name="og:url" content="https://convert.to.it" />
+    <meta name="og:title" content="Convert to it!" />
+    <meta name="og:site_name" content="Convert to it!" />
+    <meta
+      name="og:description"
+      content="Truly universal online file converter. Private, on-device conversion across mediums."
+    />
+    <meta name="og:image" content="https://p2r3.github.io/convert/assets/favicon-Bfod-rsk.ico" />
+    <meta name="theme-color" content="#1C77FF" />
+    <meta name="og:type" content="website" />
+    <script type="module" crossorigin src="./assets/index-DI4VvbzP.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-sJBDdmOt.js">
+    <link rel="modulepreload" crossorigin href="./assets/web.dom-collections.iterator-PnuexPNo.js">
+    <link rel="modulepreload" crossorigin href="./assets/comlink-BGJ6kdj9.js">
+    <link rel="modulepreload" crossorigin href="./assets/Formats-BvgpdCvX.js">
+    <link rel="modulepreload" crossorigin href="./assets/preload-helper-CRzLMJPS.js">
+    <link rel="modulepreload" crossorigin href="./assets/Settings-CkH0KU0Z.js">
+    <link rel="modulepreload" crossorigin href="./assets/src-DcSI4c8p.js">
+    <link rel="modulepreload" crossorigin href="./assets/normalizeMimeType-Zep3cAgz.js">
+    <link rel="modulepreload" crossorigin href="./assets/common-cljPXqia.js">
+    <link rel="modulepreload" crossorigin href="./assets/path-DivOdAjI.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-Cl55pFt_.css">
+      <link rel="stylesheet" href="bloodflow-theme.css" />
+  </head>
+
+  <body>
+    <div id="app"></div>
+  </body>
 </html>
