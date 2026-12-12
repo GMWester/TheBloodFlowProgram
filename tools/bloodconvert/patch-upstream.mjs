@@ -66,7 +66,7 @@ edit('recipe/requirements.config.ts', (s) => {
 fs.copyFileSync(path.join(here, 'ffmpeg-5.1', 'bloodflow.patch'), path.join(root, 'recipe/ffmpeg/bloodflow-5.1.patch'));
 done.push('recipe/ffmpeg/bloodflow-5.1.patch');
 
-const configureFn = `# BloodFlow: FFmpeg 5.1 without threads, GPL-2.0-or-later (BloodImageryConvert, GPL-2.0-only,
+const configureFn = `# BloodFlow: FFmpeg 5.1 without threads, GPL-2.0-or-later (BloodReEncoder, GPL-2.0-only,
 # uses the same build). Left out: options this FFmpeg does not know (libraries newer than it),
 # x265 (needs threads), and the Apache-2.0 AMR encoders with --enable-version3 (they would make
 # FFmpeg GPL-3.0; FFmpeg still reads AMR with its own decoders).

@@ -107,7 +107,7 @@ if (manifest) {
     if (typeof o !== 'object' || Array.isArray(o)) fail('opens must be an object { role, mime: [...], extensions: [...] }');
     else {
       if (o.role && !['editor', 'viewer'].includes(o.role)) fail('opens.role must be editor or viewer');
-      if (o.mime !== undefined && !(Array.isArray(o.mime) && o.mime.every((m) => /^[a-z]+\/[a-z0-9.+*-]+$/i.test(m)))) fail('opens.mime must be MIME types like image/* or video/mp4');
+      if (o.mime !== undefined && !(Array.isArray(o.mime) && o.mime.every((m) => m === '*/*' || /^[a-z]+\/[a-z0-9.+*-]+$/i.test(m)))) fail('opens.mime must be MIME types like image/*, video/mp4 or */* (every file)');
       if (o.extensions !== undefined && !(Array.isArray(o.extensions) && o.extensions.every(extOk))) fail('opens.extensions must be lowercase letters/digits without the dot');
     }
   }

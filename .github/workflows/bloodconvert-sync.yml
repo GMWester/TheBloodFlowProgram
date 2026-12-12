@@ -72,7 +72,7 @@ jobs:
       - name: Single-threaded FFmpeg from the cache
         if: steps.check.outputs.build == 'true'
         id: ffmpeg
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             upstream/prebuilt/ffmpeg.json
@@ -84,6 +84,26 @@ jobs:
         working-directory: upstream
         run: bun run build:prebuild ffmpeg
 
+      # saved straight away, so a later failure does not throw the long FFmpeg build away
+      - name: Keep FFmpeg in the cache
+        if: steps.check.outputs.build == 'true' && steps.ffmpeg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            upstream/prebuilt/ffmpeg.json
+            upstream/.cache/convert-build/prebuilts
+          key: ${{ steps.ffmpeg.outputs.cache-primary-key }}
+
+      - name: Keep the single-threaded FFmpeg (BloodReEncoder uses the same build)
+        if: steps.check.outputs.build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-single-thread
+          path: |
+            upstream/prebuilt/ffmpeg.json
+            upstream/.cache/convert-build/prebuilts/ffmpeg-*
+          retention-days: 90
+
       - name: Build the converter
         if: steps.check.outputs.build == 'true'
         working-directory: upstream
@@ -92,14 +112,6 @@ jobs:
           bunx vite build
           export PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
           bun run cache:build
-
-      - name: Keep the single-threaded FFmpeg (BloodImageryConvert uses the same build)
-        if: steps.check.outputs.build == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ffmpeg-single-thread
-          path: upstream/built/ffmpeg
-          retention-days: 90
 
       - name: Assemble and validate the module
         if: steps.check.outputs.build == 'true'
