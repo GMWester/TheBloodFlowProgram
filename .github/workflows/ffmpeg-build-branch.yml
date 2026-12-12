@@ -53,7 +53,7 @@ jobs:
           RUN: ${{ inputs.run_id }}
         run: |
           if git clone --depth 1 --branch ffmpeg-single-thread "https://x-access-token:${TOKEN}@github.com/${REPO}" branch; then :; else
-            git init -b ffmpeg-single-thread branch
+            git init --object-format=sha256 -b ffmpeg-single-thread branch
             git -C branch remote add origin "https://x-access-token:${TOKEN}@github.com/${REPO}"
           fi
           cp out/* branch/

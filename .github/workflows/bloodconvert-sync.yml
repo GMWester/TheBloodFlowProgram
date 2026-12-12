@@ -137,7 +137,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           if [ ! -d published/.git ]; then
-            git init -b bloodconvert published
+            git init --object-format=sha256 -b bloodconvert published
             git -C published remote add origin "https://x-access-token:${TOKEN}@github.com/${REPO}"
           fi
           cd published
