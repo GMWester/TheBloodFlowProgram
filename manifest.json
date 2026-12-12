@@ -1,0 +1,21 @@
+{
+  "id": "bloodtranslate",
+  "name": "BloodTranslate",
+  "version": "1.0.0",
+  "description": "Offline translator for all languages: neural sentence translation (NLLB-200: 200 languages, M2M-100: 100), Wiktionary dictionaries from any language to any other, grammar rules of 3,500+ languages, character charts and speech. Based on Universal Translator.",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "author": "GMWester",
+  "license": "GPL-2.0-only",
+  "minAppVersion": "1.2.2",
+  "permissions": ["files", "network"],
+  "platforms": ["all"],
+  "settings": [
+    { "key": "voice", "type": "select", "label": "Voice", "options": [{ "value": "female", "label": "Female" }, { "value": "male", "label": "Male" }], "default": "female" },
+    { "key": "speechSpeed", "type": "number", "label": "Speech speed", "min": 0.5, "max": 2, "step": 0.1, "default": 1 },
+    { "key": "pitch", "type": "number", "label": "Pitch (semitones)", "min": -12, "max": 12, "step": 1, "default": 0 },
+    { "key": "model", "type": "select", "label": "Translation model", "description": "Used when more than one is downloaded (Offline data).", "options": [{ "value": "auto", "label": "The one that is downloaded" }, { "value": "nllb-200-distilled-600M", "label": "NLLB-200 (200 languages, non-commercial use)" }, { "value": "m2m100_418M", "label": "M2M-100 (100 languages)" }], "default": "auto" },
+    { "key": "fasterTranslation", "type": "select", "label": "Faster translation", "description": "Also loads the model's cached decoder: about twice as fast, about 300-450 MB more memory.", "options": [{ "value": "auto", "label": "On computers, off on phones" }, { "value": "on", "label": "On" }, { "value": "off", "label": "Off" }], "default": "auto" },
+    { "key": "urban", "type": "toggle", "label": "Urban Dictionary tab (online slang, English)", "description": "Slang definitions from urbandictionary.com. Needs internet; definitions you looked at stay readable offline. Written by users: may be offensive.", "default": false }
+  ]
+}
