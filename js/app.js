@@ -5,6 +5,8 @@ import { categories, categoryById, findUnits, parseUnit, parseQuantity, parseCon
 import { Currency, POPULAR, METALS, isIso } from './currency.js';
 
 const $ = (id) => document.getElementById(id);
+/** The children of replaceChildren without optional parts that were left out (null, false). */
+const kidsOf = (a) => a.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false);
 function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -18,7 +20,7 @@ function h(tag, attrs, ...kids) {
 }
 const BF = () => window.BloodFlow;
 /** replaceChildren without the null and false entries of optional parts. */
-const fill = (el, ...kids) => el.replaceChildren(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
+const fill = (el, ...kids) => el.replaceChildren(...kidsOf([...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false)]));
 const CUR = 'currency';
 const DEFAULT_PAIRS = {
   length: ['m', 'ft'], area: ['m²', 'ft²'], volume: ['L', 'gal'], mass: ['kg', 'lb'], time: ['h', 'min'], temperature: ['°C', '°F'],
@@ -76,7 +78,7 @@ function drawCats() {
   const list = [...categories.map((c) => [c.id, c.name]), [CUR, 'Currency']];
   const order = ['length', 'mass', 'temperature', 'volume', 'area', 'speed', CUR, 'time', 'data', 'energy', 'power', 'pressure', 'fuel'];
   list.sort((a, b) => ((order.indexOf(a[0]) + 1 || 99) - (order.indexOf(b[0]) + 1 || 99)));
-  $('cats').replaceChildren(...list.map(([id, name]) => h('button', { type: 'button', 'aria-pressed': String(id === ui.cat), onclick: () => setCat(id) }, name)));
+  $('cats').replaceChildren(...kidsOf([...list.map(([id, name]) => h('button', { type: 'button', 'aria-pressed': String(id === ui.cat), onclick: () => setCat(id) }, name))]));
   const btn = $('cats').querySelector('[aria-pressed="true"]');
   if (btn) btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -90,8 +92,8 @@ function setCat(id) {
 let lastEdited = 'a';
 function drawConv(from = lastEdited) {
   const [a, b] = pair();
-  $('a-unit').replaceChildren(h('span', {}, label(a)));
-  $('b-unit').replaceChildren(h('span', {}, label(b)));
+  $('a-unit').replaceChildren(...kidsOf([h('span', {}, label(a))]));
+  $('b-unit').replaceChildren(...kidsOf([h('span', {}, label(b))]));
   $('a-unit').title = label(a);
   $('b-unit').title = label(b);
   if (from === 'a') {
@@ -153,7 +155,7 @@ function drawAll() {
         h('td', { class: 'u' }, u.sym, h('small', {}, u.name)), h('td', { class: 'v' }, val)));
     }
   }
-  $('all').replaceChildren(h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { class: 'muted' }, 'Nothing matches the filter.'))));
+  $('all').replaceChildren(...kidsOf([h('tbody', {}, rows.length ? rows : h('tr', {}, h('td', { class: 'muted' }, 'Nothing matches the filter.')))]));
 }
 
 function ago(ms) {
@@ -223,7 +225,7 @@ function pick(which) {
         if (u && compatible(u, ca)) kids.push(row(u, u.name, u.sym));
       }
     }
-    list.replaceChildren(...(kids.length ? kids : [h('p', { class: 'muted', style: 'padding: 0.5rem 0.7rem' }, 'Nothing found.')]));
+    list.replaceChildren(...kidsOf([...(kids.length ? kids : [h('p', { class: 'muted', style: 'padding: 0.5rem 0.7rem' }, 'Nothing found.')])]));
   };
   q.oninput = draw;
   q.onkeydown = (e) => { if (e.key === 'Enter') { const x = list.querySelector('button'); if (x) { e.preventDefault(); x.click(); } } };

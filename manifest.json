@@ -1,7 +1,7 @@
 {
   "id": "bloodunits",
   "name": "BloodUnits",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Convert between every unit: length to radiation dose, all SI and binary prefixes, US, imperial, historical and regional units, compound units like kg·m/s², temperatures (°C, °F, K and more) and fuel economy, plus 330+ currencies, crypto and metals with exchange rates that update themselves when online.",
   "entry": "index.html",
   "icon": "icon.svg",
