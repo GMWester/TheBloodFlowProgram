@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>BloodUnits</title>
+  <link rel="stylesheet" href="/_sdk/bloodflow.css" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="/_sdk/bloodflow.js"></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <div class="app">
+    <header class="bar bf-header">
+      <label class="ask">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13m0 0-3.5-3.5M17 8l-3.5 3.5M20 16H7m0 0 3.5-3.5M7 16l3.5 3.5"/></svg>
+        <input id="ask" type="search" autocomplete="off" spellcheck="false" enterkeyhint="go" placeholder="Convert anything: 100 °F to °C, 5 ft 11 in to cm, 20 EUR in USD" aria-label="Convert anything" />
+      </label>
+    </header>
+    <main class="page" id="page">
+      <section id="answer" class="answer card" hidden aria-live="polite"></section>
+      <nav class="cats" id="cats" aria-label="Quantities"></nav>
+      <section class="card conv" id="conv">
+        <div class="side">
+          <input id="a-val" class="bf-input num" inputmode="decimal" autocomplete="off" aria-label="Value" />
+          <button class="unit-btn" id="a-unit" type="button"></button>
+        </div>
+        <button class="swap" id="swap" type="button" title="Swap" aria-label="Swap units">⇅</button>
+        <div class="side">
+          <input id="b-val" class="bf-input num" inputmode="decimal" autocomplete="off" aria-label="Converted value" />
+          <button class="unit-btn" id="b-unit" type="button"></button>
+        </div>
+        <p class="formula" id="formula"></p>
+        <div class="rates" id="rates" hidden></div>
+      </section>
+      <section class="card">
+        <div class="table-head">
+          <h2 id="all-title">All units</h2>
+          <input id="filter" class="bf-input" type="search" placeholder="Filter" aria-label="Filter units" />
+        </div>
+        <table class="all" id="all"></table>
+      </section>
+      <p class="small muted foot" id="foot"></p>
+    </main>
+  </div>
+  <dialog id="picker" class="picker">
+    <form method="dialog" class="picker-head"><h2 id="picker-title">Choose a unit</h2><button class="icon-btn" value="cancel" aria-label="Close">×</button></form>
+    <input id="picker-q" class="bf-input" type="search" autocomplete="off" spellcheck="false" placeholder="Search units" />
+    <div id="picker-list" class="picker-list" role="listbox"></div>
+  </dialog>
+</body>
+</html>

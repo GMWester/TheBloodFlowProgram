@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- A ruler and a coin with arrows between them: units and currencies converted -->
+  <rect x="10" y="10" width="80" height="80" rx="14" fill="#000"/>
+  <rect x="17" y="22" width="46" height="18" rx="3" fill="#ff6b00"/>
+  <path d="M24 22v8M31 22v5M38 22v8M45 22v5M52 22v8" stroke="#000" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="64" cy="64" r="19" fill="#ff2100" stroke="#000" stroke-width="2.5"/>
+  <path d="M68.5 56.5c-1.6-1.9-4-2.8-6.4-2.6-3.4.3-5.8 2.6-5.6 5.3.3 3.2 4 3.9 7 4.6 3 .7 6 1.8 6 5 0 3-3 5.1-6.6 5.1-2.7 0-5.1-1-6.7-3M62.5 50.5v3.4m0 20.5v3.4" fill="none" stroke="#000" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M22 52v14a8 8 0 0 0 8 8h8m0 0-4.5-4.5M38 74l-4.5 4.5" fill="none" stroke="#ff0000" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M78 46V36a8 8 0 0 0-8-8h-2" fill="none" stroke="#ff0000" stroke-width="4" stroke-linecap="round"/>
+</svg>
