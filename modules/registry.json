@@ -27,16 +27,16 @@
       "branch": "bloodgraphics"
     },
     {
-      "id": "bloodimageryconvert",
-      "branch": "bloodimageryconvert"
-    },
-    {
       "id": "bloodmedia",
       "branch": "bloodmedia"
     },
     {
       "id": "bloodnotes",
       "branch": "bloodnotes"
+    },
+    {
+      "id": "bloodreencoder",
+      "branch": "bloodreencoder"
     },
     {
       "id": "bloodtranslate",
