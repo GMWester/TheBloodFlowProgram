@@ -14,6 +14,8 @@ import { formatBytes } from './text.js';
 import { io } from './io.js';
 
 const $ = (id) => document.getElementById(id);
+/** The children of replaceChildren without optional parts that were left out (null, false). */
+const kidsOf = (a) => a.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false);
 function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -75,7 +77,7 @@ function pickLanguage(opts = {}) {
       for (const l of found.slice(0, 300)) kids.push(row(l.code, Languages.autonym(l.code) && Languages.autonym(l.code) !== lname(l.code) ? Languages.autonym(l.code) : l.code));
       if (found.length > 300) kids.push(h('p', { class: 'muted small', style: 'padding: 0.5rem 0.7rem' }, `${found.length - 300} more: type to narrow the list`));
       if (!found.length) kids.push(h('p', { class: 'empty' }, t('noLanguagesFound')));
-      list.replaceChildren(...kids.flat(Infinity));
+      list.replaceChildren(...kidsOf([...kids.flat(Infinity)]));
     };
     q.oninput = draw;
     q.onkeydown = (e) => { if (e.key === 'Enter') { const b = list.querySelector('button'); if (b) { e.preventDefault(); b.click(); } } };
@@ -99,7 +101,7 @@ function show(page) {
   saveUi();
   document.querySelectorAll('.tabs [data-page]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.page === page)));
   const main = $('page');
-  main.replaceChildren();
+  main.replaceChildren(...kidsOf([]));
   main.scrollTop = 0;
   pages[page](main);
 }
@@ -150,7 +152,7 @@ function drawTranslate(main) {
     if (spec) return t('modelReady', spec.name);
     return [t('modelMissing'), ' ', h('button', { class: 'bf-btn btn-s', onclick: () => show('data') }, t('downloadModel'))];
   };
-  const drawStatus = () => { if (!status.isConnected && status.dataset.drawn) { Models.listeners.delete(drawStatus); return; } status.dataset.drawn = '1'; status.replaceChildren(...[].concat(modelLine())); };
+  const drawStatus = () => { if (!status.isConnected && status.dataset.drawn) { Models.listeners.delete(drawStatus); return; } status.dataset.drawn = '1'; status.replaceChildren(...kidsOf([...[].concat(modelLine())])); };
   async function run() {
     const text = input.value;
     if (!text.trim()) return;
@@ -158,7 +160,7 @@ function drawTranslate(main) {
     go.disabled = true;
     out.classList.add('wait');
     out.textContent = t('translating');
-    notes.replaceChildren();
+    notes.replaceChildren(...kidsOf([]));
     try {
       const r = await Translator.translate(text, ui.from, ui.to, { modelId: settings.model === 'auto' ? null : settings.model, usePast: usePast(), onPart: (s) => { if (my === translateSeq) { out.classList.remove('wait'); out.textContent = s; } } });
       if (my !== translateSeq) return;
@@ -172,7 +174,7 @@ function drawTranslate(main) {
     } catch (e) {
       out.classList.remove('wait');
       out.textContent = '';
-      notes.replaceChildren(h('div', { class: 'note warn' }, `${t('error')}: ${e.message || e}`));
+      notes.replaceChildren(...kidsOf([h('div', { class: 'note warn' }, `${t('error')}: ${e.message || e}`)]));
     } finally { if (my === translateSeq) go.disabled = false; drawStatus(); }
   }
   const swap = h('button', { class: 'icon-btn swap', title: t('swap'), 'aria-label': t('swap'), onclick: () => {
@@ -180,7 +182,7 @@ function drawTranslate(main) {
     if (out.textContent && !out.classList.contains('wait')) { input.value = out.textContent; ui.input = input.value; }
     saveUi(); drawTranslate(main);
   } }, '⇄');
-  main.replaceChildren(h('div', { class: 'wrap' },
+  main.replaceChildren(...kidsOf([h('div', { class: 'wrap' },
     h('div', { class: 'row' },
       h('div', { class: 'row grow' }, h('span', { class: 'label' }, t('from')), langButton(ui.from, (c) => { ui.from = c; saveUi(); drawTranslate(main); })),
       swap,
@@ -189,7 +191,7 @@ function drawTranslate(main) {
       h('div', { class: 'pane' }, input, h('div', { class: 'row' }, go, speakButton(() => Speech.speakText(ui.from, input.value)),
         h('button', { class: 'bf-btn quiet btn-s', onclick: () => { input.value = ''; ui.input = ''; out.textContent = ''; notes.replaceChildren(); saveUi(); input.focus(); } }, '×'))),
       h('div', { class: 'pane' }, out, h('div', { class: 'row' }, speakButton(() => Speech.speakText(ui.to, out.textContent)), copyButton(() => out.textContent)))),
-    notes, status));
+    notes, status)]));
   drawStatus();
   Models.listeners.add(drawStatus);
   // load the model in the background so the first translation is quick
@@ -213,21 +215,21 @@ function drawDictionary(main) {
     st = setTimeout(async () => {
       const words = await Dictionary.suggest(ui.dictLang, s, ui.dictEdition, 12).catch(() => []);
       if (q.value.trim() !== s) return;
-      sug.replaceChildren(...words.map((w) => h('button', { type: 'button', onclick: () => { q.value = w; sug.hidden = true; search(); } }, w)));
+      sug.replaceChildren(...kidsOf([...words.map((w) => h('button', { type: 'button', onclick: () => { q.value = w; sug.hidden = true; search(); } }, w))]));
       sug.hidden = !words.length;
     }, 120);
   }
   async function search() {
     const s = q.value.trim(), my = ++dictSeq;
     sug.hidden = true;
-    if (!s) { results.replaceChildren(); return; }
+    if (!s) { results.replaceChildren(...kidsOf([])); return; }
     if (ui.dictTab === 'urban') return urban(s, results);
-    if (!has) { results.replaceChildren(needData(ui.dictLang, ui.dictEdition, () => drawDictionary(main))); return; }
-    results.replaceChildren(h('p', { class: 'muted' }, h('span', { class: 'spin' })));
+    if (!has) { results.replaceChildren(...kidsOf([needData(ui.dictLang, ui.dictEdition, () => drawDictionary(main))])); return; }
+    results.replaceChildren(...kidsOf([h('p', { class: 'muted' }, h('span', { class: 'spin' }))]));
     const list = ui.meaning ? await Dictionary.searchMeaning(ui.dictLang, s, ui.dictEdition) : await Dictionary.lookup(ui.dictLang, s, ui.dictEdition);
     if (my !== dictSeq) return;
-    if (!list.length) { results.replaceChildren(h('p', { class: 'empty' }, t('noResults'))); return; }
-    results.replaceChildren(...list.map((e) => entryCard(e, (w) => { q.value = w; ui.meaning = false; search(); })));
+    if (!list.length) { results.replaceChildren(...kidsOf([h('p', { class: 'empty' }, t('noResults'))])); return; }
+    results.replaceChildren(...kidsOf([...list.map((e) => entryCard(e, (w) => { q.value = w; ui.meaning = false; search(); }))]));
     if (!ui.meaning && ui.dictTo !== ui.dictLang) {
       const tr = await Dictionary.translateWord(ui.dictLang, ui.dictTo, s).catch(() => []);
       if (my !== dictSeq) return;
@@ -250,7 +252,7 @@ function drawDictionary(main) {
     h('button', { 'aria-pressed': String(ui.dictTab !== 'urban'), onclick: () => { ui.dictTab = 'wiktionary'; saveUi(); drawDictionary(main); } }, 'Wiktionary'),
     h('button', { 'aria-pressed': String(ui.dictTab === 'urban'), onclick: () => { ui.dictTab = 'urban'; saveUi(); drawDictionary(main); } }, t('urbanTab'))) : null;
   if (!settings.urban) ui.dictTab = 'wiktionary';
-  main.replaceChildren(h('div', { class: 'wrap' },
+  main.replaceChildren(...kidsOf([h('div', { class: 'wrap' },
     tabs,
     ui.dictTab === 'urban' ? h('p', { class: 'small muted' }, t('urbanNote')) : h('div', { class: 'row' },
       h('span', { class: 'label' }, t('wordIn', '')), langButton(ui.dictLang, (c) => { ui.dictLang = c; saveUi(); drawDictionary(main); }),
@@ -260,7 +262,7 @@ function drawDictionary(main) {
     h('div', { class: 'search-box' }, q, sug),
     ui.dictTab === 'urban' ? null : h('label', { class: 'row small' }, h('input', { type: 'checkbox', checked: ui.meaning || null, onchange: (e) => { ui.meaning = e.target.checked; saveUi(); q.placeholder = ui.meaning ? t('meaningSearch') : t('searchWord'); search(); } }), t('meaningSearch')),
     ui.dictTab !== 'urban' && !has ? needData(ui.dictLang, ui.dictEdition, () => drawDictionary(main)) : null,
-    results));
+    results)]));
   q.focus();
 }
 
@@ -287,7 +289,7 @@ function entryCard(e, look) {
 
 async function urban(term, results) {
   const key = term.trim().toLowerCase();
-  results.replaceChildren(h('p', { class: 'muted' }, h('span', { class: 'spin' })));
+  results.replaceChildren(...kidsOf([h('p', { class: 'muted' }, h('span', { class: 'spin' }))]));
   const cache = (await io.get('urban', {})) || {};
   try {
     const r = await window.BloodFlow.net.fetch(`https://api.urbandictionary.com/v0/define?term=${encodeURIComponent(term.trim())}`);
@@ -299,14 +301,14 @@ async function urban(term, results) {
     while (keys.length > 500) delete cache[keys.shift()];
     io.set('urban', cache).catch(() => {});
   } catch {
-    if (!cache[key]) { results.replaceChildren(h('p', { class: 'note warn' }, t('urbanOffline'))); return; }
+    if (!cache[key]) { results.replaceChildren(...kidsOf([h('p', { class: 'note warn' }, t('urbanOffline'))])); return; }
   }
   const clean = (s) => String(s || '').replace(/\r/g, '').replace(/\[([^\]]+)\]/g, '$1').trim();
   const defs = cache[key].slice().sort((a, b) => (b.thumbs_up - b.thumbs_down) - (a.thumbs_up - a.thumbs_down));
-  if (!defs.length) { results.replaceChildren(h('p', { class: 'empty' }, t('noResults'))); return; }
-  results.replaceChildren(...defs.slice(0, 20).map((d) => h('section', { class: 'card urban' },
+  if (!defs.length) { results.replaceChildren(...kidsOf([h('p', { class: 'empty' }, t('noResults'))])); return; }
+  results.replaceChildren(...kidsOf([...defs.slice(0, 20).map((d) => h('section', { class: 'card urban' },
     h('h3', {}, clean(d.word)), h('p', { class: 'def' }, clean(d.definition)), d.example ? h('p', { class: 'example' }, clean(d.example)) : null,
-    h('p', { class: 'small muted' }, `👍 ${d.thumbs_up || 0} · 👎 ${d.thumbs_down || 0} · ${d.author || ''}`))));
+    h('p', { class: 'small muted' }, `👍 ${d.thumbs_up || 0} · 👎 ${d.thumbs_down || 0} · ${d.author || ''}`)))]));
 }
 
 // ------------------------------------------------------------------ grammar
@@ -318,7 +320,7 @@ function drawGrammar(main) {
       h('button', { 'aria-pressed': String(ui.grammarTab === 'rules'), onclick: () => { ui.grammarTab = 'rules'; saveUi(); drawGrammar(main); } }, t('rules')),
       h('button', { 'aria-pressed': String(ui.grammarTab === 'compare'), onclick: () => { ui.grammarTab = 'compare'; saveUi(); drawGrammar(main); } }, t('compare'))));
   const body = h('div', { class: 'wrap', style: 'gap: 0.75rem' });
-  main.replaceChildren(h('div', { class: 'wrap' }, head, body, h('p', { class: 'small muted' }, t('grammarSource'))));
+  main.replaceChildren(...kidsOf([h('div', { class: 'wrap' }, head, body, h('p', { class: 'small muted' }, t('grammarSource')))]));
   if (ui.grammarTab === 'compare') {
     head.append(h('span', { class: 'label' }, '↔'), langButton(ui.compareWith, (c) => { ui.compareWith = c; saveUi(); drawGrammar(main); }, { restrict: withData }),
       h('label', { class: 'row small' }, h('input', { type: 'checkbox', checked: ui.onlyDiff || null, onchange: (e) => { ui.onlyDiff = e.target.checked; saveUi(); drawGrammar(main); } }), t('onlyDifferences')));
@@ -373,11 +375,11 @@ async function charInfo(c, lang) {
   const d = $('charinfo');
   const cps = [...c].map((x) => x.codePointAt(0));
   const name = cps.length === 1 ? await Characters.charName(cps[0]) : null;
-  d.replaceChildren(h('form', { method: 'dialog', class: 'picker-head' }, h('h2', {}, t('characterInfo')), h('button', { class: 'icon-btn', value: 'close', 'aria-label': t('cancel') }, '×')),
+  d.replaceChildren(...kidsOf([h('form', { method: 'dialog', class: 'picker-head' }, h('h2', {}, t('characterInfo')), h('button', { class: 'icon-btn', value: 'close', 'aria-label': t('cancel') }, '×')),
     h('div', { class: 'big-char', lang }, c),
     h('p', {}, h('span', { class: 'label' }, `${t('codePoint')}: `), cps.map((x) => `U+${x.toString(16).toUpperCase().padStart(4, '0')}`).join(' ')),
     name ? h('p', {}, h('span', { class: 'label' }, `${t('name')}: `), name) : null,
-    h('div', { class: 'row' }, speakButton(async () => { const ipa = (await Dictionary.ipaFor(lang, c).catch(() => null)) || basicLetterIpa(c); if (ipa) await Speech.speakIpa(ipa); }), copyButton(() => c)));
+    h('div', { class: 'row' }, speakButton(async () => { const ipa = (await Dictionary.ipaFor(lang, c).catch(() => null)) || basicLetterIpa(c); if (ipa) await Speech.speakIpa(ipa); }), copyButton(() => c))]));
   d.showModal();
 }
 async function drawCharacters(main) {
@@ -386,7 +388,7 @@ async function drawCharacters(main) {
   if (Packs.dbFor(ui.charLang)) packChars = (await Dictionary.langInfo(ui.charLang).catch(() => ({}))).chars;
   const groups = Characters.groupsFor(ui.charLang, packChars);
   const scripts = Characters.scriptsFor(l);
-  main.replaceChildren(h('div', { class: 'wrap' },
+  main.replaceChildren(...kidsOf([h('div', { class: 'wrap' },
     h('div', { class: 'row' }, langButton(ui.charLang, (c) => { ui.charLang = c; saveUi(); drawCharacters(main); }), l && l.scripts.length ? h('span', { class: 'small muted' }, l.scripts.join(', ')) : null),
     groups.map((g) => h('section', { class: 'card' }, h('h3', {}, g.title), charGrid(g.chars, ui.charLang))),
     scripts.map((s) => {
@@ -401,7 +403,7 @@ async function drawCharacters(main) {
       return d;
     }),
     !groups.length && !scripts.length ? h('p', { class: 'empty' }, t('noResults')) : null,
-    h('p', { class: 'small muted' }, `Unicode ${Characters.unicodeVersion} · CLDR`)));
+    h('p', { class: 'small muted' }, `Unicode ${Characters.unicodeVersion} · CLDR`))]));
 }
 
 // ------------------------------------------------------------------ offline data
@@ -444,26 +446,26 @@ function drawData(main) {
   }
   function drawList() {
     const items = filtered();
-    listBox.replaceChildren(...(items.length ? items.slice(0, 400).map(packRow) : [h('p', { class: 'empty' }, list.length ? t('noLanguagesFound') : t('noDataYet'))]));
+    listBox.replaceChildren(...kidsOf([...(items.length ? items.slice(0, 400).map(packRow) : [h('p', { class: 'empty' }, list.length ? t('noLanguagesFound') : t('noDataYet'))])]));
   }
   function drawSummary() {
     const sel = list.filter((p) => selected.has(p.id));
     const size = sel.reduce((n, p) => n + p.size, 0);
     const outdated = Packs.outdated(ed);
-    summary.replaceChildren(
+    summary.replaceChildren(...kidsOf([
       h('button', { class: 'bf-btn btn-s', onclick: () => { for (const p of list) if (suggestedLangs.has(Object.keys(p.langs)[0]) && !Packs.isInstalled(p.id)) selected.add(p.id); drawList(); drawSummary(); } }, t('suggested')),
       h('button', { class: 'bf-btn btn-s', onclick: () => { for (const p of filtered()) if (!Packs.isInstalled(p.id)) selected.add(p.id); drawList(); drawSummary(); } }, t('selectShown')),
       h('button', { class: 'bf-btn btn-s quiet', onclick: () => { selected.clear(); drawList(); drawSummary(); } }, t('clearSelection')),
       h('span', { class: 'small muted grow' }, t('selectedSummary', sel.length, formatBytes(size))),
       outdated.length ? h('button', { class: 'bf-btn btn-s', onclick: () => Packs.installAll(outdated) }, t('updateAll', outdated.length)) : null,
-      h('button', { class: 'bf-btn primary', disabled: !sel.length || null, onclick: () => { const s = sel.slice(); selected.clear(); Packs.installAll(s); drawSummary(); } }, t('downloadSelected')));
+      h('button', { class: 'bf-btn primary', disabled: !sel.length || null, onclick: () => { const s = sel.slice(); selected.clear(); Packs.installAll(s); drawSummary(); } }, t('downloadSelected'))]));
     const b = Packs.bulk;
-    bulk.replaceChildren(...(b && (b.running || b.failed) ? [h('div', { class: 'row small' }, t('bulkProgress', b.done, b.total), b.failed ? h('span', { class: 'err' }, ` · ${t('bulkFailed', b.failed)}`) : null,
-      b.running ? h('button', { class: 'bf-btn btn-s quiet', onclick: () => Packs.cancelAll() }, t('cancel')) : null)] : []));
+    bulk.replaceChildren(...kidsOf([...(b && (b.running || b.failed) ? [h('div', { class: 'row small' }, t('bulkProgress', b.done, b.total), b.failed ? h('span', { class: 'err' }, ` · ${t('bulkFailed', b.failed)}`) : null,
+      b.running ? h('button', { class: 'bf-btn btn-s quiet', onclick: () => Packs.cancelAll() }, t('cancel')) : null)] : [])]));
   }
   const models = h('div', { class: 'wrap', style: 'gap: 0.75rem' });
   function drawModels() {
-    models.replaceChildren(...Models.specs.map((s) => {
+    models.replaceChildren(...kidsOf([...Models.specs.map((s) => {
       const a = Models.active && Models.active.id === s.id ? Models.active : null, inst = Models.isInstalled(s);
       const pct = a ? Math.round(((a.done + (a.total ? a.received / a.total : 0)) / a.roles.length) * 100) : 0;
       return h('div', { class: 'pack', style: 'grid-template-columns: 1fr auto' },
@@ -473,11 +475,11 @@ function drawData(main) {
         a ? h('button', { class: 'bf-btn btn-s quiet', onclick: () => Models.cancel() }, t('cancel'))
           : inst ? h('div', { class: 'row' }, h('span', { class: 'ok small' }, t('installed')), h('button', { class: 'bf-btn btn-s quiet', onclick: async () => { if (confirm(t('deleteConfirm', s.name))) await Models.remove(s); } }, t('deleteModel')))
           : h('button', { class: 'bf-btn btn-s', disabled: !!Models.active || null, onclick: () => Models.download(s) }, t('downloadModel')));
-    }));
+    })]));
   }
   const usage = h('p', { class: 'small muted' });
   io.usage().then((u) => { const n = typeof u === 'number' ? u : u && (u.bytes ?? u.used ?? u.size); if (n) usage.textContent = t('freeSpace', formatBytes(n)); }).catch(() => {});
-  main.replaceChildren(h('div', { class: 'wrap' },
+  main.replaceChildren(...kidsOf([h('div', { class: 'wrap' },
     h('section', { class: 'card' }, h('h3', {}, t('translationModel')), h('p', { class: 'small muted' }, t('modelMissing')), models),
     h('section', { class: 'card' }, h('h3', {}, t('wikiPacks')), h('p', { class: 'small muted' }, t('wikiPacksHelp')),
       h('div', { class: 'row', style: 'margin-bottom: 0.6rem' }, h('label', { class: 'row small' }, t('meaningsIn'),
@@ -486,7 +488,7 @@ function drawData(main) {
         h('button', { class: 'bf-btn btn-s quiet', onclick: () => refreshEdition(ed, true) }, t('refresh'))),
       q, h('div', { class: 'sticky-actions' }, summary, bulk), listBox),
     usage,
-    h('p', { class: 'small muted' }, t('sources'), ': Wiktionary (CC BY-SA 4.0) via kaikki.org, WALS, Grambank, Glottolog (CC BY 4.0), Unicode CLDR. Data from Universal Translator (github.com/GMWester/Universal-transator).')));
+    h('p', { class: 'small muted' }, t('sources'), ': Wiktionary (CC BY-SA 4.0) via kaikki.org, WALS, Grambank, Glottolog (CC BY 4.0), Unicode CLDR. Data from Universal Translator (github.com/GMWester/Universal-transator).'))]));
   drawList(); drawSummary(); drawModels();
   const onChange = () => { if (!listBox.isConnected) { Packs.listeners.delete(onChange); return; } drawList(); drawSummary(); };
   const onModels = () => { if (!models.isConnected) { Models.listeners.delete(onModels); return; } drawModels(); };
@@ -532,7 +534,7 @@ async function readSettings() {
     q.value = '';
     const draw = () => {
       const f = q.value.trim().toLowerCase();
-      list.replaceChildren(h('p', { class: 'small muted', style: 'padding: 0 0.7rem' }, t('appLanguageHelp')),
+      list.replaceChildren(...kidsOf([h('p', { class: 'small muted', style: 'padding: 0 0.7rem' }, t('appLanguageHelp')),
         ...Languages.uiLocales.filter((u) => !f || u.ownName.toLowerCase().includes(f) || u.code.startsWith(f) || lname(u.code).toLowerCase().includes(f)).map((u) =>
           h('button', { type: 'button', 'aria-selected': String(u.code === Languages.locale), onclick: async () => {
             dlg.close();
@@ -541,7 +543,7 @@ async function readSettings() {
             setUiLanguage(UI_LANGUAGES.includes(u.code) ? u.code : u.code.split('-')[0]);
             applyUiText();
             show(ui.page);
-          } }, h('span', {}, u.ownName), h('span', { class: 'sub' }, lname(u.code)))));
+          } }, h('span', {}, u.ownName), h('span', { class: 'sub' }, lname(u.code))))]));
     };
     q.oninput = draw;
     q.onkeydown = null;

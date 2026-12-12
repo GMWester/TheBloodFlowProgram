@@ -1,7 +1,7 @@
 {
   "id": "bloodtranslate",
   "name": "BloodTranslate",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Offline translator for all languages: neural sentence translation (NLLB-200: 200 languages, M2M-100: 100), Wiktionary dictionaries from any language to any other, grammar rules of 3,500+ languages, character charts and speech. Based on Universal Translator.",
   "entry": "index.html",
   "icon": "icon.svg",
