@@ -33,9 +33,22 @@ pub struct DocEntry {
 pub struct DocStore {
     entries: Mutex<HashMap<String, DocEntry>>,
     opened: Mutex<Vec<DocInfo>>,
+    /// Files handed over that no installed module opens (not copied): the UI offers to pass
+    /// them on to another app.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    unhandled: Mutex<Vec<Unhandled>>,
     /// The last files the window took, which page took them and when: a page that starts
     /// right after (the window reloaded) gets them again instead of losing them.
     recent: Mutex<Option<(Vec<DocInfo>, String, std::time::Instant)>>,
+}
+
+/// A file another app handed over that no installed module opens.
+#[derive(Clone, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Unhandled {
+    pub uri: String,
+    pub name: String,
+    pub mime: String,
 }
 
 #[derive(Clone, Serialize, Debug)]
@@ -152,6 +165,46 @@ impl DocStore {
             q.push(info);
         }
     }
+
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    fn queue_unhandled(&self, u: Unhandled) {
+        if let Ok(mut q) = self.unhandled.lock() {
+            q.push(u);
+        }
+    }
+}
+
+/// Does an installed module open files of this name (by its extension: its own file types,
+/// or what it `opens`)? A name without an extension counts as yes (the window decides).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn handled_by_modules(state: &AppState, name: &str) -> bool {
+    handled_in(&state.paths.modules, name)
+}
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn handled_in(modules_dir: &Path, name: &str) -> bool {
+    let ext = mime::ext_of(name);
+    if ext.is_empty() {
+        return true;
+    }
+    let Ok(rd) = std::fs::read_dir(modules_dir) else { return true };
+    for e in rd.flatten() {
+        if e.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let Ok(m) = modules::read_manifest(&e.path()) else { continue };
+        if m.file_types.iter().any(|t| t.extensions.iter().any(|x| x.eq_ignore_ascii_case(&ext))) {
+            return true;
+        }
+        if let Some(o) = &m.opens {
+            if o.extensions.iter().any(|x| x.eq_ignore_ascii_case(&ext)) || o.mime.iter().any(|p| p == "*/*" || p == "*") {
+                return true;
+            }
+            if mime::accept_extensions(&o.mime).iter().any(|x| *x == ext) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn info_for(token: &str, e: &DocEntry) -> DocInfo {
@@ -316,6 +369,16 @@ fn clean_name(name: &str) -> String {
 }
 
 // ------------------------------------------------------------------ Android helpers
+
+/// Name and type of a content:// document, without copying it.
+#[cfg(target_os = "android")]
+fn android_peek<R: Runtime>(app: &AppHandle<R>, uri: &str) -> Option<(String, String)> {
+    use tauri_plugin_bloodflow_native::NativeExt;
+    let r = app.native().call("uriInfo", serde_json::json!({ "uri": uri })).ok()?;
+    let name = r.get("name").and_then(|v| v.as_str())?.to_string();
+    let mime = r.get("mime").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    Some((name, mime))
+}
 
 #[cfg(target_os = "android")]
 fn android_import<R: Runtime>(app: &AppHandle<R>, uri: &str) -> Result<DocEntry, String> {
@@ -574,6 +637,29 @@ pub async fn doc_write<R: Runtime>(app: AppHandle<R>, request: tauri::ipc::Reque
 #[tauri::command]
 pub fn doc_info(store: State<'_, DocStore>, token: String) -> Option<DocInfo> {
     store.info(&token)
+}
+
+/// Files handed over that no installed module opens (cleared once read).
+#[tauri::command]
+pub fn doc_take_unhandled(store: State<'_, DocStore>) -> Vec<Unhandled> {
+    store.unhandled.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
+}
+
+/// Android: "Open with" every other app that can open this document.
+#[tauri::command]
+pub fn doc_view_elsewhere<R: Runtime>(app: AppHandle<R>, uri: String, mime: Option<String>) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_bloodflow_native::NativeExt;
+        app.native()
+            .call("viewElsewhere", serde_json::json!({ "uri": uri, "mime": mime.unwrap_or_default(), "title": "Open with" }))
+            .map(|_| ())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, uri, mime);
+        Err("Only on Android".into())
+    }
 }
 
 /// Files the operating system asked BloodFlow to open (cleared once read).
@@ -839,6 +925,8 @@ pub fn open_from_os<R: Runtime>(app: &AppHandle<R>, items: Vec<OpenItem>) {
     std::thread::spawn(move || {
         let store = app.state::<DocStore>();
         let mut infos = Vec::new();
+        #[allow(unused_mut)]
+        let mut unhandled = 0usize;
         for item in items {
             let entry = match item {
                 OpenItem::Path(p) => {
@@ -850,6 +938,15 @@ pub fn open_from_os<R: Runtime>(app: &AppHandle<R>, items: Vec<OpenItem>) {
                 OpenItem::Uri(u) => {
                     #[cfg(target_os = "android")]
                     {
+                        // Files no module opens are not copied: the window offers another app.
+                        // (Samsung's My Files offers BloodFlow for every file it has no type for.)
+                        if let Some((name, mime)) = android_peek(&app, &u) {
+                            if !handled_by_modules(&app.state::<AppState>(), &name) {
+                                store.queue_unhandled(Unhandled { uri: u.clone(), name, mime });
+                                unhandled += 1;
+                                continue;
+                            }
+                        }
                         android_import(&app, &u).ok()
                     }
                     #[cfg(not(target_os = "android"))]
@@ -869,6 +966,9 @@ pub fn open_from_os<R: Runtime>(app: &AppHandle<R>, items: Vec<OpenItem>) {
                 store.queue_opened(info.clone());
                 infos.push(info);
             }
+        }
+        if unhandled > 0 {
+            let _ = app.emit("docs-unhandled", unhandled);
         }
         if !infos.is_empty() {
             let _ = app.emit("docs-opened", infos);
@@ -987,6 +1087,33 @@ pub fn resolve(store: &DocStore, rest: &str) -> Result<PathBuf, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn which_files_a_module_opens() {
+        let dir = std::env::temp_dir().join(format!("bf-handled-{}", new_token()));
+        let put = |id: &str, json: &str| {
+            let d = dir.join(id);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("manifest.json"), json).unwrap();
+        };
+        // no modules: nothing is opened (but names without an extension go to the window)
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!handled_in(&dir, "Photo 2026-12-08 08.01.bgsi"));
+        assert!(handled_in(&dir, "README"));
+        put("bloodgraphics", r#"{ "id": "bloodgraphics", "name": "BloodGraphics", "version": "1.3.0", "entry": "index.html", "icon": "icon.svg",
+            "fileTypes": [{ "id": "bgsi", "name": "BloodGraphics Scalable Image", "extensions": ["bgsi"], "role": "editor" }],
+            "opens": { "role": "editor", "mime": ["image/*"] } }"#);
+        put("bleedingmaps", r#"{ "id": "bleedingmaps", "name": "BleedingMaps", "version": "1.3.0", "entry": "index.html", "icon": "icon.svg" }"#);
+        assert!(handled_in(&dir, "Photo 2026-12-08 08.01.bgsi"));
+        assert!(handled_in(&dir, "drawing.bgsi.png"));
+        assert!(handled_in(&dir, "picture.JXL"));
+        assert!(!handled_in(&dir, "report.pdf"));
+        assert!(!handled_in(&dir, "archive.zip"));
+        put("bloodnotes", r#"{ "id": "bloodnotes", "name": "BloodNotes", "version": "1.0.0", "entry": "index.html", "icon": "icon.svg",
+            "opens": { "role": "viewer", "mime": ["*/*"] } }"#);
+        assert!(handled_in(&dir, "report.pdf"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn tokens_and_args() {

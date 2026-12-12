@@ -410,6 +410,8 @@ pub fn run() {
             docs::upload_part,
             docs::doc_info,
             docs::doc_take_opened,
+            docs::doc_take_unhandled,
+            docs::doc_view_elsewhere,
             docs::doc_folder_list,
             docs::doc_folder_scan,
             docs::doc_folder_open,

@@ -3,7 +3,7 @@
 // module that handles the file type and gives it the document (token + URL).
 import { invoke, listen } from './api.js';
 import { state, saveSettings } from './state.js';
-import { toast } from './ui.js';
+import { toast, confirmDialog } from './ui.js';
 
 const queues = new Map(); // module id -> [doc]
 const deliverers = new Set(); // fn(moduleId, docs) -> true when a running frame took them
@@ -124,7 +124,29 @@ async function takeOpened() {
   if (pending?.length) openDocs(pending);
 }
 
+/*
+ * Android: files another app handed over that no installed module opens. Samsung's My Files
+ * offers BloodFlow for every file whose type it does not know (it gives no type and no name in
+ * the address), so these are not copied; the user can pass them on to another app instead.
+ */
+let unhandledBusy = Promise.resolve();
+async function takeUnhandled() {
+  const list = await invoke('doc_take_unhandled').catch(() => []);
+  for (const u of list || []) unhandledBusy = unhandledBusy.then(() => askElsewhere(u));
+}
+async function askElsewhere(u) {
+  const ext = extOf(u.name);
+  const { ok } = await confirmDialog({
+    title: `BloodFlow cannot open “${u.name}”`,
+    body: `None of your installed modules opens ${ext ? '.' + ext : 'these'} files. Open it with another app? (Modules for more kinds of files are in the Library.)`,
+    confirm: 'Open with another app',
+  });
+  if (ok) await invoke('doc_view_elsewhere', { uri: u.uri, mime: u.mime || null }).catch((e) => toast(String(e && e.message || e), 'error'));
+}
+
 export async function initDocs() {
   await listen('docs-opened', () => takeOpened());
+  await listen('docs-unhandled', () => takeUnhandled());
   await takeOpened();
+  await takeUnhandled();
 }

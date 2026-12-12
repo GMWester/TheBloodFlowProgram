@@ -330,7 +330,7 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
 
     /** The real file behind a media library URI, when the app may read it directly. */
     private fun directPath(uri: Uri): String? {
-        if (uri.authority != MediaStore.AUTHORITY) return null
+        if (uri.host != MediaStore.AUTHORITY) return null // host: "0@media" has the user in front
         try {
             activity.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
                 if (c.moveToFirst()) {
@@ -374,6 +374,48 @@ class NativePlugin(private val activity: Activity) : Plugin(activity) {
             invoke.resolve(ret)
         } catch (e: Exception) {
             invoke.reject(e.message ?: "The file could not be read")
+        }
+    }
+
+    /**
+     * Name and type of a document another app handed over, without copying it: BloodFlow
+     * first checks whether any installed module opens it (Samsung's My Files offers BloodFlow
+     * for every file it does not know the type of).
+     */
+    @Command
+    fun uriInfo(invoke: Invoke) {
+        try {
+            val uri = Uri.parse(invoke.getArgs().getString("uri"))
+            val ret = JSObject()
+            ret.put("name", displayName(uri))
+            ret.put("mime", try { activity.contentResolver.getType(uri) ?: "" } catch (e: Exception) { "" })
+            invoke.resolve(ret)
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "The file could not be read")
+        }
+    }
+
+    /** "Open with" for a document BloodFlow cannot open itself: every other app that can. */
+    @Command
+    fun viewElsewhere(invoke: Invoke) {
+        try {
+            val args = invoke.getArgs()
+            val uri = Uri.parse(args.getString("uri"))
+            var mime = args.optString("mime", "")
+            if (mime.isBlank()) mime = try { activity.contentResolver.getType(uri) ?: "" } catch (e: Exception) { "" }
+            if (mime.isBlank()) mime = "*/*"
+            val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val chooser = Intent.createChooser(view, args.optString("title", "Open with"))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(activity, activity.javaClass)))
+            }
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            activity.runOnUiThread {
+                try { activity.startActivity(chooser) } catch (e: Exception) { }
+            }
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject(e.message ?: "No other app opens this file")
         }
     }
 

@@ -88,9 +88,14 @@ if (!manifest.includes('.IconDark')) {
 }
 // ------------------------------------------------------------------ opening files
 // 1.2.2 adds 3D files to the first filter, 1.2.4 pictures, videos and sound that phones do not
-// know by name (.jxl, .heic, .mkv, .ac3, .rm, .mxf ...): rebuild the block when it is an older one.
-if (manifest.includes('bloodflow-open-files') && !manifest.includes('.*\\\\.wtv')) {
-  manifest = manifest.replace(/\s*<!-- bloodflow-open-files:[\s\S]*?<\/intent-filter>\s*<intent-filter>[\s\S]*?<\/intent-filter>/, '');
+// know by name (.jxl, .heic, .mkv, .ac3, .rm, .mxf ...), 1.2.5 the filters for file managers
+// that give neither a name nor a type (Samsung's My Files): rebuild the block when it is older.
+// From 1.2.5 the block carries its version and ends with <!-- /bloodflow-open-files -->.
+const OPEN_FILES = 'bloodflow-open-files 1.2.5';
+if (manifest.includes('bloodflow-open-files') && !manifest.includes(OPEN_FILES)) {
+  manifest = manifest.includes('<!-- /bloodflow-open-files -->')
+    ? manifest.replace(/\s*<!-- bloodflow-open-files[\s\S]*?<!-- \/bloodflow-open-files -->/, '')
+    : manifest.replace(/\s*<!-- bloodflow-open-files:[\s\S]*?<\/intent-filter>\s*<intent-filter>[\s\S]*?<\/intent-filter>/, '');
 }
 if (!manifest.includes('bloodflow-open-files')) {
   // BloodFlow documents, 3D files and the pictures, videos and sound that phones often hand over
@@ -101,18 +106,38 @@ if (!manifest.includes('bloodflow-open-files')) {
     'mkv', 'webm', 'avi', 'wmv', 'asf', 'flv', 'f4v', 'ts', 'm2ts', 'mts', 'vob', 'ogv', 'mpg', 'mpeg', 'm2v', 'divx',
     'rm', 'rmvb', 'mxf', 'dv', 'ivf', 'y4m', 'nut', 'bik', 'smk', 'wtv', 'gxf', 'h264', 'h265', 'hevc',
     'ac3', 'eac3', 'ec3', 'dts', 'thd', 'mlp', 'mka', 'ape', 'wv', 'tta', 'opus', 'weba', 'oga', 'dsf', 'w64', 'ra'];
-  const pathPatterns = (ext) => ['.*\\\\.', '.*\\\\..*\\\\.', '.*\\\\..*\\\\..*\\\\.'].map((p) => `<data android:pathPattern="${p}${ext}" />`).join('\n                ');
-  const filters = `
-            <!-- bloodflow-open-files: documents and media other apps hand to BloodFlow -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
+  // Android's pathPattern stops ".*" at the first dot, so one pattern per number of dots
+  // before the extension (folders like com.whatsapp, names like "Photo 08.01.bgsi"), plus
+  // pathSuffix, which Android 12+ matches exactly (older versions ignore it).
+  const dots = (n) => '.*\\\\.'.repeat(n + 1);
+  const pathPatterns = (ext) => [0, 1, 2, 3, 4, 5].map((n) => `<data android:pathPattern="${dots(n)}${ext}" />`).concat(`<data android:pathSuffix=".${ext}" />`).join('\n                ');
+  // Android matches a filter with a mimeType only when the intent has a type, and a filter
+  // without one only when it has none, so each filter below comes twice.
+  const byName = `
                 <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:host="*" />
+                ${ours.map(pathPatterns).join('\n                ')}`;
+  const mediaStore = `
+                <data android:scheme="content" />
+                <data android:host="media" />
+                <data android:pathPrefix="/external/file/" />
+                <data android:pathPrefix="/external_primary/file/" />
+                <data android:pathPattern="/.*/file/.*" />
+                <data android:pathPattern="/.*/downloads/.*" />`;
+  const filters = `
+            <!-- ${OPEN_FILES}: documents and media other apps hand to BloodFlow -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />${byName}
                 <data android:mimeType="*/*" />
-                ${ours.map(pathPatterns).join('\n                ')}
+            </intent-filter>
+            <!-- the same for apps that send no type at all (old file managers, file: links) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />${byName}
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -126,7 +151,30 @@ if (!manifest.includes('bloodflow-open-files')) {
                 <data android:mimeType="model/x-bgmm" />
                 <data android:mimeType="application/x-bloodmedia" />
                 <data android:mimeType="application/x-blender" />
-            </intent-filter>`;
+            </intent-filter>
+            <!-- bloodflow-open-any: file managers that give neither name nor type. Samsung's My Files
+                 opens files it does not know as content://media/external/file/<id> with an empty
+                 type, so nothing tells .bgsi from .pdf until the app asks for the name: BloodFlow
+                 is offered for those and hands what no module opens on to another app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />${mediaStore}
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />${mediaStore}
+            </intent-filter>
+            <!-- files whose type the sending app does not know either (any file manager) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <!-- /bloodflow-open-files -->`;
   manifest = manifest.replace(/(android:name="\.MainActivity"[\s\S]*?>)/, `$1${filters}`);
 }
 if (!manifest.includes('requestLegacyExternalStorage')) {

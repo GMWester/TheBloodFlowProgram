@@ -1,14 +1,12 @@
 The BloodFlow Program: a small app hub. Install it, then add the modules you need from **Library** inside the app.
 
-## What's new in 1.2.4
+## What's new in 1.2.5
 
-- **Open more files with BloodFlow on Android:** JPEG XL (.jxl) and JPEG XR pictures, HEIC, camera RAW, Photoshop, EXR and other pictures, videos such as .mkv, .ts/.m2ts/.mts, .vob, .wmv, .flv, .rm/.rmvb, .mxf and .dv, and sound such as .ac3, .dts, .thd, .mka, .ape and .opus now offer BloodFlow in "Open with" and "Share", also when the app that hands them over does not know the type (89 extensions).
-- **More types on Windows, macOS, Linux and iPhone/iPad:** the same video and sound types (and more pictures on iPhone/iPad) can be opened with BloodFlow there too.
+- **Open .bgsi, .jxl and other files from Samsung's My Files (and other file managers):** BloodFlow is now offered when you tap a file whose type the file manager does not know. My Files sends such files with neither a name nor a type, so BloodFlow is listed for every file it opens. BloodFlow then reads the real name: files that one of your modules opens go straight to it, and for anything else BloodFlow offers **Open with another app**. Apps that send a file with no type at all, or as `application/octet-stream`, now offer BloodFlow too.
 - **Module updates (in Library):**
-  - **BleedingGallery 1.4**: its own video player for videos the phone or computer cannot play (HEVC, MPEG-2, Xvid/DivX, WMV, MPEG-TS, RealMedia, ProRes and more, also 10-bit H.264), using the device's video decoder where it can. Volume up to 500 % (with a warning above 200 %). The arrows fade away while you watch. On phones the video's options open below the video instead of over it.
-  - **BleedingMaps 1.3**: search for streets, addresses (street and house number), places, shops and stops anywhere in your downloaded maps, your saved places, coordinates, cities, countries and regions; each result has a directions button, and the Directions panel searches for the start and destination and finds the route at once.
-  - **BloodGraphics 1.2**: pictures and camera photos as smooth shapes (blended triangles) with no pixel squares however far you zoom in.
-  - **BloodConvert 1.1** and **BloodMedia 1.0.3**: the smooth pictures of BloodGraphics 1.2.
+  - **BloodGraphics 1.3**: infinite zoom. Draw inside a drawing inside a drawing, as deep as you like. Brush widths are set on the screen, so the brush stays the same size on screen however far you zoom in, and the lines it draws can be infinitely small.
+  - **BleedingGallery 1.4.2**: shows drawings with zoom frames, and its own player also plays MXF, DV, RealMedia, NUT, IVF, Y4M, WTV, GXF, ProRes, DNxHD, Cinepak, Indeo and more, makes thumbnails of those videos, and plays sound the device cannot decode.
+  - **BloodMedia 1.0.4** and **BloodConvert 1.1.1**: read drawings made with BloodGraphics 1.3.
 
 ## Which file do I download?
 

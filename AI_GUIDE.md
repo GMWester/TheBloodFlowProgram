@@ -152,9 +152,24 @@ expand `image/*`, `video/*`, `audio/*` and `model/*` with the extension lists in
 (`IMAGE_EXTS` …), macOS and iOS declare those groups in their configs, and Android takes every MIME type of
 those groups plus, for files that other apps hand over as `application/octet-stream` (types phones do not
 know by name: .jxl, .jxr, .heic, .mkv, .ts, .rm, .mxf, .ac3, .dts, .thd …), the extension list of
-`prepare-android.mjs` as `pathPattern`s (1.2.4: 89 extensions). When you add an extension there, change
-the marker extension in its rebuild check so existing manifests are rebuilt, then run
-`node scripts/prepare-android.mjs --no-icons` and commit the manifest.
+`prepare-android.mjs` (89 extensions): six `pathPattern`s per extension (Android's `.*` stops at the first
+dot, so one per number of dots before it: folders like `com.whatsapp`, names like `Photo 08.01.bgsi`) plus a
+`pathSuffix` (Android 12+), once in a filter with `mimeType="*/*"` and once without (Android matches an intent
+that has a type only against filters with types, and one without a type only against filters without).
+*App 1.2.5:* file managers that give neither a name nor a type are matched too. Samsung's My Files opens files
+it does not know as `content://0@media/external/file/<id>` with an empty type, so MediaStore filters (host
+`media`, paths `/external/file/`, `/external_primary/file/`, `/*/file/`, `/*/downloads/`, with and without
+`*/*`) and an `application/octet-stream` filter list BloodFlow for every file such apps open. `open_from_os`
+then asks for the real name and type (native `uriInfo`). A file that no installed module opens
+(`docs::handled_by_modules`: `fileTypes` extensions, `opens.extensions`, `opens.mime` including `*/*`) is not
+imported. It is queued instead (`doc_take_unhandled`, event `docs-unhandled`) and the window offers to open it
+with another app (`doc_view_elsewhere` → native `viewElsewhere`: a chooser without BloodFlow, passing on read
+access). The block starts with the comment `bloodflow-open-files <version>` and ends with
+`<!-- /bloodflow-open-files -->`. When you change it (an extension or a filter), raise `OPEN_FILES` in the
+script so that existing manifests are rebuilt. Then run `node scripts/prepare-android.mjs --no-icons`, check the
+result with `bash scripts/check-android-filters.sh` (it runs Android's own `IntentFilter` matching from the
+Android 16 framework jar against intents that file managers send, also without `pathSuffix` as on Android 11 and
+older), and commit the manifest.
 
 ```jsonc
 "fileTypes": [{
