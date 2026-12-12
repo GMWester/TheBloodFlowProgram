@@ -21,11 +21,15 @@ This build: version {{VERSION}}, from p2r3/convert commit [`{{COMMIT}}`](https:/
 
 ## Differences from convert.to.it
 
-BloodFlow runs modules in frames that are not cross-origin isolated (Android's web view cannot be), so:
+BloodFlow runs modules in frames that are not cross-origin isolated (Android's web view cannot be), and
+WebAssembly threads only run in isolated pages, so:
 
-- **FFmpeg is built without threads** (one core): slower, but it works everywhere. The build leaves out
-  x265 (HEVC encoding), vvenc (VVC encoding), and opencore-amr and vo-amrwbenc (AMR encoding; their Apache
-  licence would make FFmpeg GPL-3.0). These formats can still be read.
+- **FFmpeg 5.1 without threads.** Upstream builds FFmpeg 9 with threads; since FFmpeg 6 the ffmpeg command
+  line cannot run without them. BloodConvert builds FFmpeg 5.1.9, the newest one that can, with upstream's
+  libraries, build script and patches. It uses one core, so it is slower, and it lacks what FFmpeg added
+  after 2022 (VVC, animated WebP input and some rare formats), but it works on every platform. Left out:
+  x265 (HEVC encoding; it cannot run without threads) and opencore-amr and vo-amrwbenc (AMR encoding;
+  their Apache licence would make FFmpeg GPL-3.0). HEVC and AMR files can still be read.
 - **clang** (C/C++ to programs, 137 MB) is not included.
 
 Everything else is the upstream converter, unchanged except for the bridge (`bloodflow-bridge.js`,

@@ -1,70 +1,151 @@
-// Prepares a checkout of https://github.com/p2r3/convert for BloodFlow:
-// BloodFlow's module frames are not cross-origin isolated (and Android's web view never is),
-// so FFmpeg is built without threads; the codecs that would make FFmpeg GPL-3.0 (opencore-amr,
-// vo-amrwbenc) and the ones that need threads (x265, vvenc) are left out. Fails loudly when
-// upstream changed the lines it patches, so a broken patch never publishes a broken module.
+// Prepares a checkout of https://github.com/p2r3/convert for BloodFlow. Kept small, so that
+// upstream updates keep building:
+// - FFmpeg: upstream builds FFmpeg 9 with WebAssembly threads, which only run in cross-origin
+//   isolated pages. BloodFlow's module frames are not isolated (Android's web view never can be),
+//   and since FFmpeg 6 the ffmpeg command line cannot be built without threads. So BloodConvert
+//   builds FFmpeg 5.1, the last line that can, with upstream's build script, libraries and
+//   patches, minus threads (ffmpeg-5.1/).
+// - The converter's checks for isolation, and the service worker that adds it (mini-coi.js),
+//   are taken out.
+// Essential edits fail loudly when upstream changed what they patch, so a broken patch never
+// publishes a broken module; optional ones only warn.
 // usage: node patch-upstream.mjs <upstream checkout>
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const root = process.argv[2];
 if (!root) { console.error('usage: node patch-upstream.mjs <upstream checkout>'); process.exit(2); }
-const file = (rel) => path.join(root, rel);
-const edits = [];
-function edit(rel, fn) {
-  const p = file(rel), before = fs.readFileSync(p, 'utf8'), after = fn(before);
-  if (after === before) throw new Error(`${rel}: nothing changed`);
-  fs.writeFileSync(p, after);
-  edits.push(rel);
-}
-function replaceOnce(s, from, to, where) {
-  const i = s.indexOf(from);
-  if (i < 0) throw new Error(`${where}: could not find ${JSON.stringify(from).slice(0, 120)}`);
-  return s.slice(0, i) + to + s.slice(i + from.length);
-}
-const DROP = ['opencore-amr', 'vo-amrwbenc', 'x265', 'vvenc'];
+const here = path.dirname(new URL(import.meta.url).pathname);
+const done = [], warnings = [];
+const warn = (msg) => { warnings.push(msg); console.warn(`warning: ${msg}`); };
 
+function edit(rel, fn) {
+  const p = path.join(root, rel), before = fs.readFileSync(p, 'utf8'), after = fn(before);
+  if (after !== before) { fs.writeFileSync(p, after); done.push(rel); }
+}
+/** Replaces the first match of a regular expression, or fails. */
+function must(s, re, to, what) {
+  if (!re.test(s)) throw new Error(`${what}: upstream changed, could not find ${re}`);
+  return s.replace(re, to);
+}
+/** Replaces the first match of a regular expression, or warns. */
+function may(s, re, to, what) {
+  if (!re.test(s)) { warn(`${what}: not found (${re}), left as it is`); return s; }
+  return s.replace(re, to);
+}
+
+// ====== FFmpeg 5.1 instead of upstream's ======
+
+const source = JSON.parse(fs.readFileSync(path.join(here, 'ffmpeg-5.1', 'source.json'), 'utf8'));
+let sha256 = source.sha256;
+if (!sha256) {
+  const res = await fetch(source.url);
+  if (!res.ok) throw new Error(`FFmpeg ${source.version}: ${res.status} for ${source.url}`);
+  sha256 = crypto.createHash('sha256').update(Buffer.from(await res.arrayBuffer())).digest('hex');
+  warn(`FFmpeg ${source.version} tarball has sha256 ${sha256}; put it in tools/bloodconvert/ffmpeg-5.1/source.json`);
+}
+
+edit('recipe/requirements.config.ts', (s) => {
+  const start = s.search(/name:\s*"ffmpeg",/);
+  if (start < 0) throw new Error('recipe/requirements.config.ts: no ffmpeg requirement');
+  const end = s.indexOf('\n  },', start);
+  let entry = s.slice(start, end);
+  if (!/prebuild:\s*"build\.sh"/.test(entry)) throw new Error('recipe/requirements.config.ts: ffmpeg is no longer built by build.sh');
+  entry = must(entry, /url:\s*"[^"]*"/, `url: "${source.url}"`, 'ffmpeg url');
+  entry = must(entry, /hash:\s*\[[^\]]*\]/, `hash: ["sha256", "${sha256}"]`, 'ffmpeg hash');
+  entry = must(entry, /patches:\s*\[([^\]]*)\]/, (_, list) => {
+    const patches = (list.match(/"[^"]+"/g) ?? []).map((p) => p.slice(1, -1));
+    // upstream's other patches apply to 5.1 as they are; its Makefile rule does not
+    if (!patches.includes('make.patch')) throw new Error('ffmpeg patches: make.patch is gone, check what replaced it');
+    const ours = [...patches.filter((p) => p !== 'make.patch'), 'bloodflow-5.1.patch'];
+    return `patches: [${ours.map((p) => JSON.stringify(p)).join(', ')}]`;
+  }, 'ffmpeg patches');
+  return s.slice(0, start) + entry + s.slice(end);
+});
+fs.copyFileSync(path.join(here, 'ffmpeg-5.1', 'bloodflow.patch'), path.join(root, 'recipe/ffmpeg/bloodflow-5.1.patch'));
+done.push('recipe/ffmpeg/bloodflow-5.1.patch');
+
+const configureFn = `# BloodFlow: FFmpeg 5.1 without threads, GPL-2.0-or-later (BloodImageryConvert, GPL-2.0-only,
+# uses the same build). Left out: options this FFmpeg does not know (libraries newer than it),
+# x265 (needs threads), and the Apache-2.0 AMR encoders with --enable-version3 (they would make
+# FFmpeg GPL-3.0; FFmpeg still reads AMR with its own decoders).
+bf_ffmpeg_configure() {
+    local help opt name args=()
+    help=$(./configure --help)
+    for opt in "$@"; do
+        case "$opt" in
+            --enable-*|--disable-*)
+                name=\${opt#--*able-}; name=\${name%%=*}
+                case " libx265 libopencore-amrnb libopencore-amrwb libvo-amrwbenc version3 " in
+                    *" $name "*) echo "BloodFlow: leaving out $opt"; continue ;;
+                esac
+                if ! grep -qE -- "--(enable|disable)-\${name}([^a-z0-9_-]|\\$)" <<<"$help"; then
+                    echo "BloodFlow: leaving out $opt (FFmpeg $(cat RELEASE 2>/dev/null) does not have it)"
+                    continue
+                fi ;;
+        esac
+        args+=("$opt")
+    done
+    emconfigure ./configure --disable-pthreads "\${args[@]}"
+}
+
+`;
+
+const removedBlocks = [];
 edit('recipe/ffmpeg/build.sh', (s) => {
-  const w = 'build.sh';
-  s = s.replace('# everything linked into ffmpeg has to be built with -pthread', '# BloodFlow: built without threads (module frames are not cross-origin isolated)');
-  s = replaceOnce(s, 'export CFLAGS="-O3 -pthread"', 'export CFLAGS="-O3"', w);
-  s = replaceOnce(s, 'export LDFLAGS="-O3 -pthread -L$PREFIX/lib"', 'export LDFLAGS="-O3 -L$PREFIX/lib"', w);
-  for (const name of DROP) {
-    const re = new RegExp(`\\n\\(\\n\\s*cd "\\$REQUIREMENTS_DIR/${name.replace('-', '\\-')}"[\\s\\S]*?\\n\\)\\n`);
-    if (!re.test(s)) throw new Error(`${w}: no build block for ${name}`);
-    s = s.replace(re, '\n');
+  // comments that talk about -pthread, then the flag itself
+  s = s.replace(/^([ \t]*)#.*-pthread\b.*$/gm, '$1# BloodFlow: built without threads, see tools/bloodconvert/ffmpeg-5.1 in BloodFlow');
+  s = s.replace(/[ \t]+-pthread\b/g, '');
+  s = s.replace(/[ \t]+-s(PROXY_TO_PTHREAD|DEFAULT_PTHREAD_STACK_SIZE|PTHREAD_POOL_SIZE(_STRICT)?|USE_PTHREADS|SHARED_MEMORY|WASM_WORKERS)(=\S+)?/g, '');
+  const left = s.split('\n').filter((l) => !/^\s*#/.test(l) && /(^|[\s"'])-pthread\b|-s\w*PTHREAD|SHARED_MEMORY/.test(l));
+  if (left.length) throw new Error(`recipe/ffmpeg/build.sh: still asks for threads:\n${left.join('\n')}`);
+  s = must(s, /emconfigure \.\/configure( \\\n\s*--target-os=none)/, (_, rest) => configureFn + 'bf_ffmpeg_configure' + rest, 'FFmpeg configure');
+  // not built: libraries that need threads (x265), that FFmpeg 5.1 does not have (vvenc), or that
+  // would make FFmpeg GPL-3.0 (opencore-amr, vo-amrwbenc: Apache-2.0)
+  for (const name of ['x265', 'vvenc', 'opencore-amr', 'vo-amrwbenc']) {
+    const re = new RegExp(`\\(\\n[ \\t]*cd "\\$REQUIREMENTS_DIR/${name}"[^()]*?\\n\\)\\n\\n?`);
+    if (re.test(s)) { s = s.replace(re, ''); removedBlocks.push(name); }
+    else warn(`build.sh: no ${name} block to leave out`);
   }
-  s = replaceOnce(s, '--target=generic-gnu', '--target=generic-gnu --disable-multithread', w);
-  s = replaceOnce(s, '--disable-cli \\\n        --disable-asm', '--disable-cli \\\n        --disable-asm --disable-thread', w);
-  s = replaceOnce(s, '-DAOM_TARGET_CPU=generic', '-DAOM_TARGET_CPU=generic -DCONFIG_MULTITHREAD=0', w);
-  s = replaceOnce(s, ' -sPROXY_TO_PTHREAD', '', w);
-  s = replaceOnce(s, ' -sDEFAULT_PTHREAD_STACK_SIZE=2MB', '', w);
-  s = replaceOnce(s, '--enable-gpl --enable-version3', '--enable-gpl --disable-pthreads --disable-w32threads --disable-os2threads', w);
-  s = replaceOnce(s, ' --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libvo-amrwbenc', '', w);
-  s = replaceOnce(s, ' --enable-libx265', '', w);
-  s = replaceOnce(s, ' --enable-libvvenc', '', w);
-  const code = s.split('\n').filter((l) => !l.trim().startsWith('#')).join('\n').replace(/--disable-pthreads/g, '');
-  if (/pthread/i.test(code)) throw new Error(`${w}: still mentions pthread`);
+  // libraries that start threads of their own: told not to (FFmpeg also gives every codec one thread)
+  const own = [
+    ['vpx', '--target=generic-gnu', ' --disable-multithread'],
+    ['x264', '--disable-cli', ' --disable-thread'],
+    ['aom', '-DAOM_TARGET_CPU=generic', ' -DCONFIG_MULTITHREAD=0'],
+    ['webp', '-DWEBP_ENABLE_SIMD=OFF', ' -DWEBP_USE_THREAD=OFF'],
+  ];
+  for (const [name, anchor, flag] of own) {
+    const esc = anchor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    s = may(s, new RegExp(`(cd "\\$REQUIREMENTS_DIR/${name}"[^()]*?${esc})`), `$1${flag}`, `build.sh ${name} threads`);
+  }
   return s;
 });
 
 edit('recipe/ffmpeg/requirements.config.ts', (s) => {
-  for (const name of DROP) {
-    const re = new RegExp(`\\n\\s*\\{\\s*name:\\s*"${name.replace('-', '\\-')}",[\\s\\S]*?\\n\\s*\\},`);
-    if (!re.test(s)) throw new Error(`requirements.config.ts: no entry for ${name}`);
-    s = s.replace(re, '');
+  for (const name of removedBlocks) {
+    const re = new RegExp(`\\n  \\{\\s*name:\\s*"${name}",[\\s\\S]*?\\n  \\},`);
+    if (re.test(s)) s = s.replace(re, '');
+    else warn(`recipe/ffmpeg/requirements.config.ts: no ${name} entry`);
   }
   return s;
 });
 
+// ====== no isolation needed ======
+
 edit('src/handlers/FFmpeg.ts', (s) => {
-  const w = 'FFmpeg.ts';
-  s = replaceOnce(s, 'if (!globalThis.crossOriginIsolated) throw new Error("can\'t run without multithreading!");', '// BloodFlow: single-threaded build, runs without cross-origin isolation', w);
-  s = replaceOnce(s, 'const threads = String(Math.min(8, navigator.hardwareConcurrency));', 'const threads = "1"; // BloodFlow: FFmpeg is built without threads', w);
+  s = s.replace(/if \(!(?:globalThis|self|window)\.crossOriginIsolated\)\s*throw [^;]*;/g,
+    '// BloodFlow: FFmpeg 5.1 runs without threads, so it needs no cross-origin isolation');
+  if (/crossOriginIsolated|SharedArrayBuffer/.test(s)) throw new Error('src/handlers/FFmpeg.ts: still checks for isolation in a way this patch does not know');
   return s;
 });
 
-// the service worker that adds cross-origin isolation headers cannot run in BloodFlow's frames
-edit('index.html', (s) => replaceOnce(s, '<script src="./mini-coi.js"></script>', '', 'index.html'));
+const warning = 'src/ui/components/BrowserWarningButton/index.tsx';
+if (fs.existsSync(path.join(root, warning))) {
+  edit(warning, (s) => may(s, /\n[ \t]*if \(!globalThis\.crossOriginIsolated\)\s*warnings\.push\(\{[^}]*\}\);/, '', 'browser warning about multithreading'));
+}
 
-console.log(`patched for BloodFlow: ${edits.join(', ')}`);
+edit('index.html', (s) => may(s, /[ \t]*<script src="\.\/mini-coi\.js"><\/script>\n?/, '', 'mini-coi.js script'));
+
+console.log(`patched for BloodFlow: ${done.join(', ')}`);
+if (warnings.length) console.log(`${warnings.length} warning(s), see above`);

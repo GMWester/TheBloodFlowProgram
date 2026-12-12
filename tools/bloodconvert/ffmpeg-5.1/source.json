@@ -1,0 +1,6 @@
+{
+  "comment": "FFmpeg that BloodConvert builds instead of upstream's: 5.1 is the last line whose ffmpeg command line builds without threads. sha256 is of the tarball at url; when it is null, patch-upstream.mjs downloads the tarball, prints its hash and uses it.",
+  "version": "5.1.9",
+  "url": "https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n5.1.9.tar.gz",
+  "sha256": null
+}

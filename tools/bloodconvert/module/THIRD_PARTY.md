@@ -6,7 +6,7 @@ licence. The main ones:
 
 | Component | Licence |
 |---|---|
-| FFmpeg (built without threads, with LAME, libvorbis, Opus, Speex, GSM, iLBC, codec2, Theora, libvpx, x264, libwebp, dav1d, libaom, zlib) | GPL-2.0-or-later (x264), LGPL-2.1-or-later (FFmpeg core), BSD (libvpx, libaom, dav1d, libwebp, Opus, Vorbis, Theora) |
+| FFmpeg 5.1.9 (built without threads, with LAME, libvorbis, Opus, Speex, GSM, iLBC, codec2, Theora, libvpx, x264, libwebp, dav1d, libaom, zlib) | GPL-2.0-or-later as built (`--enable-gpl`): LGPL-2.1-or-later (FFmpeg core), GPL-2.0-or-later (x264), BSD (libvpx, libaom, dav1d, libwebp, Opus, Vorbis, Theora) |
 | ImageMagick (`@imagemagick/magick-wasm`) | Apache-2.0 (ImageMagick licence) |
 | MuPDF (`mupdf`) | AGPL-3.0 |
 | pdf.js (`pdfjs-dist`) | Apache-2.0 |

@@ -1,0 +1,82 @@
+diff --git a/Makefile b/Makefile
+index 61f79e2..bb80ba6 100644
+--- a/Makefile
++++ b/Makefile
+@@ -130,6 +130,9 @@ endif
+ %$(PROGSSUF)_g$(EXESUF): $(FF_DEP_LIBS)
+ 	$(LD) $(LDFLAGS) $(LDEXEFLAGS) $(LD_O) $(OBJS-$*) $(FF_EXTRALIBS)
+ 
++ffmpeg-core.js: $(OBJS-ffmpeg) $(FF_DEP_LIBS)
++	$(LD) $(LDFLAGS) $(LDFLAGS_EMCC) $(LD_O) $(OBJS-ffmpeg) $(FF_EXTRALIBS)
++
+ VERSION_SH  = $(SRC_PATH)/ffbuild/version.sh
+ GIT_LOG     = $(SRC_PATH)/.git/logs/HEAD
+ 
+diff --git a/fftools/opt_common.c b/fftools/opt_common.c
+index 073b79a..bd57dc2 100644
+--- a/fftools/opt_common.c
++++ b/fftools/opt_common.c
+@@ -899,14 +899,16 @@ static int show_formats_devices(void *optctx, const char *opt, const char *arg,
+     const char *last_name;
+     int is_dev;
+ 
+-    printf("%s\n"
+-           " D. = Demuxing supported\n"
+-           " .E = Muxing supported\n"
+-           " --\n", device_only ? "Devices:" : "File formats:");
++    printf("%s:\n"
++           " D.. = Demuxing supported\n"
++           " .E. = Muxing supported\n"
++           " ..d = Is a device\n"
++           " ---\n", device_only ? "Devices" : "Formats");
+     last_name = "000";
+     for (;;) {
+         int decode = 0;
+         int encode = 0;
++        int device = 0;
+         const char *name      = NULL;
+         const char *long_name = NULL;
+ 
+@@ -921,6 +923,7 @@ static int show_formats_devices(void *optctx, const char *opt, const char *arg,
+                     name      = ofmt->name;
+                     long_name = ofmt->long_name;
+                     encode    = 1;
++                    device    = is_dev;
+                 }
+             }
+         }
+@@ -935,6 +938,7 @@ static int show_formats_devices(void *optctx, const char *opt, const char *arg,
+                     name      = ifmt->name;
+                     long_name = ifmt->long_name;
+                     encode    = 0;
++                    device    = is_dev;
+                 }
+                 if (name && strcmp(ifmt->name, name) == 0)
+                     decode = 1;
+@@ -944,9 +948,10 @@ static int show_formats_devices(void *optctx, const char *opt, const char *arg,
+             break;
+         last_name = name;
+ 
+-        printf(" %c%c %-15s %s\n",
++        printf(" %c%c%c %-15s %s\n",
+                decode ? 'D' : ' ',
+                encode ? 'E' : ' ',
++               device ? 'd' : ' ',
+                name,
+             long_name ? long_name:" ");
+     }
+diff --git a/libavcodec/avcodec.c b/libavcodec/avcodec.c
+index 5f6e71a..55994da 100644
+--- a/libavcodec/avcodec.c
++++ b/libavcodec/avcodec.c
+@@ -301,7 +301,9 @@ FF_ENABLE_DEPRECATION_WARNINGS
+             goto free_and_end;
+         }
+     }
+-    if (!HAVE_THREADS && !(codec2->caps_internal & FF_CODEC_CAP_AUTO_THREADS))
++    /* BloodFlow: built without threads, so libraries that start their own (dav1d, libvpx,
++     * libaom, x264 ...) must not try either */
++    if (!HAVE_THREADS)
+         avctx->thread_count = 1;
+ 
+     if (!(avctx->active_thread_type & FF_THREAD_FRAME) ||
