@@ -1,7 +1,7 @@
 {
   "id": "bloodconvert",
   "name": "BloodConvert",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Converts any file to any other format, all on your device: documents, images, video, audio, archives, fonts, 3D, data and many game and niche formats, finding a chain of conversions when no tool does it directly. Based on Convert to it! (p2r3/convert), updated automatically.",
   "entry": "index.html",
   "icon": "icon.svg",
@@ -23,7 +23,7 @@
   "upstream": {
     "repository": "https://github.com/p2r3/convert",
     "branch": "main",
-    "commit": "ef7075eaa1ae0d9ed9d29bb1fb735749a39207b4",
-    "date": "2026-12-13T15:59:40+02:00"
+    "commit": "e74a00f3a3a1f698f70d28d13e78f8e37eb635fd",
+    "date": "2026-12-14T12:44:35+02:00"
   }
 }
