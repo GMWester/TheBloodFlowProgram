@@ -9,7 +9,7 @@
   F.VERSION = VERSION;
   var $ = function (id) { return document.getElementById(id); };
   var items = [], seq = 0, busy = false, mobile = false, engineOk = null;
-  var ACCEPT = ['image/*', 'video/*', 'audio/*', '.mp3', '.m4a', '.aac', '.flac', '.wav', '.ogg', '.oga', '.opus', '.wma', '.aif', '.aiff', '.ac3', '.dts', '.mka', '.amr', '.wv', '.caf', '.bgsi', '.jxl', '.jxr', '.wdp', '.hdp', '.tif', '.tiff', '.tga', '.psd', '.exr', '.hdr', '.qoi', '.pcx', '.pbm', '.pgm', '.ppm', '.pnm', '.pam', '.pfm',
+  var ACCEPT = ['image/*', 'video/*', 'audio/*', '.mp3', '.m4a', '.aac', '.flac', '.wav', '.ogg', '.oga', '.opus', '.wma', '.aif', '.aiff', '.ac3', '.dts', '.mka', '.amr', '.wv', '.caf', '.bmmf', '.bgsi', '.jxl', '.jxr', '.wdp', '.hdp', '.tif', '.tiff', '.tga', '.psd', '.exr', '.hdr', '.qoi', '.pcx', '.pbm', '.pgm', '.ppm', '.pnm', '.pam', '.pfm',
     '.heic', '.heif', '.avif', '.dng', '.cr2', '.cr3', '.nef', '.arw', '.orf', '.rw2', '.raf', '.jp2', '.j2k', '.jpf', '.jpx', '.dds', '.dpx', '.cin', '.sgi', '.rgb', '.ras', '.xwd', '.xbm', '.xpm',
     '.fits', '.fit', '.jls', '.icns', '.ff', '.wbmp', '.mkv', '.webm', '.mp4', '.m4v', '.mov', '.avi', '.wmv', '.flv', '.mpg', '.mpeg', '.ts', '.mts', '.m2ts', '.3gp', '.ogv', '.mxf', '.y4m', '.ivf'];
   // lossless or lossy is chosen per group: pictures default to lossless, moving pictures to lossy
@@ -320,16 +320,30 @@
    * them piece by piece), plus the bytes for pictures (read now, let go after use).
    */
   function fileOf(it, wantBytes) {
-    var f = { name: it.name, kind: it.kind, info: it.info, doc: it.doc, input: Src.input(it.src) };
-    if (!wantBytes && (isMedia(it) && !(it.kind === 'webp' && it.animated))) return Promise.resolve(f);
-    return Src.bytes(it.src).then(function (b) { f.bytes = b; return f; });
+    return inputOf(it).then(function (input) {
+      var f = { name: it.name, kind: it.kind, info: it.info, doc: it.doc, input: input, bmmf: !!it.bmmf };
+      if (!wantBytes && (isMedia(it) && !(it.kind === 'webp' && it.animated))) return f;
+      return Src.bytes(it.src).then(function (b) { f.bytes = b; return f; });
+    });
+  }
+  /**
+   * What FFmpeg reads: the file in pieces, or for a Blood Media Multi File the Matroska stream it
+   * holds (its layout worked out once, from the tables of its clusters).
+   */
+  function inputOf(it) {
+    var i = Src.input(it.src);
+    if (!it.bmmf) return Promise.resolve(i);
+    if (!it.layout) it.layout = root.BMMF.matroskaLayout({ size: it.size, read: function (a, b) { return Src.range(it.src, a, Math.min(b, it.size)); } });
+    return it.layout.then(function (lay) { return i instanceof Uint8Array ? { bmmf: lay, blob: new Blob([i]) } : Object.assign({ bmmf: lay }, i); });
   }
   function makeThumb(it) {
     thumbQueue = thumbQueue.then(function () {
       if (it.kind === 'video' || it.kind === 'audio' || it.animated) {
         if (!E) throw new Error('FFmpeg is missing');
-        return E.probe(F.ffName(it), Src.input(it.src)).then(function (info) {
+        return inputOf(it).then(function (inp) { return E.probe(F.ffName(it), inp); }).then(function (info) {
           it.info = info;
+          // a .bmmf without pictures is sound (a song with its words …)
+          if (it.bmmf && !info.video && info.audio) { it.kind = 'audio'; showOptions(); }
           if (it.animated && it.kind === 'webp') info.duration = info.duration || 0;
           draw(it);
           if (!info.video || (it.kind === 'webp' && it.animated)) {
@@ -337,7 +351,7 @@
             return null;
           }
           var at = info.duration > 2 ? Math.min(1, info.duration / 2) : 0;
-          return E.frame(F.ffName(it), Src.input(it.src), { at: at, maxSide: 256 }).then(function (img) { it.thumb = thumbOf(img); draw(it); }, function () { /* no picture */ });
+          return inputOf(it).then(function (inp) { return E.frame(F.ffName(it), inp, { at: at, maxSide: 256 }); }).then(function (img) { it.thumb = thumbOf(img); draw(it); }, function () { /* no picture */ });
         });
       }
       return fileOf(it, true).then(function (f) { return F.read(f, {}); }).then(function (img) {
@@ -360,6 +374,7 @@
   function itemOf(src, head, whole) {
     var it = { id: ++seq, name: src.name, src: src, size: src.size, doc: src.doc || null, li: el('li', 'item') };
     it.kind = F.kindOf(head, src.name);
+    it.bmmf = !!(root.BMMF && root.BMMF.sniff(head));
     it.animated = (it.kind === 'gif' || it.kind === 'png' || it.kind === 'webp') && F.animated(whole || head, it.kind);
     items.push(it);
     $('list').appendChild(it.li);
@@ -428,7 +443,7 @@
       draw(it);
       var o = { quality: quality(), lossless: lossless(), fo: opts.fo[f.id], mo: opts.mo, alpha: opts.alpha, img: img,
         onProgress: function (p) { it.progress = p; draw(it); } };
-      var item = { name: it.name, input: file.input, bytes: file.bytes, kind: it.kind, info: it.info, animatedFrames: !stillInput };
+      var item = { name: it.name, input: file.input, bytes: file.bytes, kind: it.kind, info: it.info, animatedFrames: !stillInput, bmmf: file.bmmf };
       return Md.convert(item, f.id, o).then(function (res) {
         var bytes = res.files ? zipOf(res.files) : res.bytes;
         var out = { blob: new Blob([bytes]), size: bytes.length, name: outName(it), key: k, fmt: f.id, check: res.count ? ' · ' + res.count + ' frames' : '' };

@@ -119,6 +119,8 @@
       note: 'Holds any codec, several sound tracks and chapters; plays in VLC, mpv, Kodi and most TVs.' }),
     V({ id: 'mkv-ffv1', name: 'Matroska, FFV1 lossless (archive)', ext: 'mkv', modes: ['lossless'], vcodec: 'ffv1', acodec: 'flac', alpha: true,
       note: 'Archival video: every frame kept exactly (with transparency), checksummed slices, lossless FLAC sound.' }),
+    V({ id: 'bmmf', name: 'Blood Media Multi File (.bmmf)', ext: 'bmmf', modes: ['lossless', 'lossy'], alpha: true, container: 'matroska', options: [codecChoice(['ffv1', 'h264', 'vp9', 'av1'], 'ffv1'), audioChoice(['flac', 'opus', 'aac'], 'flac'), { id: 'speed', label: 'Speed', type: 'select', def: 'fast', choices: [['fast', 'Fast'], ['balanced', 'Balanced'], ['small', 'Smaller files (slow)']] }],
+      note: 'BloodFlow\'s own format: lossless FFV1 pictures and FLAC sound (or any codec), a checksum on every part. Plays in BleedingGallery, opens in BloodExtractor and BloodMedia.' }),
     V({ id: 'mov-prores', quality: false, name: 'QuickTime, ProRes (editing)', ext: 'mov', modes: ['lossy'], vcodec: 'prores', acodec: 'pcm24', alpha: true, options: [PRORES],
       note: 'Apple ProRes for editing (Final Cut, Premiere, DaVinci Resolve): large but fast to edit; 4444 keeps transparency.' }),
     V({ id: 'mov', name: 'QuickTime (.mov)', ext: 'mov', modes: ['lossy', 'lossless'], alpha: true, options: [codecChoice(['h264', 'png', 'qtrle', 'mjpeg'], 'h264'), { id: 'speed', label: 'Speed', type: 'select', def: 'fast', choices: [['fast', 'Fast'], ['balanced', 'Balanced'], ['small', 'Smaller files (slow)']] }],
@@ -138,7 +140,8 @@
     S({ id: 'opus', name: 'Opus', ext: 'opus', modes: ['lossy'], acodec: 'opus', container: 'opus', note: 'The best quality for its size, for speech and music.' }),
     S({ id: 'ogg', name: 'Ogg Vorbis', ext: 'ogg', modes: ['lossy'], acodec: 'vorbis', note: 'Free, royalty-free sound.' }),
     S({ id: 'flac', name: 'FLAC (lossless)', ext: 'flac', modes: ['lossless'], acodec: 'flac', note: 'Lossless sound, about half the size of WAV.' }),
-    S({ id: 'wav', name: 'WAV', ext: 'wav', modes: ['lossless'], acodec: 'pcm', note: 'Uncompressed sound.' })
+    S({ id: 'wav', name: 'WAV', ext: 'wav', modes: ['lossless'], acodec: 'pcm', note: 'Uncompressed sound.' }),
+    S({ id: 'bmmf-sound', name: 'Blood Media Multi File (.bmmf, FLAC)', ext: 'bmmf', modes: ['lossless'], acodec: 'flac', container: 'matroska', note: 'Lossless FLAC sound in BloodFlow\'s own format, with a checksum on every part.' })
   ];
   M.format = function (id) { return M.FORMATS.filter(function (f) { return f.id === id; })[0]; };
   M.VC = VC; M.AC = AC;
@@ -378,6 +381,11 @@
         var out = r.files[plan.out];
         if (r.code !== 0 || !out || !out.length) throw new Error(E.lastError(r.log) || 'FFmpeg could not convert this');
         res.bytes = out;
+        if (fmt.ext === 'bmmf') {
+          // FFmpeg made Matroska; its packets go into a Blood Media Multi File as they are
+          res.mkv = out;
+          return root.BMMF.fromMatroska({ size: out.length, read: function (a, b) { return Promise.resolve(out.subarray(a, b)); } }, { writer: 'BloodReEncoder' }).then(function (bm) { res.bytes = bm; return res; });
+        }
         return res;
       });
     });
@@ -440,6 +448,8 @@
     if (fmt.id === 'webp-anim') return checkWebpAnim(res, fmt, opts);
     // the result as a Blob is handed over without copying it (js/lazyfile.js reads it)
     var outName = 'result.' + fmt.ext, files = {}, outInput = res.blob ? { blob: res.blob } : res.bytes;
+    // a .bmmf is checked as the Matroska stream it holds: the same packets
+    if (res.mkv) { outName = 'result.mkv'; outInput = res.mkv; }
     files[outName] = outInput;
     return E.probe(outName, outInput).then(function (info) {
       var parts = [];

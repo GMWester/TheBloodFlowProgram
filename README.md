@@ -31,6 +31,9 @@ Every result is read back to the end before it is offered.
   compressed data; also with restart markers), cut-off progressive JPEGs become whole again,
   missing Huffman tables, broken information blocks, PNG checksums and cut-off rows, GIF frames and
   trailers, BMP headers and rows, WebP containers, SVG markup.
+- **Blood Media Multi Files (.bmmf)**: every part carries a checksum; a recording that stopped
+  before it was finished gets its index and end, damaged parts are left out and named, and the
+  file is written again with everything else exactly as it was.
 - **Wrong names** (a WebM called .mp4 comes back as .webm) and files that BloodFlow 1.2.1 on
   Android saved as lists of numbers.
 
@@ -47,9 +50,14 @@ formats the web view cannot read are decoded by the operating system (BloodFlow 
 
 Videos and animations: MP4, MKV, WebM, MOV, AVI, WMV/ASF, FLV, MPEG-1/2, MPEG-TS (.ts, .mts,
 .m2ts), 3GP, OGV, MXF, DV, Y4M, IVF, raw H.264/HEVC/AV1 and anything else FFmpeg reads, plus animated
-GIF, APNG and (where the web view decodes it) animated WebP. Sound files can be converted to sound.
+GIF, APNG and (where the web view decodes it) animated WebP, and **Blood Media Multi Files (.bmmf)**,
+BloodFlow's own format. Sound files can be converted to sound.
 
 ## What it writes
+Videos and sound can also become **Blood Media Multi Files (.bmmf)**: lossless FFV1 pictures and
+FLAC sound by default (or H.264, VP9, AV1 with Opus or AAC), a checksum on every part, checked
+frame for frame like every lossless result.
+
 **Pictures (35 formats)**, each with the options that make it worth choosing:
 - **JPEG XL**: lossless (usually the smallest lossless files) or lossy (quality 1–100), effort 1–9.
 - **AVIF**: AV1 pictures, very small, with transparency, 4:4:4 colour and 10-bit.

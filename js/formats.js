@@ -74,6 +74,8 @@
   F.kindOf = function (b, name) {
     var ext = EXT_KIND[F.extOf(name)];
     if (b && b.length >= 12) {
+      // Blood Media Multi Files: videos or sound (FFmpeg reads the Matroska stream they hold)
+      if (b[0] === 0x89 && ascii(b, 1, 4) === 'BMMF') return 'video';
       if (b[0] === 0xff && b[1] === 0x0a) return 'jxl';
       if (b[0] === 0 && b[1] === 0 && b[2] === 0 && b[3] === 0x0c && ascii(b, 4, 4) === 'JXL ') return 'jxl';
       if (b[0] === 0x49 && b[1] === 0x49 && b[2] === 0xbc) return 'jxr';
@@ -215,7 +217,7 @@
     }).then(function (ab) { return scaled(root.BFDoc.decodePng(new Uint8Array(ab)), scale); });
   }
   /** A file name FFmpeg understands (it guesses some formats from the extension). */
-  function ffName(file) { var e = F.extOf(file.name); return 'input' + (e ? '.' + e : ''); }
+  function ffName(file) { var e = F.extOf(file.name); if (e === 'bmmf' || file.bmmf) e = 'mkv'; return 'input' + (e ? '.' + e : ''); }
   F.ffName = ffName;
   /** One frame through FFmpeg (videos, and pictures only FFmpeg reads). */
   function viaFFmpeg(file, scale, at) {

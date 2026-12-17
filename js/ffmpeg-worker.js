@@ -1,5 +1,5 @@
 /*!
- * BloodReEncoder FFmpeg worker (a module worker): runs FFmpeg 5.1, built without threads for
+ * BloodReEncoder FFmpeg worker (a module worker; the same as BloodExtractor's): runs FFmpeg 5.1, built without threads for
  * BloodFlow (lib/ffmpeg, the same build as BloodConvert's), once per job with a fresh memory.
  * Licensed GPL-2.0-only.
  *
@@ -7,7 +7,8 @@
  *                read whole] }
  *   input = Uint8Array (written into FFmpeg's memory), or read piece by piece (js/lazyfile.js):
  *           { blob } a File or Blob, { url, size } an address that answers HTTP ranges (when it
- *           does not, the file is fetched whole first).
+ *           does not, the file is fetched whole first). With bmmf: layout (BMMF.matroskaLayout), the
+ *           .bmmf is read as the Matroska stream FFmpeg understands (BMMF.view).
  * Messages out: { id, progress: { out_time_us, frame, fps, speed, ... } } while it runs,
  *               { id, ok: true, result: { code, log, files: { name: Uint8Array } } } at the end,
  *               { id, ok: false, error } when FFmpeg could not start.
@@ -16,6 +17,9 @@
  */
 import FFmpeg from '../lib/ffmpeg/ffmpeg-core.js';
 import './lazyfile.js';
+import '../lib/fflate.js';
+import '../lib/ebml.js';
+import '../lib/bmmf.js';
 
 const LazyFile = self.LazyFile;
 let wasmP = null;
@@ -47,6 +51,11 @@ async function sources(files) {
   const out = {};
   for (const [name, f] of Object.entries(files || {})) {
     if (f instanceof Uint8Array) out[name] = f;
+    else if (f && f.bmmf) {
+      const src = await sources({ s: f.blob ? { blob: f.blob } : { url: f.url, size: f.size } });
+      const view = self.BMMF.view(f.bmmf, (a, b) => src.s.read(a, b));
+      out[name] = { size: view.size, read: (a, b) => view.readSync(a, b) };
+    }
     else if (f && f.blob) out[name] = LazyFile.blobSource(f.blob);
     else if (f && f.url) {
       try { out[name] = LazyFile.urlSource(f.url, f.size || 0); } catch (e) {

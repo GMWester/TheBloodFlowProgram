@@ -30,6 +30,7 @@
   var MP4_FAMILY = ['mp4', 'm4v', 'mov', 'qt', 'm4a', 'm4b', 'm4p', '3gp', '3g2', 'f4v', 'f4a', 'mj2', 'heic', 'avif'];
   /** Kinds: name, extension, group, FFmpeg muxer, the extensions that belong to it. */
   var KINDS = {
+    bmmf: { label: 'Blood Media Multi File', ext: 'bmmf', group: 'video', muxer: 'matroska', exts: ['bmmf'] },
     mp4: { label: 'MP4 video', ext: 'mp4', group: 'video', muxer: 'mp4', exts: MP4_FAMILY },
     mkv: { label: 'Matroska video', ext: 'mkv', group: 'video', muxer: 'matroska', exts: ['mkv', 'mka', 'mks', 'mk3d'] },
     webm: { label: 'WebM video', ext: 'webm', group: 'video', muxer: 'webm', exts: ['webm', 'weba'] },
@@ -60,6 +61,7 @@
   /** The kind of a file from its first bytes (where it starts, when junk comes first). */
   function kindOf(b, name) {
     var ext = extOf(name), id = str(b, 0, 4);
+    if (b[0] === 0x89 && str(b, 1, 4) === 'BMMF') return 'bmmf';
     var pic = root.RepairPictures && root.RepairPictures.sniff(b);
     if (pic && (pic.at === 0 || !/^(mp4|mov|m4a|mkv|webm|avi)$/.test(ext))) return pic.kind;
     var snd = root.RepairSound && root.RepairSound.kind(b);
@@ -307,10 +309,36 @@
       var K = KINDS[kind];
       ext = kind === 'mp4' ? mp4Ext(head, ext0) : K.exts.indexOf(ext0) >= 0 ? ext0 : K.ext;
       if (K.exts.indexOf(ext0) < 0 && !(kind === 'mp4' && MP4_FAMILY.indexOf(ext0) >= 0)) fixed.push('it is ' + (/^[aeiou]/i.test(K.label) ? 'an ' : 'a ') + K.label + ' but was named .' + (ext0 || '(no extension)'));
+      if (kind === 'bmmf') return bmmf();
       if (K.group === 'picture') return picture();
       if (kind === 'mp4') return mp4();
       if (kind === 'wav' || kind === 'aiff' || kind === 'mp3') return sound();
       return media(false);
+    }
+
+    /**
+     * A Blood Media Multi File: every part has a checksum. One that was never finished (a
+     * recording that stopped) or has damaged parts is written again from what is readable.
+     */
+    function bmmf() {
+      if (!root.BMMF) return Promise.resolve(fail('The .bmmf reader is missing'));
+      stage('Checking every part of the .bmmf');
+      return file.read(0, file.size).then(function (all) {
+        var rd = { size: all.length, read: function (a, b) { return Promise.resolve(all.subarray(a, Math.min(b, all.length))); }, readSync: function (a, b) { return all.subarray(a, Math.min(b, all.length)); } };
+        return root.BMMF.verify(rd).then(function (v) {
+          return root.BMMF.read(rd).then(function (f) {
+            if (!v.damaged.length && f.complete) return done('fine', { check: 'every part checks out (' + f.clusters.length + ' clusters of pictures and sound)' });
+            stage('Writing the .bmmf again from what is readable');
+            return root.BMMF.rebuild(rd, { writer: 'BloodReEncoder' }).then(function (r) {
+              if (r.finished) fixed.push('it was never finished (a recording that stopped): it has its index and its end now');
+              if (r.dropped) lost.push(r.dropped + ' damaged part' + (r.dropped > 1 ? 's' : '') + ' of pictures and sound (left out)');
+              v.damaged.forEach(function (d) { if (d.type && d.type !== 'CLST') lost.push(d.what + ' was damaged'); });
+              ext = 'bmmf';
+              return done('repaired', { blob: new Blob([r.bytes]), check: 'every part checks out' });
+            });
+          });
+        });
+      }).catch(function (e) { return fail('This .bmmf cannot be read: ' + (e.message || e)); });
     }
 
     function picture() {
@@ -478,6 +506,17 @@
       if (/^\s*\[\s*\d{1,3}\s*,/.test(str(head, 0, 16))) { problems.push('it was saved as a text list of numbers (BloodFlow 1.2.1 on Android)'); return out('damaged'); }
       var kind = kindOf(head, name), K = KINDS[kind];
       if (!K) return out('unknown');
+      if (kind === 'bmmf' && root.BMMF) {
+        // every part's checksum, read piece by piece
+        var rd = { size: file.size, read: file.read };
+        return root.BMMF.verify(rd).then(function (v) {
+          v.damaged.forEach(function (d) { problems.push(d.type ? d.what + ' is damaged' : d.what); });
+          return root.BMMF.read(rd).then(function (f) {
+            if (!f.complete && !v.damaged.length) problems.push('it was never finished (a recording that stopped)');
+            return out(problems.length ? 'damaged' : 'ok', kind);
+          }, function () { problems.push('its head cannot be read'); return out('damaged', kind); });
+        });
+      }
       if (K.exts.indexOf(ext0) < 0 && !(kind === 'mp4' && MP4_FAMILY.indexOf(ext0) >= 0)) problems.push('it is ' + (/^[aeiou]/i.test(K.label) ? 'an ' : 'a ') + K.label + ' named .' + (ext0 || '(no extension)'));
       var verdict = function () { return out(problems.length ? 'damaged' : 'ok', kind); };
       if (K.group === 'picture' && kind !== 'svg') {
