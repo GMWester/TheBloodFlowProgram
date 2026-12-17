@@ -9,6 +9,18 @@
   var RC = { screenRecording: false }, h = U.h;
   var cfg = null;
   RC.init = function (o) { cfg = o; };
+  /** Recordings as Blood Media Multi Files (the default) or as before (MP4/WebM, M4A). */
+  function asBmmf() { var s = cfg.settings ? cfg.settings() : {}; return (s && s.recordFormat) !== 'classic' && !!root.BMRec; }
+  RC.asBmmf = asBmmf;
+  /** A finished recording as a .bmmf: { bytes, ext } (as it was when it cannot be one). */
+  function bmmfOf(bytes, ext, title) {
+    if (ext === 'bmmf' || !asBmmf()) return Promise.resolve({ bytes: bytes, ext: ext });
+    return root.BMRec.toBmmf(bytes, { title: title }).then(function (b) { return { bytes: b, ext: 'bmmf' }; }, function (e) {
+      U.toast('Kept as .' + ext + ': ' + (e.message || e), true);
+      return { bytes: bytes, ext: ext };
+    });
+  }
+  RC.bmmfOf = bmmfOf;
 
   function stamp() { var d = new Date(), z = function (n) { return ('0' + n).slice(-2); }; return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()) + ' ' + z(d.getHours()) + '.' + z(d.getMinutes()) + '.' + z(d.getSeconds()); }
   RC.stamp = stamp;
@@ -29,7 +41,16 @@
       U.status('Saving the screen recording…');
       return BloodFlow.screen.stopRecording().then(function (doc) {
         RC.screenRecording = false; cfg.recordingChanged();
-        return cfg.addDocs([doc]);
+        if (!asBmmf()) return cfg.addDocs([doc]);
+        // the app's video file, its coded data kept in a .bmmf
+        U.status('Making the .bmmf…');
+        var name = 'Screen ' + stamp();
+        return U.fetchBytes(doc.url).then(function (ab) { return root.BMRec.toBmmf(new Uint8Array(ab), { title: name }); }).then(function (bm) {
+          return MD.addBytes(cfg.get(), bm, name + '.bmmf', 'video').then(function (m) { cfg.mediaAdded(m); });
+        }, function (e) {
+          U.toast('The screen recording is kept as it was: ' + (e.message || e), true);
+          return cfg.addDocs([doc]);
+        });
       }).then(function () { U.status('Screen recording added to the media list'); }, function (e) { RC.screenRecording = false; cfg.recordingChanged(); throw e; });
     }
     return BloodFlow.screen.capabilities().then(function (c) {
@@ -123,15 +144,19 @@
         var rec = st.rec;
         st.rec = null;
         rec.stop().then(function (r) {
-          var name = (audioOnly ? 'Voice ' : 'Camera ') + stamp() + '.' + r.ext;
-          return MD.addBytes(cfg.get(), r.bytes, name, audioOnly ? 'audio' : 'video');
+          var title = (audioOnly ? 'Voice ' : 'Camera ') + stamp();
+          // a MediaRecorder file becomes a .bmmf here
+          return (r.ext !== 'bmmf' && st.fmt && st.fmt.toBmmf ? bmmfOf(r.bytes, r.ext, title) : Promise.resolve({ bytes: r.bytes, ext: r.ext })).then(function (x) {
+            return MD.addBytes(cfg.get(), x.bytes, title + '.' + x.ext, audioOnly ? 'audio' : 'video');
+          });
         }).then(function (m) { cfg.mediaAdded(m); U.toast(m.name + ' added to the media list'); close('done'); }).catch(function (e) { msg.textContent = 'The recording could not be saved: ' + (e.message || e); btn.disabled = false; });
         return;
       }
       if (!st.stream) return;
       var w = canvas.width || 1280, hh = canvas.height || 720;
-      E.liveFormat(w, hh, 30, audioOnly).then(function (fmt) {
+      E.liveFormat(w, hh, 30, audioOnly, asBmmf()).then(function (fmt) {
         if (!fmt) throw new Error('This device cannot record video here');
+        st.fmt = fmt;
         st.rec = new E.Recorder({ canvas: audioOnly ? null : canvas, stream: st.stream.getAudioTracks().length ? st.stream : null, fps: 30, format: fmt, width: w, height: hh });
         return st.rec.start();
       }).then(function () {

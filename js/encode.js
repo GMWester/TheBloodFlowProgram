@@ -72,13 +72,18 @@
   function Encoder(fmt, o) {
     var self = this;
     this.fmt = fmt; this.o = o; this.error = null; this.frames = 0;
-    var Mx = fmt.muxer === 'mp4' ? root.Mp4Muxer : root.WebMMuxer;
-    this.target = new Mx.ArrayBufferTarget();
-    var mo = { target: this.target, firstTimestampBehavior: 'offset' };
-    if (o.video !== false) mo.video = { codec: fmt.vmux, width: o.width, height: o.height, frameRate: o.fps };
-    if (o.audio) mo.audio = { codec: fmt.amux, numberOfChannels: o.audio.channels || 2, sampleRate: RATE };
-    if (fmt.muxer === 'mp4') mo.fastStart = 'in-memory';
-    this.muxer = new Mx.Muxer(mo);
+    if (fmt.muxer === 'bmmf') {
+      // a Blood Media Multi File: the coded pictures and sound kept exactly as they come
+      this.muxer = root.BMRec.collector({ video: o.video !== false ? { codec: fmt.vmux, width: o.width, height: o.height } : null, audio: o.audio ? { codec: fmt.amux, rate: RATE, channels: o.audio.channels || 2 } : null });
+    } else {
+      var Mx = fmt.muxer === 'mp4' ? root.Mp4Muxer : root.WebMMuxer;
+      this.target = new Mx.ArrayBufferTarget();
+      var mo = { target: this.target, firstTimestampBehavior: 'offset' };
+      if (o.video !== false) mo.video = { codec: fmt.vmux, width: o.width, height: o.height, frameRate: o.fps };
+      if (o.audio) mo.audio = { codec: fmt.amux, numberOfChannels: o.audio.channels || 2, sampleRate: RATE };
+      if (fmt.muxer === 'mp4') mo.fastStart = 'in-memory';
+      this.muxer = new Mx.Muxer(mo);
+    }
     if (o.video !== false) {
       this.venc = new root.VideoEncoder({ output: function (c, m) { self.muxer.addVideoChunk(c, m); }, error: function (e) { self.error = e; } });
       var vc = { codec: fmt.video, width: o.width, height: o.height, bitrate: o.bitrate || 8e6, framerate: o.fps, latencyMode: o.realtime ? 'realtime' : 'quality' };
@@ -120,10 +125,10 @@
     var self = this;
     return Promise.resolve(this.venc ? this.venc.flush() : null).then(function () { return self.aenc ? self.aenc.flush() : null; }).then(function () {
       if (self.error) throw self.error;
-      self.muxer.finalize();
+      var made = self.muxer.finalize();
       if (self.venc) self.venc.close();
       if (self.aenc) self.aenc.close();
-      return new Uint8Array(self.target.buffer);
+      return self.fmt.muxer === 'bmmf' ? made : new Uint8Array(self.target.buffer);
     });
   };
   Encoder.prototype.abort = function () { try { if (this.venc) this.venc.close(); if (this.aenc) this.aenc.close(); } catch (e) { /* closed */ } };
@@ -251,7 +256,8 @@
       this.mr.start(1000);
       return Promise.resolve();
     }
-    this.enc = new Encoder(fmt, { width: o.width & ~1, height: o.height & ~1, fps: o.fps, bitrate: o.bitrate || 6e6, realtime: true, video: o.canvas ? undefined : false, audio: hasAudio ? { channels: 2, bitrate: 160000 } : null });
+    // a voice as lossless FLAC in a .bmmf (encoded in a worker); else WebCodecs
+    this.enc = fmt.flac ? new root.BMRec.FlacRecorder({ rate: RATE, channels: 2, bits: 24 }) : new Encoder(fmt, { width: o.width & ~1, height: o.height & ~1, fps: o.fps, bitrate: o.bitrate || 6e6, realtime: true, video: o.canvas ? undefined : false, audio: hasAudio ? { channels: 2, bitrate: 160000 } : null });
     if (o.canvas) {
       var interval = 1000 / o.fps, busy = false, last = -1;
       this.timer = setInterval(function () {
@@ -329,8 +335,20 @@
     }
     return this.enc.finish().then(function (bytes) { return { bytes: bytes, ext: fmt.ext, mime: fmt.mime, duration: duration }; });
   };
-  /** Best format for live recordings (sound only: audio formats). Promise<format|null> */
-  E.liveFormat = function (w, h, fps, audioOnly) {
+  /**
+   * Best format for live recordings (sound only: audio formats). Promise<format|null>
+   * bmmf: a Blood Media Multi File: voices as lossless FLAC, videos with WebCodecs' coded data
+   * kept as it is (where only MediaRecorder exists, its file is turned into .bmmf afterwards).
+   */
+  E.liveFormat = function (w, h, fps, audioOnly, bmmf) {
+    if (bmmf && root.BMRec && typeof root.Worker === 'function') {
+      if (audioOnly) return Promise.resolve({ id: 'bmmf-flac', ext: 'bmmf', mime: 'application/x-bmmf', flac: true, label: 'Blood Media Multi File (lossless FLAC)' });
+      return E.liveFormat(w, h, fps, false, false).then(function (f) {
+        if (!f) return null;
+        if (f.recorder) return Object.assign({}, f, { toBmmf: true });
+        return Object.assign({}, f, { muxer: 'bmmf', ext: 'bmmf', mime: 'application/x-bmmf', label: 'Blood Media Multi File' });
+      });
+    }
     if (audioOnly) {
       if (typeof root.AudioEncoder === 'function') {
         var tries = [{ id: 'm4a', ext: 'm4a', mime: 'audio/mp4', muxer: 'mp4', audio: 'mp4a.40.2', amux: 'aac', label: 'M4A (AAC)' }, { id: 'weba', ext: 'webm', mime: 'audio/webm', muxer: 'webm', audio: 'opus', amux: 'A_OPUS', label: 'WebM (Opus)' }];
@@ -339,8 +357,10 @@
       return Promise.resolve(recorderAudio());
     }
     return E.formats(w & ~1, h & ~1, fps, true).then(function (list) {
-      // live recordings prefer quick encoders
-      var pick = list.filter(function (f) { return f.id === 'mp4'; })[0] || list.filter(function (f) { return f.id === 'webm-vp8'; })[0] || list[0];
+      // a format that records sound first (an MP4 without sound only where nothing records it),
+      // then quick encoders
+      var withSound = list.filter(function (f) { return !f.noAudio; }), pool = withSound.length ? withSound : list;
+      var pick = pool.filter(function (f) { return f.id === 'mp4'; })[0] || pool.filter(function (f) { return f.id === 'mp4-opus'; })[0] || pool.filter(function (f) { return f.id === 'webm-vp8'; })[0] || pool[0];
       return pick || null;
     });
   };

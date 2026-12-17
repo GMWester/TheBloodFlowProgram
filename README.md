@@ -56,16 +56,30 @@ the face position are followed.
 Screenshots and screen recordings (made by BloodFlow), camera videos with sound, voice
 recordings and stage recordings are added to the project's media.
 
+Recordings are **Blood Media Multi Files (.bmmf)**, BloodFlow's own format: voices are packed
+as lossless FLAC (24-bit, by BloodMedia's own encoder, about a quarter of their uncompressed size),
+camera videos keep the pictures and sound exactly as the device's encoder made them, and screen
+recordings keep every coded picture and sound packet of the file BloodFlow made (MP4, MOV or
+WebM; nothing is decoded or encoded again). To edit them, BloodMedia plays a copy with the same coded
+data in MP4, WebM or FLAC. **Settings › Recordings** switches back to MP4/WebM videos and
+M4A/WebM sound. The save button of a file in the media list saves a copy of it (a recording's
+.bmmf); .bmmf files (from BloodExtractor or BloodMedia) can be imported like any video or sound.
+Camera videos record sound with the best encoder the device has (AAC, else Opus).
+
 ## Keys (Edit)
 Space play/pause, ← → one frame (Shift: one second), Home/End, S split, Delete, Ctrl+Z / Ctrl+Shift+Z
 undo/redo, Ctrl+C / Ctrl+V, Ctrl+A, Ctrl+S save, Ctrl+E export, Ctrl+I import, L repeat, + and - zoom.
 
 ## Settings
-Size and frames per second of new projects; on phones, file names ending in .png.
+Size and frames per second of new projects; the format of recordings (.bmmf, or MP4/WebM and
+M4A/WebM); on phones, file names ending in .png.
 
 ## Permissions
 `files`, `media` (standard folders), `screen` (screenshots and screen recording), `camera` and
 `microphone` (recording and face tracking), `network` (downloading face tracking once).
+
+Tests: `node --test 'tests/*.test.mjs'` (Node 20+ with `ffmpeg`: the FLAC encoder is checked
+sample for sample, recordings turned into .bmmf and their copies for playing packet for packet).
 
 Licensed under the GNU GPL v2.0 (see `LICENSE`). Third-party code and its notices are listed in
 `THIRD_PARTY.md`. Developer notes are in the Module catalog of `AI_GUIDE.md` on the `main` branch.

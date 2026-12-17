@@ -14,12 +14,14 @@
   var VIDEO = { mp4: 1, m4v: 1, mov: 1, qt: 1, webm: 1, mkv: 1, avi: 1, ogv: 1, '3gp': 1, wmv: 1, flv: 1, mpg: 1, mpeg: 1, m2ts: 1, mts: 1 };
   var AUDIO = { mp3: 1, m4a: 1, aac: 1, ogg: 1, oga: 1, opus: 1, wav: 1, flac: 1, weba: 1, wma: 1, aif: 1, aiff: 1, amr: 1, caf: 1 };
   var IMAGE = { png: 1, apng: 1, jpg: 1, jpeg: 1, jfif: 1, gif: 1, webp: 1, bmp: 1, ico: 1, svg: 1, avif: 1 };
-  MD.MIME = { mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bgsi: 'image/x-bgsi', bgmm: 'model/x-bgmm', glb: 'model/gltf-binary' };
+  MD.MIME = { bmmf: 'application/x-bmmf', mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska', mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bgsi: 'image/x-bgsi', bgmm: 'model/x-bgmm', glb: 'model/gltf-binary' };
 
   /** video | audio | image | drawing | model, or null for files BloodMedia cannot use. */
   MD.typeOf = function (name, kind) {
     var e = U.ext(name);
     if (e === 'bgsi') return 'drawing';
+    // Blood Media Multi Files: a video, or sound alone (found out when it is read)
+    if (e === 'bmmf') return kind === 'audio' ? 'audio' : 'video';
     if (e === 'bgmm' || (root.Model3D && root.Model3D.handles(e))) return 'model';
     if (VIDEO[e] || kind === 'video') return 'video';
     if (AUDIO[e] || kind === 'audio') return 'audio';
@@ -117,6 +119,14 @@
         return { url: d.url, stream: d.stream || d.url };
       });
     } else p = Promise.reject(new Error('Unknown media location'));
+    // a .bmmf plays from a copy with the same coded data in a container the web view plays
+    if (m.ext === 'bmmf' && root.BMRec) {
+      p = p.then(function (r) {
+        return U.fetchBytes(r.url).then(function (ab) { return root.BMRec.playable(new Uint8Array(ab)); }).then(function (pl) {
+          return { url: r.url, stream: URL.createObjectURL(pl.blob), playable: pl };
+        });
+      });
+    }
     MD.resolved[m.id] = p;
     p.catch(function () { delete MD.resolved[m.id]; });
     return p;
@@ -164,6 +174,11 @@
   /** Length, picture size and the loaded drawing/model of a media file: Promise */
   MD.probe = function (m) {
     return MD.resolve(m).then(function (r) {
+      if (r.playable) {
+        // what the .bmmf holds decides whether it is a video or sound
+        m.type = r.playable.width ? 'video' : 'audio';
+        m.hasAudio = r.playable.hasAudio;
+      }
       if (m.type === 'video' || m.type === 'audio') {
         return MD.element(m).then(function (el) {
           m.duration = isFinite(el.duration) ? el.duration : 0;
@@ -227,7 +242,7 @@
   /** Decoded sound of a video or audio file: Promise<AudioBuffer|null> (null: no sound). */
   MD.audioBuffer = function (m) {
     if (MD.buffers[m.id]) return MD.buffers[m.id];
-    var p = MD.resolve(m).then(function (r) { return U.fetchBytes(r.url); }).then(function (ab) {
+    var p = MD.resolve(m).then(function (r) { return U.fetchBytes(r.playable ? r.stream : r.url); }).then(function (ab) {
       return new Promise(function (resolve) {
         var done = false, ok = function (b) { if (!done) { done = true; resolve(b); } };
         try {

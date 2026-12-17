@@ -70,7 +70,7 @@
     }, function (e) { U.busy(null); history.drop(); throw e; });
   };
   function importFiles() {
-    var accept = ['video/*', 'audio/*', 'image/*', 'model/*', '.bgsi', '.bgmm'].concat(root.Model3D.FORMATS.map(function (f) { return '.' + f; }));
+    var accept = ['video/*', 'audio/*', 'image/*', 'model/*', '.bgsi', '.bgmm', '.bmmf'].concat(root.Model3D.FORMATS.map(function (f) { return '.' + f; }));
     return BloodFlow.files.pick({ accept: accept, multiple: true, title: 'Add videos, sound, pictures, drawings or 3D models' }).then(function (list) { if (list && list.length) return A.addDocs(list); }).catch(U.fail());
   }
   function openProject() {
@@ -195,6 +195,7 @@
         h('div', { class: 'bin-thumb', html: U.icon(ICON[m.type] || 'image') }, [img]),
         h('div', { class: 'bin-text' }, [h('span', { class: 'bin-name', text: m.name }), h('span', { class: 'muted small', text: (m.duration ? U.time(m.duration) + ' · ' : '') + (m.width ? m.width + '×' + m.height : U.bytes(m.size)) })]),
         h('button', { class: 'tiny', title: 'Put it at the playhead', html: U.icon('plus'), onclick: function (e) { e.stopPropagation(); T.addMedia(m); } }),
+        h('button', { class: 'tiny', title: 'Save a copy of the file (recordings: their .bmmf)', html: U.icon('save'), onclick: function (e) { e.stopPropagation(); saveMedia(m); } }),
         h('button', { class: 'tiny', title: 'Remove from the project', html: U.icon('x'), onclick: function (e) { e.stopPropagation(); removeMedia(m); } })
       ]);
       MD.thumb(m).then(function (u) { if (u) { img.src = u; item.classList.add('has-thumb'); } });
@@ -202,6 +203,13 @@
       item.addEventListener('dblclick', function () { T.addMedia(m); closeSheets(); });
       list.appendChild(item);
     });
+  }
+  /** A copy of a media file, as it is kept (a recording's .bmmf …). */
+  function saveMedia(m) {
+    U.status('Reading ' + m.name + '…');
+    return MD.resolve(m).then(function (r) { return U.fetchBytes(r.url); }).then(function (ab) {
+      return BloodFlow.files.saveAs(new Uint8Array(ab), { name: m.name, types: [{ name: m.ext === 'bmmf' ? 'Blood Media Multi File' : 'File', extensions: [m.ext || 'bin'] }] });
+    }).then(function (d) { U.status(''); if (d) U.toast('Saved ' + d.name); }).catch(U.fail());
   }
   function removeMedia(m) {
     var p = A.project, n = 0;
@@ -383,7 +391,7 @@
       if (!playing) I.sync();
       drawOverlay();
     });
-    RC.init({ get: cfgT.get, addDocs: function (docs) { return A.addDocs(docs); }, mediaAdded: function () { changed(); }, recordingChanged: recordingChanged });
+    RC.init({ get: cfgT.get, settings: function () { return A.settings || {}; }, addDocs: function (docs) { return A.addDocs(docs); }, mediaAdded: function () { changed(); }, recordingChanged: recordingChanged });
     VT.init({
       isStage: function () { return A.ws === 'stage'; }, isModel: function () { return A.ws === 'model'; },
       modelChanged: function () { /* saved with the model */ }, modelOpened: function () { if (A.ws === 'edit') showWs('stage'); }, modelSaved: function () { /* nothing */ },

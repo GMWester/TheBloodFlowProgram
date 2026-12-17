@@ -3,6 +3,8 @@
 This module is licensed under the GNU GPL v2.0 (see `LICENSE`). It includes the following
 software under GPL-compatible licenses, minified; their notices are reproduced here. UTIF.js normally contains a JPEG decoder from pdf.js
 (Apache-2.0); it is left out, and JPEG-compressed TIFF files are decoded by the operating system.
+The FLAC encoder (`js/flac.js`) and the Matroska and Blood Media Multi File code (`lib/ebml.js`,
+`lib/bmmf.js`, `js/bmmfrec.js`) were written for BloodFlow and are under the module's GPL v2.0.
 
 ## fflate (`lib/fflate.js`)
 
