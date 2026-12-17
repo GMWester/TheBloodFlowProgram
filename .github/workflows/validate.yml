@@ -1,0 +1,19 @@
+# Checks this module with the validator from the main branch on every push.
+name: Validate module
+on: [push, pull_request]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: module
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          path: main
+          sparse-checkout: scripts
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: node main/scripts/validate-module.mjs module
