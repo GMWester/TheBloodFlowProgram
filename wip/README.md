@@ -1,0 +1,12 @@
+# Work waiting to be published
+
+Module work from a Claude Code session, kept here until it is pushed to the module branches
+(those pushes need the owner's go-ahead). Each bundle holds only the new commits on top of the
+published branch:
+
+| Bundle | Branch | Based on |
+| --- | --- | --- |
+| `bloodreencoder-1.4.0.bundle` | `bloodreencoder` | the published `bloodreencoder` (1.3.0) |
+
+To publish one: `git fetch wip/<file>.bundle <ref>:<branch>` (`git bundle list-heads` shows the
+ref), check it, push the branch, then delete this folder.
