@@ -1,0 +1,471 @@
+/*!
+ * BloodReEncoder repair: makes broken videos, sound and pictures work again, keeping everything
+ * that survived as it was. Licensed GPL-2.0-only.
+ *
+ *   Repair.run(file, opts) -> Promise<{ status: 'repaired' | 'fine' | 'failed', blob, name, ext,
+ *       fixed: [text], lost: [text], notes: [text], check, error }>
+ *     file = { name, size, read(from, to) -> Promise<Uint8Array>, slice?(from, to) -> Blob,
+ *              input: what Engine.run takes for the file (Uint8Array | { blob } | { url, size }) }
+ *     opts = { engine (Engine), deep (decode everything to find damage inside), reencode (re-encode
+ *              damaged streams), onStage(text), onProgress(0..1 | -1), readPicture(file) and
+ *              writePicture(pixels, formatId) for pictures only the web view or FFmpeg can read }
+ *
+ * What it does, in order: a file saved as a list of numbers is turned back into bytes; the real
+ * kind is found from the contents (a wrong name is put right); the structure is repaired (MP4/MOV
+ * by js/repair-mp4.js, pictures by js/repair-pictures.js, WAV/AIFF/MP3 headers by
+ * js/repair-sound.js); FFmpeg rebuilds other containers without re-encoding when it finds
+ * problems (MKV, WebM, AVI, TS, MPEG, FLV, WMV, Ogg, FLAC, MP3, fragmented MP4 …); decoding every
+ * frame finds damage inside, and only damaged streams are re-encoded with the gaps patched;
+ * the result is checked by reading it to the end.
+ */
+(function (root) {
+  'use strict';
+  var R = {};
+  function str(b, o, n) { var s = ''; for (var i = 0; i < n && o + i < b.length; i++) s += String.fromCharCode(b[o + i]); return s; }
+  function u32(b, o) { return ((b[o] << 24) >>> 0) + (b[o + 1] << 16) + (b[o + 2] << 8) + b[o + 3]; }
+  function extOf(n) { var m = /\.([a-z0-9]+)$/i.exec(String(n || '')); return m ? m[1].toLowerCase() : ''; }
+  function baseOf(n) { return String(n || 'file').replace(/\.[^.\/]+$/, '') || 'file'; }
+
+  // ------------------------------------------------------------------ what a file is
+  var MP4_FAMILY = ['mp4', 'm4v', 'mov', 'qt', 'm4a', 'm4b', 'm4p', '3gp', '3g2', 'f4v', 'f4a', 'mj2', 'heic', 'avif'];
+  /** Kinds: name, extension, group, FFmpeg muxer, the extensions that belong to it. */
+  var KINDS = {
+    mp4: { label: 'MP4 video', ext: 'mp4', group: 'video', muxer: 'mp4', exts: MP4_FAMILY },
+    mkv: { label: 'Matroska video', ext: 'mkv', group: 'video', muxer: 'matroska', exts: ['mkv', 'mka', 'mks', 'mk3d'] },
+    webm: { label: 'WebM video', ext: 'webm', group: 'video', muxer: 'webm', exts: ['webm', 'weba'] },
+    avi: { label: 'AVI video', ext: 'avi', group: 'video', muxer: 'avi', exts: ['avi', 'divx'] },
+    ts: { label: 'MPEG transport stream', ext: 'ts', group: 'video', muxer: 'mpegts', exts: ['ts', 'mts', 'm2ts', 'm2t', 'tp', 'trp'] },
+    ps: { label: 'MPEG program stream', ext: 'mpg', group: 'video', muxer: 'vob', exts: ['mpg', 'mpeg', 'vob', 'mpe', 'm2p', 'm1v', 'm2v'] },
+    flv: { label: 'Flash video', ext: 'flv', group: 'video', muxer: 'flv', exts: ['flv'] },
+    asf: { label: 'Windows Media file', ext: 'wmv', group: 'video', muxer: 'asf', exts: ['wmv', 'wma', 'asf'] },
+    ogg: { label: 'Ogg file', ext: 'ogg', group: 'audio', muxer: 'ogg', exts: ['ogg', 'oga', 'ogv', 'opus', 'spx', 'ogx'] },
+    flac: { label: 'FLAC sound', ext: 'flac', group: 'audio', muxer: 'flac', exts: ['flac', 'fla'] },
+    mp3: { label: 'MP3 sound', ext: 'mp3', group: 'audio', muxer: 'mp3', exts: ['mp3', 'mp2', 'mpga'] },
+    aac: { label: 'AAC sound', ext: 'aac', group: 'audio', muxer: 'adts', exts: ['aac', 'adts'] },
+    ac3: { label: 'Dolby Digital sound', ext: 'ac3', group: 'audio', muxer: 'ac3', exts: ['ac3', 'eac3', 'ec3'] },
+    dts: { label: 'DTS sound', ext: 'dts', group: 'audio', muxer: 'dts', exts: ['dts', 'dtshd'] },
+    wav: { label: 'WAV sound', ext: 'wav', group: 'audio', muxer: 'wav', exts: ['wav', 'wave', 'bwf', 'rf64'] },
+    aiff: { label: 'AIFF sound', ext: 'aiff', group: 'audio', muxer: 'aiff', exts: ['aiff', 'aif', 'aifc'] },
+    caf: { label: 'Core Audio file', ext: 'caf', group: 'audio', muxer: 'caf', exts: ['caf'] },
+    amr: { label: 'AMR sound', ext: 'amr', group: 'audio', muxer: 'amr', exts: ['amr', '3ga'] },
+    wv: { label: 'WavPack sound', ext: 'wv', group: 'audio', muxer: 'wv', exts: ['wv'] },
+    mxf: { label: 'MXF video', ext: 'mxf', group: 'video', muxer: 'mxf', exts: ['mxf'] },
+    jpeg: { label: 'JPEG picture', ext: 'jpg', group: 'picture', exts: ['jpg', 'jpeg', 'jpe', 'jfif'] },
+    png: { label: 'PNG picture', ext: 'png', group: 'picture', exts: ['png', 'apng'] },
+    gif: { label: 'GIF picture', ext: 'gif', group: 'picture', exts: ['gif'] },
+    webp: { label: 'WebP picture', ext: 'webp', group: 'picture', exts: ['webp'] },
+    bmp: { label: 'BMP picture', ext: 'bmp', group: 'picture', exts: ['bmp', 'dib'] },
+    svg: { label: 'SVG drawing', ext: 'svg', group: 'picture', exts: ['svg', 'svgz'] }
+  };
+  /** The kind of a file from its first bytes (where it starts, when junk comes first). */
+  function kindOf(b, name) {
+    var ext = extOf(name), id = str(b, 0, 4);
+    var pic = root.RepairPictures && root.RepairPictures.sniff(b);
+    if (pic && (pic.at === 0 || !/^(mp4|mov|m4a|mkv|webm|avi)$/.test(ext))) return pic.kind;
+    var snd = root.RepairSound && root.RepairSound.kind(b);
+    if (snd && snd !== 'mp3') return snd;
+    if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return /webm/.test(str(b, 0, 64)) ? 'webm' : 'mkv';
+    if (id === 'RIFF' && str(b, 8, 4) === 'AVI ') return 'avi';
+    if (id === 'OggS') return 'ogg';
+    if (id === 'fLaC') return 'flac';
+    if (str(b, 0, 3) === 'FLV') return 'flv';
+    if (b[0] === 0x30 && b[1] === 0x26 && b[2] === 0xb2 && b[3] === 0x75) return 'asf';
+    if (b[0] === 0x06 && b[1] === 0x0e && b[2] === 0x2b && b[3] === 0x34) return 'mxf';
+    if (id === 'caff') return 'caf';
+    if (str(b, 0, 5) === '#!AMR') return 'amr';
+    if (id === 'wvpk') return 'wv';
+    if (b[0] === 0 && b[1] === 0 && b[2] === 1 && b[3] === 0xba) return 'ps';
+    for (var t = 0; t < 188 && t + 376 < b.length; t++) if (b[t] === 0x47 && b[t + 188] === 0x47 && b[t + 376] === 0x47) return 'ts';
+    if (str(b, 4, 4) === 'ftyp') return 'mp4';
+    var h = u32(b, 0), ty = str(b, 4, 4);
+    if (/^(moov|mdat|free|skip|wide|moof|pnot)$/.test(ty) && h >= 8) return 'mp4';
+    if (b[0] === 0x0b && b[1] === 0x77) return 'ac3';
+    if (b[0] === 0x7f && b[1] === 0xfe && b[2] === 0x80 && b[3] === 0x01) return 'dts';
+    if (snd === 'mp3' || str(b, 0, 3) === 'ID3') return 'mp3';
+    if (b[0] === 0xff && (b[1] & 0xf6) === 0xf0) return 'aac';
+    if (/^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(str(b, 0, 1024)) || /<svg[\s>]/i.test(str(b, 0, 4096))) return 'svg';
+    // junk in front of an MP4: look further for its first box
+    for (var i = 4; i + 4 < Math.min(b.length, 65536); i++) if (b[i] === 0x66 && str(b, i, 4) === 'ftyp') return 'mp4';
+    return null;
+  }
+  R.kindOf = kindOf;
+  R.KINDS = KINDS;
+
+  /** The best extension for an MP4-family file: its own when it is one, else from the brand. */
+  function mp4Ext(b, ext) {
+    if (MP4_FAMILY.indexOf(ext) >= 0 && !/^(heic|avif)$/.test(ext)) return ext;
+    var at = -1;
+    for (var i = 0; i + 8 < Math.min(b.length, 65536); i++) if (b[i + 4] === 0x66 && str(b, i + 4, 4) === 'ftyp') { at = i; break; }
+    var brand = at >= 0 ? str(b, at + 8, 4) : '';
+    if (brand === 'qt  ') return 'mov';
+    if (/^M4[AB] $/.test(brand)) return 'm4a';
+    if (/^3gp/.test(brand)) return '3gp';
+    if (/^3g2/.test(brand)) return '3g2';
+    if (brand === 'M4V ') return 'm4v';
+    return 'mp4';
+  }
+
+  // ------------------------------------------------------------------ FFmpeg steps
+  var DEC_VIDEO = /^(h264|hevc|h265|mpeg4|msmpeg4\w*|mpeg1video|mpeg2video|mpegvideo|mjpeg|vp8|vp9|libvpx|libvpx-vp9|av1|libdav1d|libaom-av1|wmv[123]|vc1|theora|prores|dnxhd|dvvideo|flv|h263|h261|ffv1|huffyuv|ffvhuff|utvideo|png|qtrle|rawvideo|cinepak|svq[13]|indeo\d|vp[3-7]|rv\d0|gif|bmp|tiff|webp|apng|magicyuv|cfhd|hap)$/;
+  /** Encoders that keep the codec of a damaged stream (or the closest one this FFmpeg has). */
+  function videoEncoder(codec) {
+    switch (codec) {
+      case 'h264': case 'hevc': return { args: ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16'], name: codec === 'hevc' ? 'H.264 (H.265 cannot be written here)' : 'H.264' };
+      case 'vp9': return { args: ['-c:v', 'libvpx-vp9', '-deadline', 'good', '-cpu-used', '5', '-row-mt', '0', '-crf', '20', '-b:v', '0'], name: 'VP9' };
+      case 'vp8': return { args: ['-c:v', 'libvpx', '-deadline', 'good', '-cpu-used', '5', '-crf', '6', '-b:v', '20M', '-qmin', '0', '-qmax', '40'], name: 'VP8' };
+      case 'av1': return { args: ['-c:v', 'libaom-av1', '-crf', '22', '-b:v', '0', '-cpu-used', '8', '-row-mt', '0'], name: 'AV1' };
+      case 'mpeg4': return { args: ['-c:v', 'mpeg4', '-q:v', '2'], name: 'MPEG-4' };
+      case 'mpeg2video': return { args: ['-c:v', 'mpeg2video', '-q:v', '2'], name: 'MPEG-2' };
+      case 'mpeg1video': return { args: ['-c:v', 'mpeg1video', '-q:v', '2'], name: 'MPEG-1' };
+      case 'mjpeg': return { args: ['-c:v', 'mjpeg', '-q:v', '2'], name: 'Motion JPEG' };
+      case 'wmv1': case 'wmv2': case 'wmv3': case 'vc1': return { args: ['-c:v', 'wmv2', '-q:v', '2'], name: 'Windows Media Video 8' };
+      case 'theora': return { args: ['-c:v', 'libtheora', '-q:v', '9'], name: 'Theora' };
+      case 'prores': return { args: ['-c:v', 'prores_ks', '-profile:v', '3'], name: 'ProRes HQ' };
+      case 'flv1': return { args: ['-c:v', 'flv', '-q:v', '2'], name: 'Sorenson H.263' };
+      case 'ffv1': return { args: ['-c:v', 'ffv1', '-level', '3'], name: 'FFV1 (lossless)' };
+      case 'huffyuv': case 'ffvhuff': return { args: ['-c:v', 'ffvhuff'], name: 'HuffYUV (lossless)' };
+      case 'utvideo': return { args: ['-c:v', 'utvideo'], name: 'Ut Video (lossless)' };
+      case 'png': return { args: ['-c:v', 'png'], name: 'PNG (lossless)' };
+      case 'qtrle': return { args: ['-c:v', 'qtrle'], name: 'QuickTime Animation (lossless)' };
+      case 'msmpeg4v3': return { args: ['-c:v', 'msmpeg4', '-q:v', '2'], name: 'MS MPEG-4' };
+    }
+    return { args: ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16'], name: 'H.264' };
+  }
+  function audioEncoder(codec, info) {
+    var rate = (info && info.audio && info.audio.rate) || 0;
+    switch (codec) {
+      case 'aac': return { args: ['-c:a', 'aac', '-b:a', '256k'], name: 'AAC' };
+      case 'mp3': case 'mp3float': return { args: ['-c:a', 'libmp3lame', '-q:a', '0'], name: 'MP3' };
+      case 'opus': return { args: ['-c:a', 'libopus', '-b:a', '192k'].concat(rate && [8000, 12000, 16000, 24000, 48000].indexOf(rate) < 0 ? ['-ar', '48000'] : []), name: 'Opus' };
+      case 'vorbis': return { args: ['-c:a', 'libvorbis', '-q:a', '7'], name: 'Vorbis' };
+      case 'flac': return { args: ['-c:a', 'flac', '-compression_level', '8'], name: 'FLAC (lossless)' };
+      case 'alac': return { args: ['-c:a', 'alac'], name: 'ALAC (lossless)' };
+      case 'ac3': return { args: ['-c:a', 'ac3', '-b:a', '448k'], name: 'Dolby Digital' };
+      case 'eac3': return { args: ['-c:a', 'eac3', '-b:a', '640k'], name: 'Dolby Digital Plus' };
+      case 'wmav1': case 'wmav2': case 'wmapro': return { args: ['-c:a', 'wmav2', '-b:a', '192k'], name: 'Windows Media Audio' };
+      case 'mp2': return { args: ['-c:a', 'mp2', '-b:a', '256k'], name: 'MPEG audio layer 2' };
+      case 'wavpack': return { args: ['-c:a', 'wavpack'], name: 'WavPack (lossless)' };
+    }
+    if (/^pcm_/.test(codec)) return { args: ['-c:a', codec], name: 'PCM (lossless)' };
+    return { args: ['-c:a', 'aac', '-b:a', '256k'], name: 'AAC' };
+  }
+  /** Which streams a kind can hold when FFmpeg rebuilds it. */
+  function maps(kind) {
+    if (/^(avi|flv|asf|ps|mxf)$/.test(kind)) return ['-map', '0:v?', '-map', '0:a?'];
+    if (kind === 'ts') return ['-map', '0:v?', '-map', '0:a?', '-map', '0:s?'];
+    if (/^(mp3|flac)$/.test(kind)) return ['-map', '0:a:0', '-map', '0:v?'];
+    if (/^(aac|ac3|dts|amr|wv|wav|aiff|caf)$/.test(kind)) return ['-map', '0:a:0'];
+    return ['-map', '0', '-dn'];
+  }
+  function muxOpts(kind, ext) {
+    if (kind === 'mp3') return ['-id3v2_version', '3', '-write_xing', '1'];
+    if (kind === 'mp4') return ['-movflags', '+faststart'];
+    if (kind === 'ogg' && ext === 'opus') return [];
+    return [];
+  }
+  function muxerOf(kind, ext) {
+    if (kind === 'mp4') return ext === 'mov' || ext === 'qt' ? 'mov' : ext === 'm4a' || ext === 'm4b' ? 'ipod' : ext === '3gp' ? '3gp' : ext === '3g2' ? '3g2' : 'mp4';
+    if (kind === 'ogg' && ext === 'opus') return 'opus';
+    if (kind === 'ac3' && /^(eac3|ec3)$/.test(ext)) return 'eac3';
+    if (kind === 'ps' && /^(mpg|mpeg|mpe|m1v)$/.test(ext)) return 'vob';
+    return KINDS[kind].muxer;
+  }
+
+  R.run = function (file, opts) {
+    opts = opts || {};
+    var E = opts.engine || root.Engine, stage = opts.onStage || function () {}, progress = opts.onProgress || function () {};
+    var fixed = [], lost = [], notes = [], name = file.name, ext0 = extOf(name), base = baseOf(name);
+    var cur = null, curInput = file.input, info = null, kind = null, ext = ext0;
+
+    function done(status, extra) {
+      var r = { status: status, fixed: fixed, lost: lost, notes: notes, ext: ext };
+      for (var k in extra) r[k] = extra[k];
+      if (status === 'repaired') r.name = base + ' (repaired).' + ext;
+      return r;
+    }
+    function fail(msg) { return done('failed', { error: msg }); }
+    function ffName(e) { return 'input.' + (e || ext || 'bin'); }
+    function run(args, files, o) { return E.run(args, files, o || {}); }
+    function probeIt(input, e) {
+      var f = {}; f[ffName(e)] = input;
+      return run(['-hide_banner', '-i', ffName(e)], f).then(function (r) { var i = E.parseInfo(r.log); i.log = r.log; return i; });
+    }
+    /** Errors FFmpeg reports while reading every packet (container) or decoding every frame. */
+    function errorsOf(input, e, decode, dur) {
+      var f = {}; f[ffName(e)] = input;
+      var args = ['-hide_banner', '-nostdin', '-nostats', '-progress', 'pipe:1', '-stats_period', '0.5', '-v', 'error', '-i', ffName(e), '-map', '0:v?', '-map', '0:a?'];
+      args = args.concat(decode ? [] : ['-c', 'copy'], ['-f', 'null', '-']);
+      var until = 0;
+      return run(args, f, { duration: dur, onProgress: function (frac, p) { if (p) until = Math.max(until, (+p.out_time_us || +p.out_time_ms || 0) / 1e6); if (decode) progress(frac); } }).then(function (r) {
+        var lines = String(r.log || '').split('\n').filter(function (l) { return l.trim() && !/^\s*(Last message repeated|frame=|size=)/.test(l); });
+        return { lines: lines, code: r.code, until: until };
+      });
+    }
+    function asBlob(bytes) { return new Blob([bytes]); }
+    function useBlob(blob) { cur = blob; curInput = { blob: blob }; }
+    /** Rebuilds the file around its pictures and sound with FFmpeg (nothing re-encoded). */
+    function remux(why) {
+      stage('Rebuilding the file');
+      var f = {}, out = 'out.' + ext, m = muxerOf(kind, ext);
+      f[ffName()] = curInput;
+      var args = ['-hide_banner', '-nostdin', '-nostats', '-progress', 'pipe:1', '-stats_period', '0.5', '-err_detect', 'ignore_err', '-fflags', '+genpts+discardcorrupt', '-i', ffName()]
+        .concat(maps(kind), ['-c', 'copy', '-ignore_unknown', '-max_muxing_queue_size', '4096'], muxOpts(kind, ext), ['-f', m, '-y', out]);
+      return run(args, f, { read: [out], duration: info && info.duration, onProgress: progress }).then(function (r) {
+        var bytes = r.files[out];
+        if (r.code !== 0 || !bytes || !bytes.length) {
+          if (kind === 'webm') { kind = 'mkv'; ext = 'mkv'; notes.push('saved as Matroska (.mkv): WebM cannot hold its codecs'); return remux(why); }
+          throw new Error((E.lastError && E.lastError(r.log)) || 'FFmpeg could not rebuild the file');
+        }
+        useBlob(asBlob(bytes));
+        fixed.push(why);
+      });
+    }
+    /** Which of the file's streams FFmpeg complained about while decoding. */
+    function damaged(lines) {
+      var v = false, a = false, vc = info && info.video ? info.video.codec : '', ac = info && info.audio ? info.audio.codec : '';
+      lines.forEach(function (l) {
+        var m = /^\[([\w-]+) @/.exec(l.trim());
+        var who = m ? m[1] : '';
+        if (who && (who === vc || DEC_VIDEO.test(who))) v = true;
+        else if (who && (who === ac || /^(aac|mp3\w*|mp2\w*|flac|vorbis|opus|libopus|ac3\w*|eac3|dca|truehd|mlp|alac|wma\w*|pcm_\w+|wavpack|amr\w*|adpcm\w*|libvorbis|ape|tta)$/.test(who))) a = true;
+        else if (!who) { if (info && info.video && !info.audio) v = true; else if (info && info.audio && !info.video) a = true; else { v = true; a = true; } }
+      });
+      return { video: v && !!(info && info.video && !info.video.cover), audio: a && !!(info && info.audio) };
+    }
+    function reencode(bad) {
+      var f = {}, out = 'out.' + ext, m = muxerOf(kind, ext), names = [];
+      f[ffName()] = curInput;
+      var args = ['-hide_banner', '-nostdin', '-nostats', '-progress', 'pipe:1', '-stats_period', '0.5', '-err_detect', 'ignore_err', '-i', ffName()].concat(maps(kind));
+      if (info.video && !info.video.cover) {
+        if (bad.video) { var ve = videoEncoder(info.video.codec); args = args.concat(ve.args); names.push('the video (' + ve.name + ')'); } else args.push('-c:v', 'copy');
+      } else args.push('-c:v', 'copy');
+      if (info.audio) {
+        // gaps where damaged frames were become silence, so the sound stays in time
+        if (bad.audio) { var ae = audioEncoder(info.audio.codec, info); args = args.concat(ae.args, ['-af', 'aresample=async=1:min_hard_comp=0.01:first_pts=0']); names.push('the sound (' + ae.name + ')'); } else args.push('-c:a', 'copy');
+      }
+      args.push('-c:s', 'copy');
+      args = args.concat(muxOpts(kind, ext), ['-f', m, '-y', out]);
+      stage('Re-encoding the damaged ' + (bad.video && bad.audio ? 'video and sound' : bad.video ? 'video' : 'sound'));
+      return run(args, f, { read: [out], duration: info.duration, onProgress: progress }).then(function (r) {
+        var bytes = r.files[out];
+        if (r.code !== 0 || !bytes || !bytes.length) throw new Error((E.lastError && E.lastError(r.log)) || 'FFmpeg could not re-encode the damaged parts');
+        useBlob(asBlob(bytes));
+        fixed.push(names.join(' and ') + ' had damaged frames and ' + (names.length > 1 ? 'were' : 'was') + ' re-encoded with the gaps patched');
+      });
+    }
+
+    var head;
+    return file.read(0, Math.min(file.size, 1 << 20)).then(function (h) {
+      head = h;
+      if (!file.size) return fail('The file is empty: there is nothing to repair');
+      // only zeros: the contents were lost (a failed copy or disk)
+      var nz = false;
+      for (var i = 0; i < head.length; i++) if (head[i]) { nz = true; break; }
+      if (!nz) return allZeros(file).then(function (z) { return z ? fail('The file holds nothing but zeros: its contents were lost (a failed copy or disk), so nothing can be recovered') : step(); });
+      return step();
+    }).catch(function (e) { return fail(String(e && e.message || e)); });
+
+    function allZeros(f) {
+      var at = 0, STEP = 8 << 20;
+      function more() {
+        if (at >= f.size) return Promise.resolve(true);
+        return f.read(at, Math.min(f.size, at + STEP)).then(function (b) {
+          for (var i = 0; i < b.length; i++) if (b[i]) return false;
+          at += STEP;
+          return more();
+        });
+      }
+      return more();
+    }
+    function readAll() { return file.read(0, file.size); }
+
+    function step() {
+      // a file BloodFlow 1.2.1 on Android saved as a list of numbers
+      if (/^\s*\[\s*\d{1,3}\s*,/.test(str(head, 0, 16)) && root.BFDoc && root.BFDoc.unlist) {
+        return readAll().then(function (all) {
+          var un = root.BFDoc.unlist(all);
+          if (!un) return structure();
+          var sub = bytesFile(un, name);
+          return R.run(sub, opts).then(function (r) {
+            r.fixed.unshift('the file had been saved as a text list of numbers (BloodFlow 1.2.1 on Android) and was turned back into its bytes');
+            if (r.status === 'fine') { r.status = 'repaired'; r.blob = new Blob([un]); r.name = baseOf(name) + ' (repaired).' + (r.ext || ext0); }
+            return r;
+          });
+        });
+      }
+      return structure();
+    }
+
+    function structure() {
+      kind = kindOf(head, name);
+      if (!kind) return probeIt(file.input, ext0).then(function (i) {
+        info = i;
+        if (!i.video && !i.audio) return fail('This is not a kind of file this repair knows (videos, sound and pictures)');
+        kind = 'mkv'; ext = ext0 || 'mkv';
+        return media(true);
+      }, function () { return fail('This is not a kind of file this repair knows (videos, sound and pictures)'); });
+      var K = KINDS[kind];
+      ext = kind === 'mp4' ? mp4Ext(head, ext0) : K.exts.indexOf(ext0) >= 0 ? ext0 : K.ext;
+      if (K.exts.indexOf(ext0) < 0 && !(kind === 'mp4' && MP4_FAMILY.indexOf(ext0) >= 0)) fixed.push('it is ' + (/^[aeiou]/i.test(K.label) ? 'an ' : 'a ') + K.label + ' but was named .' + (ext0 || '(no extension)'));
+      if (K.group === 'picture') return picture();
+      if (kind === 'mp4') return mp4();
+      if (kind === 'wav' || kind === 'aiff' || kind === 'mp3') return sound();
+      return media(false);
+    }
+
+    function picture() {
+      stage('Repairing the picture');
+      return readAll().then(function (all) {
+        if (kind === 'svg') return svg(all);
+        var r = root.RepairPictures.repair(all, { name: name });
+        r.fixed.forEach(function (t) { fixed.push(t); });
+        r.lost.forEach(function (t) { lost.push(t); });
+        if (r.status === 'repaired') { useBlob(new Blob([r.bytes])); ext = r.ext === 'jpg' && /^(jpeg|jpe|jfif)$/.test(ext) ? ext : r.ext; }
+        if (r.status === 'failed') return general(all, r.error);
+        return checkPicture();
+      });
+    }
+    /** Pictures only the web view or FFmpeg can read: what can be read, saved again in the same format. */
+    function general(all, why) {
+      if (!opts.readPicture || !opts.writePicture) return fail(why);
+      return opts.readPicture({ name: name, bytes: all }).then(function (px) {
+        var id = { jpg: 'jpeg', jpeg: 'jpeg' }[ext] || ext;
+        return opts.writePicture(px, id).then(function (bytes) {
+          useBlob(new Blob([bytes]));
+          fixed.push('what could be read of the picture was saved again as ' + ext.toUpperCase());
+          return checkPicture();
+        });
+      }, function () { return fail(why); });
+    }
+    function svg(all) {
+      var text = new TextDecoder().decode(all), P = root.DOMParser;
+      if (!P) return fail('SVG drawings can only be repaired in the app');
+      var start = text.search(/<(\?xml|svg)/i);
+      if (start > 0) { fixed.push(start + ' characters of junk before the drawing were removed'); text = text.slice(start); }
+      var doc = new P().parseFromString(text, 'image/svg+xml');
+      var bad = doc.getElementsByTagName('parsererror').length > 0 || !doc.documentElement || doc.documentElement.namespaceURI !== 'http://www.w3.org/2000/svg';
+      if (!bad && !fixed.length) return finish();
+      if (bad) {
+        var html = new P().parseFromString(text, 'text/html'), el = html.querySelector('svg');
+        if (!el) return fail('No drawing (<svg>) was found in this file');
+        if (!el.getAttribute('xmlns')) el.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        if (/xlink:/.test(text) && !el.getAttribute('xmlns:xlink')) el.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+        text = '<?xml version="1.0" encoding="UTF-8"?>\n' + new root.XMLSerializer().serializeToString(el);
+        fixed.push('the drawing\'s markup was broken (unclosed or missing parts) and was put right');
+      }
+      useBlob(new Blob([new TextEncoder().encode(text)], { type: 'image/svg+xml' }));
+      return finish();
+    }
+    function checkPicture() {
+      if (!cur) return finish();
+      stage('Checking');
+      if (kind === 'svg' || kind === 'bmp' && !E) return finish();
+      return errorsOf(curInput, ext, true).then(function (r) {
+        return finish(r.lines.length ? 'still read with errors: ' + r.lines[0].replace(/^\[[^\]]+\]\s*/, '') : 'opens without errors');
+      }, function () { return finish(); });
+    }
+
+    function mp4() {
+      stage('Checking the file\'s structure');
+      var reader = { size: file.size, read: file.read, slice: file.slice };
+      return root.RepairMP4.repair(reader, { name: base + '.' + ext }).then(function (r) {
+        r.fixed.forEach(function (t) { fixed.push(t); });
+        r.lost.forEach(function (t) { lost.push(t); });
+        r.notes.forEach(function (t) { notes.push(t); });
+        if (r.status === 'failed') return fail(r.error);
+        if (r.status === 'repaired') useBlob(new Blob(r.parts));
+        return media(r.status === 'fragmented');
+      });
+    }
+    function sound() {
+      return readAll().then(function (all) {
+        var r = root.RepairSound.repair(all, { name: name });
+        r.fixed.forEach(function (t) { fixed.push(t); });
+        r.lost.forEach(function (t) { lost.push(t); });
+        if (r.status === 'repaired') useBlob(new Blob([r.bytes]));
+        return media(false);
+      });
+    }
+
+    /** FFmpeg's view: rebuild the container when it has problems, decode everything, re-encode damage. */
+    function media(rebuild) {
+      if (!E) return finish();
+      stage('Reading the file');
+      return probeIt(curInput, ext).then(function (i) { info = i; }, function () { info = null; }).then(function () {
+        if (!info || (!info.video && !info.audio)) {
+          if (kind === 'mp4' && !rebuild) return fail('FFmpeg cannot read this file even after its structure was repaired');
+          return remux('the file was rebuilt around its pictures and sound (nothing re-encoded)').then(function () { return probeIt(curInput, ext).then(function (i2) { info = i2; }); });
+        }
+      }).then(function () {
+        if (!info || (!info.video && !info.audio)) return fail('No pictures or sound could be found in this file');
+        if (rebuild) return remux(kind === 'mp4' ? 'the fragmented file was rebuilt as one piece (nothing re-encoded)' : 'the file was rebuilt around its pictures and sound (nothing re-encoded)');
+        return errorsOf(curInput, ext, false).then(function (q) {
+          var why = null;
+          if (q.lines.length || q.code) why = 'the file\'s structure had errors (' + q.lines[0].replace(/^\[[^\]]+\]\s*/, '').slice(0, 80) + '); it was rebuilt around its pictures and sound (nothing re-encoded)';
+          else if (!(info.duration > 0) && !info.still) why = 'the file did not say how long it is, so players could not show its length or jump in it; it was rebuilt with both (nothing re-encoded)';
+          else if (kind === 'avi' && !aviIndexed(head)) why = null;
+          if (why) return remux(why);
+          if (kind === 'avi') return aviIndex().then(function (has) { if (!has) return remux('the AVI had no index, so players could not jump in it; it was rebuilt with one (nothing re-encoded)'); });
+        });
+      }).then(function () {
+        if (!opts.deep) return null;
+        stage('Checking every frame of the pictures and sound');
+        return probeIt(curInput, ext).then(function (i) { info = i; }).then(function () {
+          return errorsOf(curInput, ext, true, info.duration);
+        }).then(function (d) {
+          // sound frames that fail their checksum are skipped without a word: the sound gets shorter
+          var skipped = info.audio && !info.video && info.duration > 0.5 && d.until > 0 && d.until < info.duration * 0.98 - 0.05;
+          if (skipped) d.lines.push('[' + info.audio.codec + ' @ skipped] ' + (info.duration - d.until).toFixed(2) + ' s of damaged sound frames are skipped by players');
+          if (!d.lines.length) return null;
+          var bad = damaged(d.lines);
+          if (!bad.video && !bad.audio) return null;
+          if (!opts.reencode) { notes.push(d.lines.length + ' errors inside the pictures or sound: players patch them as they play (re-encoding is switched off)'); return null; }
+          return reencode(bad);
+        });
+      }).then(function () { return verify(); });
+    }
+    function aviIndexed() { return true; }
+    /** Does the AVI have an index (idx1, or the OpenDML indx)? */
+    function aviIndex() {
+      var p = 12;
+      function next() {
+        if (p + 8 > file.size) return Promise.resolve(false);
+        return file.read(p, Math.min(file.size, p + 12)).then(function (h) {
+          var id = str(h, 0, 4), n = (h[4] | (h[5] << 8) | (h[6] << 16)) + h[7] * 16777216;
+          if (id === 'idx1') return true;
+          if (id === 'LIST' && str(h, 8, 4) === 'hdrl') return file.read(p, Math.min(file.size, p + 8 + n)).then(function (b) { return /indx/.test(str(b, 0, b.length)) || (p += 8 + n + (n & 1), next()); });
+          if (!/^[\x20-\x7e]{4}$/.test(id)) return false;
+          p += 8 + n + (n & 1);
+          return next();
+        });
+      }
+      return next();
+    }
+    function verify() {
+      stage('Checking the result');
+      if (!cur) {
+        // nothing changed: when every frame was decoded without a complaint, the file is fine
+        return finish(opts.deep ? 'plays to the end without errors' : 'reads without errors');
+      }
+      return errorsOf(curInput, ext, !!opts.deep, info && info.duration).then(function (r) {
+        return finish(r.lines.length ? r.lines.length + ' errors remain: ' + r.lines[0].replace(/^\[[^\]]+\]\s*/, '').slice(0, 100) : opts.deep ? 'plays to the end without errors' : 'reads without errors');
+      });
+    }
+    function finish(check) {
+      progress(-1);
+      var wrongName = KINDS[kind] && KINDS[kind].exts.indexOf(ext0) < 0 && !(kind === 'mp4' && MP4_FAMILY.indexOf(ext0) >= 0);
+      if (!cur && !fixed.length && !lost.length) return done('fine', { check: check || '' });
+      if (!cur && wrongName) useBlob(file.slice ? file.slice(0, file.size) : null);
+      if (!cur) return readAll().then(function (all) { useBlob(new Blob([all])); return done('repaired', { blob: cur, check: check || '' }); });
+      return done('repaired', { blob: cur, check: check || '' });
+    }
+  };
+
+  function bytesFile(bytes, name) {
+    var blob = new Blob([bytes]);
+    return { name: name, size: bytes.length, read: function (a, b) { return Promise.resolve(bytes.subarray(a, b)); }, slice: function (a, b) { return blob.slice(a, b); }, input: { blob: blob } };
+  }
+  R.bytesFile = bytesFile;
+
+  root.Repair = R;
+})(typeof self !== 'undefined' ? self : this);

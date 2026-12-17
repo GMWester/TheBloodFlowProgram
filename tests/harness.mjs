@@ -80,11 +80,18 @@ export async function moduleFFmpeg(args, files = {}, opts = {}) {
   const { default: FFmpeg } = await import(join(dir, 'ffmpeg-core.js'));
   if (!wasmMod) wasmMod = await WebAssembly.compile(readFileSync(join(dir, 'ffmpeg-core.wasm')));
   let log = '';
-  let ff = null;
+  let ff = null, prog = {};
   const code = await new Promise((resolve, reject) => {
     FFmpeg({
       instantiateWasm(imports, ok) { WebAssembly.instantiate(wasmMod, imports).then((i) => ok(i, wasmMod), reject); return {}; },
-      print(s) { if (!/^\w+=/.test(s)) log += s + '\n'; }, printErr(s) { log += s + '\n'; },
+      // -progress pipe:1 writes key=value blocks ending with progress=...: handed over like the worker does
+      print(s) {
+        const m = /^(\w+)=(.*)$/.exec(s);
+        if (!m) { log += s + '\n'; return; }
+        prog[m[1]] = m[2];
+        if (m[1] === 'progress') { if (opts.onProgressRaw) opts.onProgressRaw(prog); prog = {}; }
+      },
+      printErr(s) { log += s + '\n'; },
       stdin() { return null; },
       onExit(c) { resolve(c); }, onAbort(r) { reject(new Error('FFmpeg stopped: ' + r)); },
     }).then((m) => {
