@@ -7,6 +7,7 @@ published branch:
 | Bundle | Branch | Based on |
 | --- | --- | --- |
 | `bloodreencoder-1.4.0.bundle` | `bloodreencoder` | the published `bloodreencoder` (1.3.0) |
+| `bloodextractor-1.0.0.bundle` | `bloodextractor` (new module, orphan branch) | nothing: the whole branch |
 
 To publish one: `git fetch wip/<file>.bundle <ref>:<branch>` (`git bundle list-heads` shows the
 ref), check it, push the branch, then delete this folder.
