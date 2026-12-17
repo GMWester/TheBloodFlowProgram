@@ -173,3 +173,28 @@ test('attachments are found whatever size the head packs to', async () => {
     assert.deepEqual(await BMMF.attachment(readerOf(bytes), f, 1), cover, 'cover, try ' + k);
   }
 });
+
+test('a cut-off or damaged .bmmf is rebuilt from what is readable', async () => {
+  const bm = await BMMF.fromMatroska(readerOf(rich), { clusterSeconds: 0.5, roles: { 3: { lyrics: true } } });
+  const whole = await BMMF.read(readerOf(bm));
+  // cut off: no index, no end
+  const cut = bm.slice(0, Math.floor(bm.length * 0.8));
+  const r1 = await BMMF.rebuild(readerOf(cut));
+  assert.equal(r1.finished, true);
+  const f1 = await BMMF.read(readerOf(r1.bytes));
+  assert.equal(f1.complete, true);
+  assert.ok(f1.clusters.length > 0);
+  assert.equal(f1.tracks[3].flags.lyrics, true, 'the roles stay');
+  assert.equal(f1.attachments.length, 1, 'the font stays');
+  assert.deepEqual((await BMMF.verify(readerOf(r1.bytes))).damaged, []);
+  // a damaged cluster in the middle: left out, the rest kept
+  const dam = bm.slice();
+  const c = whole.clusters[1];
+  dam[c.at + 40] ^= 0xff;
+  const r2 = await BMMF.rebuild(readerOf(dam));
+  assert.equal(r2.dropped, 1);
+  const f2 = await BMMF.read(readerOf(r2.bytes));
+  assert.equal(f2.clusters.length >= whole.clusters.length - 1, true);
+  const v2 = await BMMF.matroskaView(readerOf(r2.bytes));
+  packetHashes(v2.readSync(0, v2.size), 'mkv'); // ffmpeg reads it without an error
+});
