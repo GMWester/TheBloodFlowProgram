@@ -461,6 +461,65 @@
     }
   };
 
+  /**
+   * A quick look, nothing repaired: { verdict: 'damaged' | 'ok' | 'unknown', problems: [text],
+   * kind }. The structure is checked (and FFmpeg reads every packet of other videos and sound);
+   * damage inside the pictures and sound is only found by Repair (decoding every frame).
+   */
+  R.look = function (file, opts) {
+    opts = opts || {};
+    var E = opts.engine || root.Engine, problems = [], name = file.name, ext0 = extOf(name);
+    function out(v, kind) { return { verdict: v, problems: problems, kind: kind || null }; }
+    return file.read(0, Math.min(file.size, 1 << 20)).then(function (head) {
+      if (!file.size) { problems.push('the file is empty'); return out('damaged'); }
+      var nz = false;
+      for (var i = 0; i < head.length; i++) if (head[i]) { nz = true; break; }
+      if (!nz) { problems.push('it starts with nothing but zeros'); return out('damaged'); }
+      if (/^\s*\[\s*\d{1,3}\s*,/.test(str(head, 0, 16))) { problems.push('it was saved as a text list of numbers (BloodFlow 1.2.1 on Android)'); return out('damaged'); }
+      var kind = kindOf(head, name), K = KINDS[kind];
+      if (!K) return out('unknown');
+      if (K.exts.indexOf(ext0) < 0 && !(kind === 'mp4' && MP4_FAMILY.indexOf(ext0) >= 0)) problems.push('it is ' + (/^[aeiou]/i.test(K.label) ? 'an ' : 'a ') + K.label + ' named .' + (ext0 || '(no extension)'));
+      var verdict = function () { return out(problems.length ? 'damaged' : 'ok', kind); };
+      if (K.group === 'picture' && kind !== 'svg') {
+        return file.read(0, file.size).then(function (all) {
+          var r = root.RepairPictures.repair(all, { name: name });
+          if (r.status === 'failed') problems.push(r.error); else r.fixed.concat(r.lost).forEach(function (t) { problems.push(t); });
+          return verdict();
+        });
+      }
+      if (kind === 'mp4') {
+        return root.RepairMP4.repair({ size: file.size, read: file.read, slice: file.slice }, { name: name, look: true }).then(function (r) {
+          if (r.status === 'failed') problems.push(r.error);
+          else if (r.status === 'fragmented') return quick();
+          else r.fixed.concat(r.lost).forEach(function (t) { problems.push(t); });
+          return verdict();
+        });
+      }
+      if (kind === 'wav' || kind === 'aiff' || kind === 'mp3') {
+        return file.read(0, file.size).then(function (all) {
+          var r = root.RepairSound.repair(all, { name: name });
+          if (r.status === 'failed') problems.push(r.error); else r.fixed.concat(r.lost).forEach(function (t) { problems.push(t); });
+          return kind === 'mp3' ? quick() : verdict();
+        });
+      }
+      return quick();
+      function quick() {
+        if (!E || K.group === 'picture') return verdict();
+        var n = 'input.' + (K.exts.indexOf(ext0) >= 0 ? ext0 : K.ext), f = {};
+        f[n] = file.input;
+        return E.run(['-hide_banner', '-nostdin', '-v', 'error', '-i', n, '-map', '0:v?', '-map', '0:a?', '-c', 'copy', '-f', 'null', '-'], f).then(function (r) {
+          var lines = String(r.log || '').split('\n').filter(function (l) { return l.trim(); });
+          if (lines.length || r.code) problems.push('the file\'s structure has errors: ' + (lines[0] || 'FFmpeg cannot read it').replace(/^\[[^\]]+\]\s*/, '').slice(0, 90));
+          return E.run(['-hide_banner', '-i', n], f).then(function (p) {
+            var info = E.parseInfo(p.log);
+            if ((info.video || info.audio) && !(info.duration > 0) && !info.still) problems.push('it does not say how long it is (players cannot show its length or jump in it)');
+            return verdict();
+          });
+        });
+      }
+    });
+  };
+
   function bytesFile(bytes, name) {
     var blob = new Blob([bytes]);
     return { name: name, size: bytes.length, read: function (a, b) { return Promise.resolve(bytes.subarray(a, b)); }, slice: function (a, b) { return blob.slice(a, b); }, input: { blob: blob } };

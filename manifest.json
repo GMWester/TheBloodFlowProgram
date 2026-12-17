@@ -1,8 +1,8 @@
 {
   "id": "bloodreencoder",
   "name": "BloodReEncoder",
-  "version": "1.3.0",
-  "description": "Converts pictures, animations and videos, one or many at once, keeping what each format is good at: any picture (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG, TIFF, TGA, PSD, QOI, EXR, HDR, JPEG XL, JPEG XR, JPEG 2000, DDS, DPX, SGI, FITS, .bgsi drawings; HEIC and camera RAW with the system's help) and any video (MP4, MKV, WebM, MOV, AVI, WMV, MPEG, 3GP, OGV) into 35 picture formats (JPEG XL, AVIF, WebP, PNG with palettes, JPEG 2000, TIFF, multi-size ICO and ICNS, EXR and HDR, DDS textures, PDF, SVG, vector .bgsi and more), animated GIF, APNG and WebP, 17 video formats (H.264, AV1, VP9 with transparency, lossless FFV1 and VP9, ProRes 4444, MJPEG, MPEG-2...) or sound. Lossless results are checked pixel for pixel or frame for frame.",
+  "version": "1.4.0",
+  "description": "Converts and repairs pictures, animations, videos and sound, one or many at once. Repair makes broken files work again: videos that only some players play (MP4/MOV with a hidden or wrong table of contents, moved data, start codes, switched-off tracks), cut-off downloads and recordings, MKV/WebM/AVI/TS files with broken structure, missing length or index, damaged frames (re-encoded with the gaps patched), interrupted WAV/AIFF recordings, broken MP3 tags, cut-off JPEG/PNG/GIF/BMP/WebP pictures (whole rows kept exactly) and wrongly named files. Converts any picture (PNG, JPEG, GIF, WebP, AVIF, TIFF, PSD, EXR, HDR, JPEG XL, JPEG XR, JPEG 2000, DDS, .bgsi drawings; HEIC and camera RAW with the system's help) and any video (MP4, MKV, WebM, MOV, AVI, WMV, MPEG, 3GP, OGV) into 35 picture formats, animated GIF, APNG and WebP, 17 video formats or sound. Lossless results are checked pixel for pixel or frame for frame.",
   "entry": "index.html",
   "icon": "icon.svg",
   "author": "GMWester",
@@ -18,7 +18,8 @@
     "role": "editor",
     "mime": [
       "image/*",
-      "video/*"
+      "video/*",
+      "audio/*"
     ],
     "extensions": [
       "bgsi",
@@ -74,7 +75,32 @@
       "ogv",
       "mxf",
       "y4m",
-      "ivf"
+      "ivf",
+      "mp3",
+      "m4a",
+      "aac",
+      "flac",
+      "wav",
+      "ogg",
+      "oga",
+      "opus",
+      "wma",
+      "aif",
+      "aiff",
+      "aifc",
+      "ac3",
+      "eac3",
+      "ec3",
+      "dts",
+      "thd",
+      "mka",
+      "amr",
+      "ape",
+      "wv",
+      "tta",
+      "caf",
+      "w64",
+      "mp2"
     ]
   }
 }

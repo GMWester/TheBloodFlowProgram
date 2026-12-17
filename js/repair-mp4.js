@@ -11,6 +11,7 @@
  *   RepairMP4.repair(reader, { name }) -> Promise<{ status, parts, size, fixed, lost, notes, error, code }>
  *     reader = { size, read(from, to) -> Promise<Uint8Array>, slice?(from, to) -> Blob }
  *     status 'repaired' (parts: Uint8Array/Blob pieces of the new file), 'fine' (nothing wrong),
+ *     'damaged' (with opts.look: what is wrong, nothing written),
  *     'fragmented' (fragmented MP4: rebuilt by FFmpeg instead), 'failed' (error; code 'nomoov'
  *     when the table of contents is missing, 'drm' for protected files)
  */
@@ -535,6 +536,7 @@
       return fix(rd, m, start).then(function (plan) {
         if (plan.error) return fail(plan.error, plan.code);
         if (!fixed.length && !plan.changed) return { status: 'fine', fixed: [], lost: [], notes: notes };
+        if (opts.look) return { status: 'damaged', fixed: fixed, lost: lost, notes: notes };
         return write(rd, m, plan, ftyp, ext).then(function (out) {
           m.tracks.forEach(function (t) { if (t.configRebuilt) fixed.push('the video had no codec description; it was rebuilt from the parameter sets inside the video'); });
           return { status: 'repaired', parts: out.parts, size: out.size, fixed: fixed, lost: lost, notes: notes };

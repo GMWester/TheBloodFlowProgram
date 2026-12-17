@@ -81,6 +81,7 @@ export async function moduleFFmpeg(args, files = {}, opts = {}) {
   if (!wasmMod) wasmMod = await WebAssembly.compile(readFileSync(join(dir, 'ffmpeg-core.wasm')));
   let log = '';
   let ff = null, prog = {};
+  const keepExit = process.exitCode;
   const code = await new Promise((resolve, reject) => {
     FFmpeg({
       instantiateWasm(imports, ok) { WebAssembly.instantiate(wasmMod, imports).then((i) => ok(i, wasmMod), reject); return {}; },
@@ -104,6 +105,8 @@ export async function moduleFFmpeg(args, files = {}, opts = {}) {
       try { m.callMain(args.slice()); } catch (e) { if (!(e && e.name === 'ExitStatus')) reject(e); }
     }, reject);
   });
+  // under Node, the FFmpeg build sets process.exitCode whenever it exits: it is not the tests' exit code
+  process.exitCode = keepExit;
   const out = {};
   for (const name of opts.read || []) { try { out[name] = ff.FS.readFile(name); } catch (e) { /* not written */ } }
   return { code, log, files: out };

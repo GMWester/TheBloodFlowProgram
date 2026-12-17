@@ -1,7 +1,42 @@
 # BloodReEncoder
 
-A BloodFlow module that converts pictures, animations and videos between formats, one or many at
-once, on every platform BloodFlow runs on.
+A BloodFlow module that converts pictures, animations, videos and sound between formats, and
+repairs broken ones, one or many at once, on every platform BloodFlow runs on.
+
+## Repair
+Switch the panel on the right from **Convert** to **Repair**, add the files and press **Repair**.
+Each file gets a quick look when it is added ("Looks damaged: …"), and after the repair a list of
+what was fixed and what was lost. Every repaired file keeps its format, and everything that
+survived stays exactly as it was: only pictures or sound that are damaged inside are re-encoded.
+Every result is read back to the end before it is offered.
+
+- **Videos that only some players play** (Windows Media Player does, VLC does not): MP4, MOV, M4A
+  and 3GP files whose media data has a wrong size (which hides the table of contents), data that
+  moved, junk before the start, start codes where lengths belong, a wrong length size or a missing
+  codec description, switched-off tracks, zero time scales, broken edit lists, tables that do not
+  agree, broken information boxes. The file is rebuilt cleanly with its pictures and sound copied
+  untouched.
+- **Cut-off downloads and recordings**: everything up to the cut is kept (MP4 with its table of
+  contents first, MKV, WebM, TS, AVI, fragmented MP4 …). Recordings cut off before their table of
+  contents was written need a working file from the same camera; the repair says so.
+- **Broken structure** found by FFmpeg (MKV, WebM, AVI, MPEG-TS/PS, FLV, WMV, Ogg, FLAC, MP3 …),
+  files that do not say how long they are (as browsers record them), AVI files without an index:
+  rebuilt around their pictures and sound, nothing re-encoded.
+- **Damage inside the pictures or sound** (with *Check every frame*): the damaged streams are
+  re-encoded in the same format with the gaps patched; sound gaps become silence, so the timing
+  stays. Frames that players skip without a word (FLAC) are found too.
+- **Sound recordings** whose sizes were never written (WAV, RF64, AIFF), MP3 tags that hide the
+  first frames.
+- **Pictures**: cut-off JPEGs keep their whole rows of blocks exactly (found by decoding the
+  compressed data; also with restart markers), cut-off progressive JPEGs become whole again,
+  missing Huffman tables, broken information blocks, PNG checksums and cut-off rows, GIF frames and
+  trailers, BMP headers and rows, WebP containers, SVG markup.
+- **Wrong names** (a WebM called .mp4 comes back as .webm) and files that BloodFlow 1.2.1 on
+  Android saved as lists of numbers.
+
+Repaired files are kept in the list to save one by one or all in one .zip, or, if you choose
+*Replace the damaged files*, written over the originals once they read back without errors.
+Protected (DRM) files are left alone.
 
 ## What it reads
 Pictures: PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, ICNS, SVG, TIFF (also JPEG-compressed), TGA, PSD,
@@ -48,6 +83,9 @@ animations frame for frame (an MD5 of every frame against the converted source),
 their quality (PSNR in dB); sound is played to the end. Save each result, or all of them in one .zip.
 
 ## How
+Big files are never copied whole in memory: FFmpeg reads them piece by piece from the disk
+(`js/lazyfile.js`), so many big videos can be converted or repaired at once.
+
 Videos, animations and most picture formats go through **FFmpeg 5.1**, built for BloodFlow without
 threads (WebAssembly threads need a cross-origin isolated page, which BloodFlow's module frames are not),
 with x264, libvpx, libaom, dav1d, libwebp, LAME, Opus, Vorbis, Theora, Speex and zlib. It is the same
@@ -58,6 +96,9 @@ by this module itself. Everything runs in background workers, so the module keep
 
 BloodReEncoder was called BloodImageryConvert (1.2) and, before that, BloodConvert (1.0–1.1); the
 name BloodConvert now belongs to the universal converter based on p2r3/convert.
+
+Tests: `node --test 'tests/*.test.mjs'` (Node 20+, with `ffmpeg`, `ffprobe` and Python's Pillow
+installed; they damage files on purpose and check the repairs with them and the module's FFmpeg).
 
 Licensed under the GNU GPL v2.0 (see `LICENSE`). Third-party code and its notices are listed in
 `THIRD_PARTY.md`. Developer notes are in the Module catalog of `AI_GUIDE.md` on the `main` branch.

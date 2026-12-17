@@ -139,3 +139,19 @@ test('a file of nothing but zeros cannot be repaired, and says why', async () =>
   assert.equal(r.status, 'failed');
   assert.match(r.error, /zeros|empty|nothing/i);
 });
+
+test('a quick look says what is wrong without repairing anything', async () => {
+  const mp4 = make('mp4', [...AV, '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac']);
+  const b = new Uint8Array(mp4), m = Buffer.from(b).indexOf('mdat') - 4;
+  b[m] = 0; b[m + 1] = 0; b[m + 2] = 0; b[m + 3] = 0;
+  const bad = await Repair.look(fileOf(b, 'clip.mp4'), { engine });
+  assert.equal(bad.verdict, 'damaged');
+  assert.ok(bad.problems.some((t) => /media data|moov/.test(t)), bad.problems.join('; '));
+  const good = await Repair.look(fileOf(mp4, 'clip.mp4'), { engine });
+  assert.equal(good.verdict, 'ok', good.problems.join('; '));
+  const mkv = make('mkv', [...AV, '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'flac']);
+  const cut = await Repair.look(fileOf(mkv.slice(0, mkv.length >> 1), 'clip.mkv'), { engine });
+  assert.equal(cut.verdict, 'damaged');
+  const named = await Repair.look(fileOf(mkv, 'clip.mp4'), { engine });
+  assert.ok(named.problems.some((t) => /named/.test(t)), named.problems.join('; '));
+});
