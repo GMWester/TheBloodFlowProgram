@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- Blood Media Multi File (.bmmf): a page with a film frame, a sound wave and subtitle lines -->
+  <path d="M24 6h38l20 20v64a4 4 0 0 1-4 4H24a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4z" fill="#1e1e1e" stroke="#9a0202" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M62 6v16a4 4 0 0 0 4 4h16" fill="#9a0202" stroke="#9a0202" stroke-width="3" stroke-linejoin="round"/>
+  <rect x="30" y="30" width="42" height="26" rx="3" fill="none" stroke="#ff6b00" stroke-width="4"/>
+  <path d="M46 36l11 7-11 7z" fill="#ff2100"/>
+  <path d="M30 68c3-8 5-8 7 0s4 8 7 0 4-8 7 0 4 8 7 0 4-8 7 0 4 8 7 0" fill="none" stroke="#ff2100" stroke-width="3.5" stroke-linecap="round"/>
+  <rect x="30" y="80" width="26" height="6" rx="3" fill="#ff6b00"/>
+  <rect x="59" y="80" width="13" height="6" rx="3" fill="#9a0202"/>
+</svg>

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- BloodExtractor: an open box with a film frame, a sound wave and a subtitle line coming out of it -->
+  <path d="M18 58h64l-7 30H25z" fill="#000"/>
+  <path d="M18 58l-8-9h80l-8 9z" fill="#9a0202"/>
+  <rect x="17" y="10" width="30" height="24" rx="3" fill="#000" stroke="#ff6b00" stroke-width="5"/>
+  <path d="M28 16l10 6-10 6z" fill="#ff6b00"/>
+  <path d="M55 24c3-10 6-10 8 0s5 10 8 0 5-10 8 0" fill="none" stroke="#ff2100" stroke-width="5" stroke-linecap="round"/>
+  <rect x="26" y="40" width="48" height="7" rx="3.5" fill="#ff0000"/>
+  <path d="M50 66v14M43 73l7 7 7-7" fill="none" stroke="#ff6b00" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" transform="rotate(180 50 73)"/>
+</svg>

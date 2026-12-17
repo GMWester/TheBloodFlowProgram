@@ -1,0 +1,651 @@
+/*!
+ * BloodExtractor: takes files apart (every part of a video or sound file, every file in an
+ * archive or ZIM library) and puts parts together into new files, including the lossless
+ * Blood Media Multi File (.bmmf). Licensed GPL-2.0-only.
+ */
+(function (root) {
+  'use strict';
+  var Md = root.Media, A = root.Archive, E = root.Engine, Src = root.Source, MK = root.Matroska, BM = root.BMMF, Mk = root.Make;
+  var VERSION = '1.0.0';
+  var $ = function (id) { return document.getElementById(id); };
+  var files = [], cur = null, seq = 0, busy = false, stopped = false, tray = [], chaptersFrom = -1;
+  var opts = { format: 'bmmf', chapters: 'ogm', tags: 'json' };
+  var ACCEPT = ['video/*', 'audio/*', 'application/zip', 'application/gzip', 'application/x-tar', '.mkv', '.mka', '.mks', '.webm', '.mp4', '.m4a', '.mov', '.avi', '.ts', '.m2ts', '.mts', '.flv', '.wmv', '.ogg', '.ogv', '.opus', '.flac', '.mp3', '.wav', '.bmmf',
+    '.srt', '.ass', '.ssa', '.vtt', '.sup', '.ttf', '.otf', '.ttc', '.woff', '.woff2', '.zip', '.epub', '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp', '.apk', '.aab', '.jar', '.xpi', '.cbz', '.ipa', '.kmz', '.3mf', '.tar', '.tgz', '.gz', '.xz', '.txz', '.zim', '.mk3d', '.m4v'];
+  var FONT = /\.(ttf|otf|ttc|woff2?)$/i;
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  function icon(name) { var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'ic'); var u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#i-' + name); s.appendChild(u); return s; }
+  function kb(n) { return n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(n >= 10485760 ? 0 : 1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  function status(t) { $('status').textContent = t; }
+  function toast(t, err) { if (root.BloodFlow && BloodFlow.toast) BloodFlow.toast(t, err ? { kind: 'error' } : undefined); else status(t); }
+  function baseName(n) { return String(n || 'file').replace(/\.[^.\/]+$/, '') || 'file'; }
+  function extOf(n) { var m = /\.([a-z0-9]+)$/i.exec(n || ''); return m ? m[1].toLowerCase() : ''; }
+  function safe(s) { return String(s || '').replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, '_').trim() || 'part'; }
+  function fmtTime(s) { if (!(s > 0)) return ''; var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = Math.floor(s % 60); return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); }
+  function setBusy(b) { busy = b; $('btn-stop').hidden = !b; document.querySelectorAll('[data-busy]').forEach(function (x) { x.disabled = b; }); trayButtons(); }
+
+  // ------------------------------------------------------------------ opening
+  function readerOf(f) {
+    var src = f.src;
+    return { size: f.size, read: function (a, b) { return Src.range(src, a, Math.min(b, f.size)); } };
+  }
+  function addSource(src) {
+    var f = { id: ++seq, name: src.name, size: src.size, src: src, kind: 'opening', li: el('li') };
+    files.push(f);
+    $('file-list').appendChild(f.li);
+    drawCard(f);
+    if (!cur) select(f);
+    return open(f).then(function () { drawCard(f); if (cur === f) show(f); fillChapters(); }, function (e) {
+      f.kind = 'error'; f.error = e.message || String(e); drawCard(f); if (cur === f) show(f);
+    });
+  }
+  function open(f) {
+    return Src.head(f.src, 65536).then(function (head) {
+      f.ext = extOf(f.name);
+      if (BM.sniff(head)) return openBmmf(f);
+      var ak = A.sniff(head, f.name);
+      if (ak) {
+        f.kind = 'archive';
+        return A.open(readerOf(f), { name: f.name }).then(function (a) { f.archive = a; f.sel = new Set(); });
+      }
+      if (FONT.test(f.name)) { f.kind = 'font'; return null; }
+      return openMedia(f, head);
+    });
+  }
+  function ffName(f, ext) { return 'in' + f.id + '.' + (ext || f.ext || 'bin'); }
+  function probe(f) {
+    var files0 = {}; files0[f.ffName] = f.ffInput;
+    return E.run(['-hide_banner', '-i', f.ffName], files0).then(function (r) { return Md.parse(r.log); });
+  }
+  function openMedia(f, head) {
+    f.ffName = ffName(f); f.ffInput = Src.input(f.src);
+    return probe(f).then(function (info) {
+      if (!info.streams.length) throw new Error('This is not a file BloodExtractor can take apart');
+      f.kind = 'media'; f.info = info;
+      // Matroska files: attachments and chapters with all their details, straight from the file
+      if (head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) {
+        return MK.read(readerOf(f)).then(function (m) { f.mk = m; }, function () { /* FFmpeg's view is enough */ });
+      }
+    });
+  }
+  function openBmmf(f) {
+    var rd = readerOf(f);
+    return BM.read(rd).then(function (b) {
+      f.bmmf = b;
+      return BM.matroskaLayout(rd);
+    }).then(function (lay) {
+      f.kind = 'media';
+      f.ffName = ffName(f, 'mkv');
+      var input = Src.input(f.src);
+      f.ffInput = input instanceof Uint8Array ? { bmmf: lay, blob: new Blob([input]) } : Object.assign({ bmmf: lay }, input);
+      return probe(f).then(function (info) {
+        f.info = info;
+        f.mk = { attachments: f.bmmf.attachments.map(function (a, i) { return { name: a.name, mime: a.mime, description: a.description, size: a.size, bmmf: i }; }) };
+      });
+    });
+  }
+
+  // ------------------------------------------------------------------ the file list
+  function kindIcon(f) { return f.kind === 'archive' ? (f.archive && f.archive.kind === 'zim' ? 'book' : 'box') : f.kind === 'font' ? 'font' : f.kind === 'media' ? (f.info && f.info.streams.some(function (s) { return s.type === 'video' && !s.cover; }) ? 'film' : f.info && f.info.streams.some(function (s) { return s.type === 'audio'; }) ? 'sound' : 'subs') : 'file'; }
+  function kindText(f) {
+    if (f.kind === 'opening') return 'Opening…';
+    if (f.kind === 'error') return f.error;
+    if (f.kind === 'font') return 'Font · ' + kb(f.size);
+    if (f.kind === 'archive') return f.archive.kind.toUpperCase() + ' · ' + f.archive.count.toLocaleString() + ' entries · ' + kb(f.size);
+    if (f.kind === 'media') { var n = f.info.streams.filter(function (s) { return s.type !== 'attachment'; }).length; return (f.bmmf ? 'BMMF' : (f.ext || f.info.container.split(',')[0]).toUpperCase()) + ' · ' + n + ' part' + (n === 1 ? '' : 's') + (f.info.duration ? ' · ' + fmtTime(f.info.duration) : '') + ' · ' + kb(f.size); }
+    return kb(f.size);
+  }
+  function drawCard(f) {
+    var li = f.li;
+    li.textContent = '';
+    li.className = 'fcard' + (cur === f ? ' on' : '');
+    li.appendChild(icon(kindIcon(f)));
+    var t = el('div');
+    t.appendChild(el('div', 'n', f.name));
+    t.appendChild(el('div', 'k' + (f.kind === 'error' ? ' err' : ''), kindText(f)));
+    li.appendChild(t);
+    var rm = el('button', 'iconbtn');
+    rm.title = 'Close'; rm.setAttribute('aria-label', 'Close ' + f.name);
+    rm.appendChild(icon('x'));
+    rm.onclick = function (e) { e.stopPropagation(); closeFile(f); };
+    li.appendChild(rm);
+    li.onclick = function () { select(f); };
+    li.tabIndex = 0;
+    li.onkeydown = function (e) { if (e.key === 'Enter') select(f); };
+  }
+  function select(f) { cur = f; files.forEach(drawCard); show(f); }
+  function closeFile(f) {
+    files = files.filter(function (x) { return x !== f; });
+    tray = tray.filter(function (t) { return t.file !== f; });
+    f.li.remove();
+    if (cur === f) { cur = files[0] || null; if (cur) select(cur); else show(null); }
+    drawTray(); fillChapters();
+  }
+
+  // ------------------------------------------------------------------ what is inside
+  function show(f) {
+    var c = $('content');
+    $('empty').hidden = !!f;
+    c.hidden = !f;
+    c.textContent = '';
+    if (!f) return;
+    var head = el('div', 'vhead');
+    head.appendChild(el('h2', '', f.name));
+    c.appendChild(head);
+    c.appendChild(el('div', 'vmeta', kindText(f)));
+    if (f.kind === 'opening') return;
+    if (f.kind === 'error') { c.appendChild(el('p', 'muted', 'This file cannot be taken apart: ' + f.error)); return; }
+    if (f.kind === 'font') { fontView(f, c); return; }
+    if (f.kind === 'archive') { archiveView(f, c); return; }
+    mediaView(f, c);
+  }
+  function fontView(f, c) {
+    c.appendChild(el('p', 'muted', 'A font. Put it together with a video, for subtitles that use it (Matroska and .bmmf keep fonts).'));
+    var b = el('button', 'bf-btn');
+    b.appendChild(icon('plus')); b.appendChild(el('span', '', 'Add to Put together'));
+    b.onclick = function () { addToTray({ kind: 'attachment', file: f, name: f.name, mime: /otf$/i.test(f.name) ? 'font/otf' : 'font/ttf' }); };
+    c.appendChild(b);
+  }
+
+  var LANG = { eng: 'English', deu: 'German', ger: 'German', fra: 'French', fre: 'French', spa: 'Spanish', ita: 'Italian', jpn: 'Japanese', zho: 'Chinese', chi: 'Chinese', rus: 'Russian', por: 'Portuguese', nld: 'Dutch', dut: 'Dutch', swe: 'Swedish', dan: 'Danish', nor: 'Norwegian', fin: 'Finnish', pol: 'Polish', kor: 'Korean', ara: 'Arabic', tur: 'Turkish', hin: 'Hindi' };
+  function streamText(s) {
+    var kind = s.type === 'video' ? (s.cover ? 'Cover picture' : 'Video') : s.type === 'audio' ? 'Sound' : s.type === 'subtitle' ? 'Subtitles' : s.type === 'attachment' ? 'Attachment' : 'Data';
+    var bits = [s.codec];
+    if (s.width) bits.push(s.width + ' × ' + s.height);
+    if (s.fps && !s.cover) bits.push(Math.round(s.fps * 100) / 100 + ' fps');
+    if (s.rate) bits.push(s.rate + ' Hz');
+    if (s.channels) bits.push(s.channels);
+    return { title: kind + (s.title ? ': ' + s.title : '') + (s.language ? ' · ' + (LANG[s.language] || s.language) : ''), detail: bits.filter(Boolean).join(' · ') };
+  }
+  function partRow(f, part) {
+    var li = el('li', 'part'), cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = !!part.on; cb.setAttribute('aria-label', 'Take out ' + part.title);
+    cb.onchange = function () { part.on = cb.checked; };
+    li.appendChild(cb);
+    li.appendChild(icon(part.icon));
+    var t = el('div');
+    t.appendChild(el('div', 't', part.title));
+    var d = el('div', 'd', part.detail || '');
+    if (part.flags && part.flags.length) { var fl = el('span', 'flags'); part.flags.forEach(function (x) { fl.appendChild(el('span', 'flag', x)); }); d.appendChild(document.createTextNode(' ')); d.appendChild(fl); }
+    t.appendChild(d);
+    li.appendChild(t);
+    if (part.choices && part.choices.length) {
+      var sel = document.createElement('select');
+      part.choices.forEach(function (c) { var o = el('option', '', c.label); o.value = c.id; sel.appendChild(o); });
+      sel.value = part.choice || part.choices[0].id;
+      part.choice = sel.value;
+      sel.setAttribute('aria-label', 'Format for ' + part.title);
+      sel.onchange = function () { part.choice = sel.value; if (part.remember) { opts[part.remember] = sel.value; save(); } };
+      li.appendChild(sel);
+    } else li.appendChild(el('span'));
+    var add = el('button', 'iconbtn add');
+    add.title = 'Add to Put together'; add.setAttribute('aria-label', 'Add ' + part.title + ' to Put together');
+    add.appendChild(icon('plus'));
+    add.disabled = !part.tray;
+    add.onclick = function () { if (part.tray) part.tray(); };
+    li.appendChild(add);
+    return li;
+  }
+  var CONTAINERS = { 'matroska,webm': 'Matroska', 'mov,mp4,m4a,3gp,3g2,mj2': 'MP4 / QuickTime', avi: 'AVI', wav: 'WAV', mp3: 'MP3', flac: 'FLAC', ogg: 'Ogg', mpegts: 'MPEG transport stream', mpeg: 'MPEG program stream', flv: 'Flash video', asf: 'Windows Media', aiff: 'AIFF', webvtt: 'WebVTT subtitles', srt: 'SRT subtitles', ass: 'ASS subtitles', aac: 'AAC (ADTS)', w64: 'Wave64', caf: 'Core Audio', ape: "Monkey's Audio", wv: 'WavPack', tta: 'TTA', nut: 'NUT', mxf: 'MXF', ivf: 'IVF', h264: 'Bare H.264', hevc: 'Bare HEVC', sup: 'Blu-ray subtitles (.sup)' };
+  function containerName(c, ext) {
+    if (c === 'matroska,webm') return ext === 'webm' ? 'WebM' : ext === 'mka' ? 'Matroska sound' : ext === 'mks' ? 'Matroska subtitles' : 'Matroska';
+    if (c === 'mov,mp4,m4a,3gp,3g2,mj2') return ext === 'mov' ? 'QuickTime' : ext === 'm4a' ? 'MP4 sound (.m4a)' : /^3g/.test(ext) ? '3GP' : 'MP4';
+    return CONTAINERS[c] || c;
+  }
+  function mediaView(f, c) {
+    var info = f.info, dl = el('dl', 'info'), b = f.bmmf;
+    var add = function (k, v) { if (!v) return; dl.appendChild(el('dt', '', k)); dl.appendChild(el('dd', '', v)); };
+    add('Title', (b && b.title) || info.metadata.title);
+    add('Kind', b ? 'Blood Media Multi File (' + b.kind + '), version ' + b.version + (b.complete ? '' : ' — not finished (a recording that stopped): everything up to there is readable') : containerName(info.container, f.ext));
+    add('Length', fmtTime(info.duration));
+    Object.keys(info.metadata).forEach(function (k) { if (!/^(title|encoder|major_brand|minor_version|compatible_brands|creation_time|ENCODER)$/i.test(k)) add(k, info.metadata[k]); });
+    if (dl.children.length) c.appendChild(dl);
+    var parts = f.parts = [];
+    info.streams.forEach(function (s) {
+      if (s.type === 'attachment') return;
+      var t = streamText(s), flags = Object.keys(s.disposition).filter(function (k) { return k !== 'attachedPic'; }).map(function (k) { return k.replace(/[A-Z]/g, function (x) { return ' ' + x.toLowerCase(); }); });
+      parts.push({ kind: 'stream', s: s, title: t.title, detail: t.detail, flags: flags, icon: s.type === 'video' ? (s.cover ? 'pic' : 'film') : s.type === 'audio' ? 'sound' : s.type === 'subtitle' ? 'subs' : 'file',
+        choices: Md.choices(s), on: true, tray: s.cover ? null : function () { addTrack(f, s); } });
+    });
+    var atts = f.mk && f.mk.attachments && f.mk.attachments.length ? f.mk.attachments.map(function (a, i) { return { a: a, i: i }; }) : info.streams.filter(function (s) { return s.type === 'attachment'; }).map(function (s) { return { s: s }; });
+    atts.forEach(function (x) {
+      var name = x.a ? x.a.name : x.s.filename, mime = x.a ? x.a.mime : x.s.mimetype;
+      parts.push({ kind: 'attachment', att: x, name: name, mime: mime, title: (FONT.test(name) || /font/.test(mime || '') ? 'Font: ' : 'Attachment: ') + name, detail: mime + (x.a && x.a.size ? ' · ' + kb(x.a.size) : ''),
+        icon: FONT.test(name) || /font/.test(mime || '') ? 'font' : /^image\//.test(mime || '') ? 'pic' : 'file', choices: [{ id: 'file', label: 'The file as it is' }], on: true,
+        tray: function () { addToTray({ kind: 'attachment', file: f, name: name, mime: mime, att: x }); } });
+    });
+    if (b && b.poster) parts.push({ kind: 'poster', title: 'Poster picture', detail: kb(b.poster.size), icon: 'pic', choices: [{ id: 'pic', label: 'The picture as it is' }], on: true });
+    if (info.chapters.length) parts.push({ kind: 'chapters', title: 'Chapters (' + info.chapters.length + ')', detail: info.chapters.slice(0, 4).map(function (x) { return x.title || fmtTime(x.start); }).join(' · ') + (info.chapters.length > 4 ? ' …' : ''), icon: 'list',
+      choices: [{ id: 'ogm', label: 'Text (.txt, OGM style)' }, { id: 'xml', label: 'Matroska chapters (.xml)' }, { id: 'ffmetadata', label: 'FFmpeg metadata (.txt)' }, { id: 'cue', label: 'Cue sheet (.cue)' }, { id: 'json', label: 'JSON' }],
+      choice: opts.chapters, remember: 'chapters', on: true, tray: function () { chaptersFrom = files.indexOf(f); fillChapters(); openTray(); toast('The new file gets the chapters of ' + f.name); } });
+    var tagKeys = Object.keys(info.metadata);
+    if (tagKeys.length || info.streams.some(function (s) { return Object.keys(s.metadata).length; })) parts.push({ kind: 'tags', title: 'Tags and information', detail: tagKeys.slice(0, 5).join(', '), icon: 'list',
+      choices: [{ id: 'json', label: 'JSON (.json)' }, { id: 'txt', label: 'Text (.txt)' }], choice: opts.tags, remember: 'tags', on: false });
+    var ul = el('ul', 'parts');
+    parts.forEach(function (p) { ul.appendChild(partRow(f, p)); });
+    c.appendChild(ul);
+    var acts = el('div', 'actions');
+    var go = el('button', 'bf-btn primary');
+    go.appendChild(icon('out')); go.appendChild(el('span', '', 'Take out the ticked parts'));
+    go.setAttribute('data-busy', '1');
+    go.onclick = function () { takeOut(f, parts.filter(function (p) { return p.on; })); };
+    var addAll = el('button', 'bf-btn');
+    addAll.appendChild(icon('plus')); addAll.appendChild(el('span', '', 'Add every track to Put together'));
+    addAll.onclick = function () {
+      info.streams.forEach(function (s) { if ((s.type === 'video' && !s.cover) || s.type === 'audio' || s.type === 'subtitle') addTrack(f, s, true); });
+      parts.forEach(function (p) { if (p.kind === 'attachment' && p.tray) addToTray({ kind: 'attachment', file: f, name: p.name, mime: p.mime, att: p.att }, true); });
+      // and its chapters, unless chapters of another file were chosen
+      if (info.chapters.length && chaptersFrom < 0) { chaptersFrom = files.indexOf(f); fillChapters(); }
+      openTray();
+    };
+    acts.appendChild(go); acts.appendChild(addAll);
+    c.appendChild(acts);
+  }
+
+  // ------------------------------------------------------------------ taking parts out
+  function partName(f, p) {
+    var b = baseName(f.name);
+    if (p.kind === 'attachment') return safe(p.name);
+    if (p.kind === 'poster') return b + '.poster.' + ({ 'image/jpeg': 'jpg', 'image/webp': 'webp' }[f.bmmfPosterMime] || 'png');
+    if (p.kind === 'chapters') return b + '.chapters.' + ({ xml: 'xml', cue: 'cue', json: 'json' }[p.choice] || 'txt');
+    if (p.kind === 'tags') return b + '.tags.' + p.choice;
+    var s = p.s, ch = Md.choices(s).filter(function (x) { return x.id === p.choice; })[0];
+    var what = s.type === 'video' ? (s.cover ? 'cover' : 'video') : s.type === 'audio' ? 'sound' : s.type === 'subtitle' ? 'subtitles' : 'part';
+    var same = f.info.streams.filter(function (x) { return x.type === s.type; }).length > 1;
+    return b + '.' + what + (same ? '-' + (s.index + 1) : '') + (s.language ? '-' + s.language : '') + (s.title && same ? '-' + safe(s.title).slice(0, 30) : '') + '.' + (ch ? ch.ext : 'bin');
+  }
+  function partBlob(f, p) {
+    if (p.kind === 'chapters') return Promise.resolve(new Blob([Md.chaptersAs(Object.assign({ name: f.name }, f.info), p.choice)], { type: 'text/plain' }));
+    if (p.kind === 'tags') {
+      var all = { file: f.info.metadata, chapters: f.info.chapters, streams: f.info.streams.map(function (s) { return { index: s.index, type: s.type, codec: s.codec, language: s.language, title: s.title, disposition: s.disposition, metadata: s.metadata }; }) };
+      var text = p.choice === 'json' ? JSON.stringify(all, null, 2) : Object.keys(f.info.metadata).map(function (k) { return k + ': ' + f.info.metadata[k]; }).join('\n');
+      return Promise.resolve(new Blob([text + '\n'], { type: 'text/plain' }));
+    }
+    if (p.kind === 'poster') return BM.poster(readerOf(f), f.bmmf).then(function (x) { f.bmmfPosterMime = x.mime; return new Blob([x.data], { type: x.mime }); });
+    if (p.kind === 'attachment') return attachmentBytes(f, p.att).then(function (d) { return new Blob([d], { type: p.mime }); });
+    var out = 'out.' + (Md.choices(p.s).filter(function (x) { return x.id === p.choice; })[0] || { ext: 'bin' }).ext, fl = {};
+    fl[f.ffName] = f.ffInput;
+    return E.run(Md.extract(p.s, p.choice, f.ffName, out), fl, { read: [out], duration: f.info.duration, onProgress: function (x) { status('Taking out ' + p.title + (x >= 0 ? ' · ' + Math.round(x * 100) + '%' : '')); } }).then(function (r) {
+      var b = r.files[out];
+      if (r.code !== 0 || !b || !b.length) throw new Error(p.title + ': ' + (E.lastError(r.log) || 'FFmpeg could not take it out'));
+      if (p.choice === 'txt') return new Blob([Md.srtToText(new TextDecoder().decode(b))], { type: 'text/plain' });
+      return new Blob([b]);
+    });
+  }
+  function attachmentBytes(f, x) {
+    if (x.a && x.a.data) return Promise.resolve(x.a.data);
+    if (x.a && x.a.bmmf !== undefined) return BM.attachment(readerOf(f), f.bmmf, x.a.bmmf);
+    // FFmpeg writes attachments it knows of with -dump_attachment
+    var fl = {}, out = 'att.bin';
+    fl[f.ffName] = f.ffInput;
+    return E.run(['-hide_banner', '-dump_attachment:' + x.s.index, out, '-i', f.ffName], fl, { read: [out] }).then(function (r) {
+      if (!r.files[out]) throw new Error('The attachment could not be read');
+      return r.files[out];
+    });
+  }
+  function saveBlobs(list, zipName) {
+    if (!list.length) return Promise.resolve();
+    var one = list.length === 1;
+    var p = one ? Promise.resolve({ name: list[0].name, blob: list[0].blob }) : A.zip(list.map(function (x) { return { path: x.name, data: x.blob }; })).then(function (z) { return { name: zipName, blob: z }; });
+    return p.then(function (o) { return saveable(o.blob).then(function (data) { return BloodFlow.files.saveAs(data, { name: o.name, types: [{ name: one ? 'File' : 'ZIP archive', extensions: [extOf(o.name) || 'bin'] }] }); }); })
+      .then(function (d) { if (d) toast('Saved ' + d.name); status(d ? 'Saved ' + d.name : 'Not saved'); });
+  }
+  function saveable(blob) {
+    var v = '0';
+    try { v = (BloodFlow.app && BloodFlow.app().version) || '0'; } catch (e) { /* unknown */ }
+    var p = v.split('.').map(Number), old = BloodFlow.inApp && (p[0] < 1 || (p[0] === 1 && (p[1] < 2 || (p[1] === 2 && (p[2] || 0) < 1))));
+    return old ? blob.arrayBuffer() : Promise.resolve(blob);
+  }
+  function takeOut(f, parts) {
+    if (busy || !parts.length) { if (!parts.length) toast('Tick the parts to take out'); return; }
+    setBusy(true); stopped = false;
+    var out = [], k = 0;
+    parts.reduce(function (p, part) {
+      return p.then(function () {
+        if (stopped) return;
+        status('Taking out ' + part.title + ' (' + (++k) + ' of ' + parts.length + ')');
+        return partBlob(f, part).then(function (b) { out.push({ name: partName(f, part), blob: b }); });
+      });
+    }, Promise.resolve()).then(function () {
+      setBusy(false);
+      if (stopped) { status('Stopped'); return; }
+      var used = {};
+      out.forEach(function (o) { var n = o.name, i = 2; while (used[n]) n = o.name.replace(/(\.[^.]+)$/, ' (' + i++ + ')$1'); used[n] = 1; o.name = n; });
+      return saveBlobs(out, baseName(f.name) + ' (parts).zip');
+    }).catch(function (e) { setBusy(false); toast(e.message || String(e), true); status(e.message || String(e)); });
+  }
+
+  // ------------------------------------------------------------------ archives
+  var ROW = 34;
+  var MIME_EXT = { 'text/html': 'html', 'text/css': 'css', 'application/javascript': 'js', 'text/javascript': 'js', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/svg+xml': 'svg', 'image/gif': 'gif', 'application/pdf': 'pdf', 'text/plain': 'txt', 'application/json': 'json', 'font/woff2': 'woff2', 'audio/mpeg': 'mp3', 'video/webm': 'webm', 'video/mp4': 'mp4' };
+  function entryName(a, e) {
+    var p = e.path;
+    if (a.kind === 'zim' && e.mime && MIME_EXT[e.mime] && !new RegExp('\\.' + MIME_EXT[e.mime] + '$', 'i').test(p)) p += '.' + MIME_EXT[e.mime];
+    return p.split('/').map(safe).join('/');
+  }
+  function archiveView(f, c) {
+    var a = f.archive, dl = el('dl', 'info'), add = function (k, v) { if (v) { dl.appendChild(el('dt', '', k)); dl.appendChild(el('dd', '', String(v))); } };
+    if (a.kind === 'zim') {
+      add('Library', a.info.title); add('About', a.info.description); add('Language', a.info.language); add('Made by', a.info.creator); add('Published by', a.info.publisher); add('Date', a.info.date);
+      add('Entries', a.count.toLocaleString()); add('ZIM version', a.info.version);
+    } else {
+      add('Entries', a.count.toLocaleString());
+      add('Unpacked', kb(a.entries.reduce(function (t, e) { return t + (e.size || 0); }, 0)));
+      var bad = a.entries.filter(function (e) { return e.note; }).length;
+      if (bad) add('Cannot be read here', bad + ' (' + a.entries.filter(function (e) { return e.note; })[0].note + ')');
+    }
+    c.appendChild(dl);
+    var sr = el('div', 'searchrow'), q = document.createElement('input');
+    q.type = 'search'; q.className = 'search'; q.placeholder = a.kind === 'zim' ? 'Find by title, name or path' : 'Find by name';
+    q.setAttribute('aria-label', 'Find entries');
+    sr.appendChild(q);
+    var selInfo = el('span', 'muted small');
+    sr.appendChild(selInfo);
+    c.appendChild(sr);
+    var rows = el('div', 'rows');
+    c.appendChild(rows);
+    var acts = el('div', 'actions');
+    var outSel = el('button', 'bf-btn primary'); outSel.appendChild(icon('out')); outSel.appendChild(el('span', '', 'Take out the ticked entries')); outSel.setAttribute('data-busy', '1');
+    var outAll = el('button', 'bf-btn'); outAll.appendChild(icon('out')); outAll.appendChild(el('span', '', a.kind === 'zim' ? 'Take out everything shown' : 'Take out everything (.zip)')); outAll.setAttribute('data-busy', '1');
+    acts.appendChild(outSel); acts.appendChild(outAll);
+    if (a.kind !== 'zim') {
+      var re = el('button', 'bf-btn'); re.appendChild(icon('box')); re.appendChild(el('span', '', 'Pack again as TAR')); re.setAttribute('data-busy', '1');
+      re.onclick = function () { packAll(f, 'tar'); };
+      acts.appendChild(re);
+    }
+    c.appendChild(acts);
+    // the entries shown: all of them (in pages for ZIM) or what the search found
+    var shown = { list: null, total: a.count }, pages = {};
+    function getRows(from, n) {
+      if (shown.list) return Promise.resolve(shown.list.slice(from, from + n));
+      var p0 = Math.floor(from / 200), p1 = Math.floor((from + n - 1) / 200), need = [];
+      for (var p = p0; p <= p1; p++) if (!pages[p]) need.push(p);
+      return Promise.all(need.map(function (p) { return a.list(p * 200, 200).then(function (l) { pages[p] = l; }); })).then(function () {
+        var out = [];
+        for (var i = from; i < Math.min(from + n, shown.total); i++) { var pg = pages[Math.floor(i / 200)]; if (pg) out.push(pg[i % 200]); }
+        return out;
+      });
+    }
+    function counts() { selInfo.textContent = f.sel.size ? f.sel.size.toLocaleString() + ' ticked' : ''; }
+    var drawTimer = 0;
+    function drawRows() {
+      var view = $('view'), top = Math.max(0, view.scrollTop - rows.offsetTop), h = view.clientHeight;
+      var first = Math.max(0, Math.floor(top / ROW) - 5), n = Math.ceil(h / ROW) + 10;
+      rows.style.height = Math.max(ROW, shown.total * ROW) + 'px';
+      getRows(first, n).then(function (list) {
+        rows.textContent = '';
+        list.forEach(function (e, k) {
+          if (!e) return;
+          var r = el('div', 'row' + (e.dir ? ' dir' : ''));
+          r.style.top = (first + k) * ROW + 'px';
+          var cb = document.createElement('input');
+          cb.type = 'checkbox'; cb.checked = f.sel.has(e.index); cb.disabled = !!(e.dir || e.note); cb.setAttribute('aria-label', 'Tick ' + e.path);
+          cb.onchange = function () { if (cb.checked) f.sel.add(e.index); else f.sel.delete(e.index); counts(); };
+          r.appendChild(cb);
+          var p = el('div', 'p', e.path + (e.link ? ' → ' + e.link : '') + (e.title && e.title !== e.url && a.kind === 'zim' ? ' — ' + e.title : ''));
+          p.title = e.path;
+          r.appendChild(p);
+          r.appendChild(el('div', 's' + (e.note ? ' note' : ''), e.note ? e.note : e.redirect !== undefined ? 'redirect' : e.dir || e.size === undefined ? '' : kb(e.size)));
+          r.appendChild(el('div', 'm', e.time ? new Date(e.time).toLocaleDateString() : e.redirect === undefined ? (e.mime || '') : ''));
+          rows.appendChild(r);
+        });
+      });
+    }
+    $('view').onscroll = function () { clearTimeout(drawTimer); drawTimer = setTimeout(drawRows, 30); };
+    var qt = 0;
+    q.oninput = function () {
+      clearTimeout(qt);
+      qt = setTimeout(function () {
+        var v = q.value.trim();
+        if (!v) { shown.list = null; shown.total = a.count; drawRows(); return; }
+        a.search(v, 5000).then(function (l) { shown.list = l; shown.total = l.length; drawRows(); });
+      }, 200);
+    };
+    outSel.onclick = function () { extractEntries(f, Array.from(f.sel)); };
+    outAll.onclick = function () {
+      if (shown.list) { extractEntries(f, shown.list.filter(function (e) { return !e.dir && !e.note; }).map(function (e) { return e.index; })); return; }
+      if (a.kind === 'zim' && a.count > 20000 && !confirm('This library has ' + a.count.toLocaleString() + ' entries. Taking out everything makes a very large .zip and takes a long time. Go on?')) return;
+      var idx = [];
+      for (var i = 0; i < a.count; i++) idx.push(i);
+      extractEntries(f, idx);
+    };
+    counts();
+    setTimeout(drawRows, 0);
+  }
+  function entriesAt(a, idx) {
+    if (a.entries) return Promise.resolve(idx.map(function (i) { return a.entries[i]; }));
+    // ZIM: in runs of neighbours
+    idx = idx.slice().sort(function (x, y) { return x - y; });
+    var out = [], i = 0;
+    function next() {
+      if (i >= idx.length) return Promise.resolve(out);
+      var s = idx[i], e = s;
+      while (i + 1 < idx.length && idx[i + 1] === e + 1 && e - s < 199) { i++; e++; }
+      i++;
+      return a.list(s, e - s + 1).then(function (l) { out = out.concat(l); return next(); });
+    }
+    return next();
+  }
+  function extractEntries(f, idx) {
+    if (busy) return;
+    if (!idx.length) { toast('Tick the entries to take out'); return; }
+    var a = f.archive;
+    setBusy(true); stopped = false;
+    entriesAt(a, idx).then(function (list) {
+      list = list.filter(function (e) { return e && !e.dir && !e.note && !(a.kind === 'zim' && e.redirect !== undefined && list.length > 1); });
+      var out = [], k = 0;
+      return list.reduce(function (p, e) {
+        return p.then(function () {
+          if (stopped) return;
+          if (++k % 25 === 0 || list.length < 50) status('Taking out ' + k.toLocaleString() + ' of ' + list.length.toLocaleString() + ': ' + e.path);
+          return a.read(e).then(function (d) { out.push({ name: entryName(a, e), blob: new Blob([d], { type: e.mime || '' }), time: e.time }); });
+        });
+      }, Promise.resolve()).then(function () {
+        setBusy(false);
+        if (stopped) { status('Stopped'); return; }
+        if (out.length === 1) out[0].name = out[0].name.split('/').pop();
+        return saveBlobs(out, baseName(f.name) + ' (taken out).zip');
+      });
+    }).catch(function (e) { setBusy(false); toast(e.message || String(e), true); status(e.message || String(e)); });
+  }
+  function packAll(f, kind) {
+    if (busy) return;
+    var a = f.archive;
+    setBusy(true);
+    var list = a.entries.filter(function (e) { return !e.note && !e.link; }), files0 = [];
+    list.reduce(function (p, e) {
+      return p.then(function () { if (e.dir) { files0.push({ path: e.path.replace(/\/?$/, '/'), data: new Uint8Array(0), dir: true, time: e.time }); return; } return a.read(e).then(function (d) { files0.push({ path: e.path, data: d, time: e.time }); }); });
+    }, Promise.resolve()).then(function () {
+      return kind === 'tar' ? A.tar(files0.filter(function (x) { return !x.dir || true; })) : A.zip(files0.filter(function (x) { return !x.dir; }));
+    }).then(function (blob) {
+      setBusy(false);
+      return saveBlobs([{ name: baseName(f.name).replace(/\.tar$/i, '') + '.' + kind, blob: blob }]);
+    }).catch(function (e) { setBusy(false); toast(e.message || String(e), true); });
+  }
+
+  // ------------------------------------------------------------------ putting together
+  function save() { if (root.BloodFlow && BloodFlow.storage) BloodFlow.storage.set('options', opts).catch(function () { /* not kept */ }); }
+  function addTrack(f, s, quiet) {
+    if (tray.some(function (t) { return t.kind === 'track' && t.file === f && t.stream === s; })) { if (!quiet) toast('That part is in Put together already'); return; }
+    var d = s.disposition || {};
+    addToTray({ kind: 'track', file: f, stream: s, title: s.title || '', language: s.language || '', delay: 0,
+      flags: { default: !!d.default, forced: !!d.forced, comment: !!d.comment, hearingImpaired: !!d.hearingImpaired, visualImpaired: !!d.visualImpaired, original: !!d.original, lyrics: !!d.lyrics } }, quiet);
+  }
+  function addToTray(item, quiet) {
+    if (item.kind === 'attachment' && tray.some(function (t) { return t.kind === 'attachment' && t.file === item.file && t.name === item.name; })) { if (!quiet) toast('That part is in Put together already'); return; }
+    tray.push(item);
+    drawTray();
+    if (!quiet) { openTray(); toast('Added to Put together'); }
+  }
+  function openTray() { $('tray').hidden = false; $('btn-tray').setAttribute('aria-pressed', 'true'); }
+  function fillChapters() {
+    var sel = $('t-chapters'), v = String(chaptersFrom);
+    sel.textContent = '';
+    var none = el('option', '', 'None'); none.value = '-1'; sel.appendChild(none);
+    files.forEach(function (f, i) { if (f.kind === 'media' && f.info.chapters.length) { var o = el('option', '', f.name + ' (' + f.info.chapters.length + ')'); o.value = String(i); sel.appendChild(o); } });
+    sel.value = v;
+    if (sel.value !== v) { sel.value = '-1'; chaptersFrom = -1; }
+  }
+  function trayButtons() { $('btn-merge').disabled = busy || !tray.some(function (t) { return t.kind === 'track'; }); }
+  function drawTray() {
+    var ol = $('tray-list');
+    ol.textContent = '';
+    $('tray-count').hidden = !tray.length;
+    $('tray-count').textContent = String(tray.length);
+    $('tray-hint').hidden = tray.length > 0;
+    tray.forEach(function (t, i) {
+      var li = el('li', 'titem'), top = el('div', 'top2');
+      var name = t.kind === 'track' ? streamText(t.stream).title + ' — ' + t.file.name : (/font/.test(t.mime || '') || FONT.test(t.name) ? 'Font: ' : 'Attachment: ') + t.name;
+      top.appendChild(icon(t.kind === 'track' ? (t.stream.type === 'video' ? 'film' : t.stream.type === 'audio' ? 'sound' : 'subs') : 'font'));
+      top.appendChild(el('span', 't', name));
+      [['up', -1], ['down', 1]].forEach(function (d) {
+        var b = el('button', 'iconbtn'); b.title = d[0] === 'up' ? 'Earlier' : 'Later'; b.appendChild(icon(d[0]));
+        b.disabled = (d[1] < 0 && !i) || (d[1] > 0 && i === tray.length - 1);
+        b.onclick = function () { var j = i + d[1]; var x = tray[i]; tray[i] = tray[j]; tray[j] = x; drawTray(); };
+        top.appendChild(b);
+      });
+      var rm = el('button', 'iconbtn'); rm.title = 'Remove'; rm.appendChild(icon('x'));
+      rm.onclick = function () { tray.splice(i, 1); drawTray(); };
+      top.appendChild(rm);
+      li.appendChild(top);
+      if (t.kind === 'track') {
+        var g = el('div', 'grid');
+        var ti = document.createElement('input'); ti.type = 'text'; ti.value = t.title; ti.placeholder = 'Name'; ti.setAttribute('aria-label', 'Name of the track');
+        ti.oninput = function () { t.title = ti.value; };
+        var la = document.createElement('input'); la.type = 'text'; la.value = t.language; la.placeholder = 'Language'; la.setAttribute('aria-label', 'Language (eng, deu, jpn …)'); la.maxLength = 12;
+        la.oninput = function () { t.language = la.value.trim(); };
+        g.appendChild(ti); g.appendChild(la);
+        li.appendChild(g);
+        var ch = el('div', 'checks'), FL = [['default', 'Default'], ['forced', 'Forced'], ['comment', 'Commentary'], ['hearingImpaired', 'For the hard of hearing'], ['visualImpaired', 'Audio description'], ['original', 'Original language']];
+        var asB = $('t-format').value === 'bmmf';
+        // roles only a .bmmf keeps: subtitles that are a song's words, the part of the music a sound track is
+        if (asB && t.stream.type === 'subtitle') FL.push(['lyrics', 'Lyrics']);
+        FL.forEach(function (x) {
+          var l = el('label'), cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!t.flags[x[0]];
+          cb.onchange = function () { t.flags[x[0]] = cb.checked; };
+          l.appendChild(cb); l.appendChild(document.createTextNode(x[1])); ch.appendChild(l);
+        });
+        var dl = el('label'), dv = document.createElement('input');
+        dv.type = 'text'; dv.inputMode = 'decimal'; dv.value = t.delay ? String(t.delay) : ''; dv.placeholder = '0'; dv.style.width = '4rem';
+        dv.onchange = function () { var v = parseFloat(dv.value.replace(',', '.')); t.delay = isFinite(v) ? v : 0; };
+        dl.appendChild(document.createTextNode('Delay (s) ')); dl.appendChild(dv); ch.appendChild(dl);
+        if (asB && t.stream.type === 'audio') {
+          var sl = el('label'), ss = document.createElement('select');
+          [['', 'All of it'], ['vocals', 'Vocals'], ['instrumental', 'Instrumental'], ['drums', 'Drums'], ['bass', 'Bass'], ['other', 'Another part']].forEach(function (o) {
+            var op = el('option', '', o[1]); op.value = o[0]; ss.appendChild(op);
+          });
+          ss.value = t.stem || ''; ss.setAttribute('aria-label', 'Which part of the music this is');
+          ss.onchange = function () { t.stem = ss.value; };
+          sl.appendChild(document.createTextNode('Music part ')); sl.appendChild(ss); ch.appendChild(sl);
+        }
+        li.appendChild(ch);
+      }
+      ol.appendChild(li);
+    });
+    formatNote();
+    trayButtons();
+  }
+  function formatNote() {
+    var f = $('t-format').value, n = '';
+    if (f === 'bmmf') n = 'Everything is kept exactly; uncompressed or lossless pictures and sound are packed as small as they can be without losing anything. Fonts, chapters, names and languages are kept.';
+    if (f === 'mp4' || f === 'mov') n = 'Subtitles become MP4 text subtitles; fonts are left out.';
+    if (f === 'webm') n = 'Only VP8, VP9 or AV1 video and Opus or Vorbis sound can go in; subtitles become WebVTT; fonts are left out.';
+    if (f === 'mkv') n = 'Every kind of part fits: several sound and subtitle tracks, fonts, chapters.';
+    $('t-format-note').textContent = n;
+  }
+  function merge() {
+    if (busy) return;
+    var tracks = tray.filter(function (t) { return t.kind === 'track'; });
+    if (!tracks.length) { toast('Add at least one video, sound or subtitle track'); return; }
+    var format = $('t-format').value, inputs = [], ffFiles = {}, infos = [];
+    function inputOf(f) { var i = inputs.indexOf(f.ffName); if (i < 0) { inputs.push(f.ffName); ffFiles[f.ffName] = f.ffInput; infos.push(f.info); i = inputs.length - 1; } return i; }
+    var plan = { inputs: inputs, container: format === 'bmmf' ? 'mkv' : format, out: 'out.' + (format === 'bmmf' ? 'mkv' : format), title: $('t-title').value.trim() || undefined,
+      tracks: tracks.map(function (t) { return { input: inputOf(t.file), stream: t.stream.index, type: t.stream.type, codec: t.stream.codec, title: t.title, language: t.language, flags: t.flags, delay: t.delay, stem: t.stem || '' }; }),
+      attachments: [], chaptersFrom: chaptersFrom >= 0 && files[chaptersFrom] ? inputOf(files[chaptersFrom]) : -1, metadataFrom: inputOf(tracks[0].file) };
+    // players start with the default tracks: when none of a kind is marked, the first video and the first sound are
+    ['video', 'audio'].forEach(function (type) {
+      var list = plan.tracks.filter(function (t) { return t.type === type; });
+      if (list.length && !list.some(function (t) { return t.flags.default; })) list[0].flags = Object.assign({}, list[0].flags, { default: true });
+    });
+    var res = $('t-result');
+    res.className = 'result'; res.textContent = '';
+    var prog = el('progress'); prog.max = 1; res.appendChild(prog);
+    var line = el('div', 'muted', 'Getting the parts ready');
+    res.appendChild(line);
+    setBusy(true); stopped = false;
+    var atts = tray.filter(function (t) { return t.kind === 'attachment'; });
+    atts.reduce(function (p, t, k) {
+      return p.then(function () {
+        var bytes = t.att ? attachmentBytes(t.file, t.att) : Src.bytes(t.file.src);
+        return bytes.then(function (d) { var n = 'att' + k + '.' + (extOf(t.name) || 'bin'); ffFiles[n] = d instanceof Uint8Array ? d : new Uint8Array(d); plan.attachments.push({ name: n, filename: t.name, mime: t.mime || 'application/octet-stream' }); });
+      });
+    }, Promise.resolve()).then(function () {
+      var dur = Math.max.apply(null, tracks.map(function (t) { return t.file.info.duration || 0; }));
+      var onProgress = function (x) { if (x >= 0) prog.value = x; else prog.removeAttribute('value'); };
+      if (format === 'bmmf') {
+        var roles = {};
+        plan.tracks.forEach(function (t, k) {
+          var r = {};
+          if (t.type === 'subtitle' && t.flags.lyrics) r.lyrics = true;
+          if (t.type === 'audio' && t.stem) r.stem = t.stem;
+          if (Object.keys(r).length) roles[k] = r;
+        });
+        return Mk.bmmf({ engine: E, inputs: ffFiles, plan: plan, infos: infos, roles: roles, duration: dur, onProgress: onProgress, onStage: function (t) { line.textContent = t; status(t); } }).then(function (r) {
+          return { blob: new Blob([r.bytes], { type: 'application/x-bmmf' }), name: (plan.title ? safe(plan.title) : baseName(tracks[0].file.name)) + '.bmmf', report: r.report };
+        });
+      }
+      var m = Md.merge(plan);
+      line.textContent = 'Putting the parts together';
+      return E.run(m.args, ffFiles, { read: [m.out], duration: dur, onProgress: onProgress }).then(function (r) {
+        var b = r.files[m.out];
+        if (r.code !== 0 || !b || !b.length) throw new Error(E.lastError(r.log) || 'FFmpeg could not put these parts together');
+        var report = [];
+        if (atts.length && format !== 'mkv') report.push('Fonts and other attachments are left out: ' + format.toUpperCase() + ' cannot hold them');
+        return { blob: new Blob([b]), name: (plan.title ? safe(plan.title) : baseName(tracks[0].file.name)) + ' (together).' + format, report: report };
+      });
+    }).then(function (o) {
+      setBusy(false);
+      res.textContent = '';
+      res.className = 'result ok';
+      res.appendChild(el('div', '', '→ ' + o.name + ' · ' + kb(o.blob.size)));
+      if (o.report.length) { var ul = el('ul'); o.report.forEach(function (t) { ul.appendChild(el('li', '', t)); }); res.appendChild(ul); }
+      var sv = el('button', 'bf-btn'); sv.appendChild(icon('out')); sv.appendChild(el('span', '', 'Save'));
+      sv.onclick = function () { saveBlobs([{ name: o.name, blob: o.blob }]); };
+      res.appendChild(sv);
+      status('Ready: ' + o.name);
+      lastResult = o;
+    }).catch(function (e) {
+      setBusy(false);
+      res.className = 'result bad';
+      res.textContent = stopped ? 'Stopped' : 'Not put together: ' + (e.message || e);
+    });
+  }
+  var lastResult = null;
+
+  // ------------------------------------------------------------------ start
+  function addDocs(docs) { return (docs || []).reduce(function (p, d) { return p.then(function () { return addSource(Src.ofDoc(d)); }); }, Promise.resolve()); }
+  function addFiles(list) { return Array.prototype.reduce.call(list || [], function (p, f) { return p.then(function () { return addSource(Src.ofFile(f)); }); }, Promise.resolve()); }
+  function setup() {
+    $('btn-add').onclick = function () { BloodFlow.files.pick({ accept: ACCEPT, multiple: true, title: 'Files to take apart' }).then(addDocs).catch(function (e) { toast(e.message || String(e), true); }); };
+    $('btn-stop').onclick = function () { stopped = true; E.cancel(); status('Stopped'); };
+    $('btn-tray').onclick = function () { var open = $('tray').hidden; $('tray').hidden = !open; $('btn-tray').setAttribute('aria-pressed', String(open)); };
+    $('tray-close').onclick = function () { $('tray').hidden = true; $('btn-tray').setAttribute('aria-pressed', 'false'); };
+    $('t-format').value = opts.format;
+    $('t-format').onchange = function () { opts.format = this.value; save(); drawTray(); };
+    $('t-chapters').onchange = function () { chaptersFrom = +this.value; };
+    $('btn-merge').onclick = merge;
+    var drop = $('drop');
+    drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('drop'); });
+    drop.addEventListener('dragleave', function () { drop.classList.remove('drop'); });
+    drop.addEventListener('drop', function (e) { e.preventDefault(); drop.classList.remove('drop'); addFiles(e.dataTransfer && e.dataTransfer.files); });
+    if (BloodFlow.files && BloodFlow.files.onOpen) BloodFlow.files.onOpen(addDocs);
+    drawTray(); formatNote();
+  }
+  root.__bloodextractor = { files: function () { return files; }, tray: function () { return tray; }, add: function (name, bytes) { return addSource(Src.ofBytes(name, bytes)); }, addFiles: addFiles,
+    select: function (i) { select(files[i]); }, takeOut: takeOut, merge: merge, busy: function () { return busy; }, result: function () { return lastResult; }, version: VERSION };
+
+  BloodFlow.ready().then(function () {
+    return Promise.resolve(BloodFlow.storage.get('options', null)).then(function (o) { if (o) Object.assign(opts, o); });
+  }).catch(function () { /* defaults */ }).then(setup);
+})(typeof self !== 'undefined' ? self : this);

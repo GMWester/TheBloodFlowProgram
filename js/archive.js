@@ -273,6 +273,66 @@
             });
           });
         }
+        /** Where blob bi of cluster ci lies in the file, when the cluster is not compressed (else null). */
+        function blobSpan(ci, bi) {
+          return clusterBounds(ci).then(function (cb) {
+            return rd.read(cb.start, cb.start + 1).then(function (f) {
+              var comp = f[0] & 15, ext = (f[0] & 16) ? 8 : 4;
+              if (comp !== 0 && comp !== 1) return null;
+              return rd.read(cb.start + 1 + bi * ext, cb.start + 1 + (bi + 2) * ext).then(function (ob) {
+                var a = ext === 8 ? le64(ob, 0) : le32(ob, 0), b2 = ext === 8 ? le64(ob, 8) : le32(ob, 4);
+                return { start: cb.start + 1 + a, end: cb.start + 1 + b2 };
+              });
+            });
+          });
+        }
+        // titles: libraries since ZIM 6.1 list their articles by title in X/listing/titleOrdered/v1,
+        // older ones list every entry by namespace and title from the header
+        var titleList = null;
+        function titles() {
+          if (titleList) return titleList;
+          titleList = arch.find('X/listing/titleOrdered/v1').then(function (e) {
+            if (!e || e.cluster === undefined) return null;
+            return blobSpan(e.cluster, e.blob).then(function (sp) {
+              if (sp) return { count: (sp.end - sp.start) / 4, at: sp.start, ns: false };
+              return read(e).then(function (b) { return { count: b.length / 4, mem: b, ns: false }; });
+            });
+          }).then(function (t) {
+            if (t) return t;
+            if (Z.titlePtr > 0 && Z.titlePtr + Z.count * 4 <= rd.size) return { count: Z.count, at: Z.titlePtr, ns: true };
+            return null;
+          }).catch(function () { return null; });
+          return titleList;
+        }
+        function titleIndexes(t, i, n) {
+          n = Math.max(0, Math.min(n, t.count - i));
+          var get = t.mem ? Promise.resolve(t.mem.subarray(i * 4, (i + n) * 4)) : rd.read(t.at + i * 4, t.at + (i + n) * 4);
+          return get.then(function (b) { var out = []; for (var k = 0; k < n; k++) out.push(le32(b, k * 4)); return out; });
+        }
+        /** Entries whose title starts with prefix (in namespace ns for the old list). */
+        function byTitle(t, ns, prefix, n) {
+          var lo = 0, hi = t.count;
+          var before = function (e) { return t.ns ? (e.namespace < ns || (e.namespace === ns && e.title < prefix)) : e.title < prefix; };
+          function step() {
+            if (lo >= hi) return Promise.resolve(lo);
+            var mid = (lo + hi) >> 1;
+            return titleIndexes(t, mid, 1).then(function (ix) { return at(ix[0]); }).then(function (e) { if (before(e)) lo = mid + 1; else hi = mid; return step(); });
+          }
+          return step().then(function (first) {
+            return titleIndexes(t, first, n).then(function (ix) {
+              var out = [];
+              return ix.reduce(function (p, i) {
+                return p.then(function (stop) {
+                  if (stop) return true;
+                  return at(i).then(function (e) {
+                    if ((t.ns && e.namespace !== ns) || e.title.indexOf(prefix) !== 0) return true;
+                    out.push(e); return false;
+                  });
+                });
+              }, Promise.resolve(false)).then(function () { return out; });
+            });
+          });
+        }
         function read(e) {
           var hops = 0;
           function go(x) {
@@ -283,13 +343,50 @@
         }
         var arch = {
           kind: 'zim', name: opts.name, count: Z.count, info: { version: Z.major + '.' + Z.minor, mainIndex: Z.main === 0xffffffff ? null : Z.main, newNamespaces: Z.major >= 6 && Z.minor >= 1 },
-          list: dirents, read: read,
+          list: dirents, read: read, _titles: function () { return titles(); },
           find: function (path) { return lowerBound(path).then(function (i) { return i < Z.count ? at(i).then(function (e) { return e.path === path ? e : null; }) : null; }); },
-          search: function (prefix, n) {
+          /**
+           * Entries for what someone typed: a path with its namespace ("C/wiki/Paris") is looked up
+           * as a path; anything else by title and by name (as typed, capitalised, with spaces or
+           * underscores), and in libraries of up to 100,000 entries also anywhere in a path or title.
+           */
+          search: function (q, n) {
             n = n || 200;
-            return lowerBound(prefix).then(function (i) {
-              return dirents(i, n).then(function (l) { return l.filter(function (e) { return e.path.indexOf(prefix) === 0; }); });
+            q = String(q || '').trim();
+            var found = [], seen = new Set();
+            function take(l) { l.forEach(function (e) { if (found.length < n && !seen.has(e.index)) { seen.add(e.index); found.push(e); } }); }
+            function byPath(prefix) {
+              return lowerBound(prefix).then(function (i) { return dirents(i, Math.min(n, 1000)).then(function (l) { take(l.filter(function (e) { return e.path.indexOf(prefix) === 0; })); }); });
+            }
+            if (!q) return Promise.resolve([]);
+            if (/^[A-Z\-]\//.test(q)) return byPath(q).then(function () { return found; });
+            var cap = function (x) { return x.charAt(0).toUpperCase() + x.slice(1); };
+            var uniq = function (l) { return l.filter(function (x, i) { return x && l.indexOf(x) === i; }); };
+            var spaced = q.replace(/_/g, ' '), joined = q.replace(/ /g, '_');
+            var tv = uniq([q, cap(q), spaced, cap(spaced)]), pv = uniq([q, cap(q), joined, cap(joined)]);
+            var steps = [];
+            steps.push(function () {
+              return titles().then(function (t) {
+                if (!t) return null;
+                var nss = t.ns ? (arch.info.newNamespaces ? ['C'] : ['A', 'I', 'C']) : [null];
+                return tv.reduce(function (p, v) { return p.then(function () { return nss.reduce(function (p2, ns) { return p2.then(function () { if (found.length < n) return byTitle(t, ns, v, Math.min(n, 300)).then(take); }); }, Promise.resolve()); }); }, Promise.resolve());
+              });
             });
+            ['C', 'A', 'I', '-'].forEach(function (ns) { pv.forEach(function (v) { steps.push(function () { if (found.length < n) return byPath(ns + '/' + v); }); }); });
+            steps.push(function () {
+              if (found.length >= n || Z.count > 100000) return null;
+              var lq = q.toLowerCase(), lj = joined.toLowerCase(), i = 0;
+              function page() {
+                if (i >= Z.count || found.length >= n) return Promise.resolve();
+                return dirents(i, 2000).then(function (l) {
+                  i += 2000;
+                  take(l.filter(function (e) { var p = e.path.toLowerCase(); return p.indexOf(lq) >= 0 || p.indexOf(lj) >= 0 || e.title.toLowerCase().indexOf(lq) >= 0; }));
+                  return page();
+                });
+              }
+              return page();
+            });
+            return steps.reduce(function (p, f) { return p.then(f); }, Promise.resolve()).then(function () { return found; });
           }
         };
         // the library's own description (M/Title, M/Language …)

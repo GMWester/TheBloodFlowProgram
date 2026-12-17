@@ -1,0 +1,101 @@
+{
+  "id": "bloodextractor",
+  "name": "BloodExtractor",
+  "version": "1.0.0",
+  "description": "Takes files apart and puts them together. Videos and sound (MKV, MP4, WebM, MOV, AVI, TS, MP3, FLAC, .bmmf …): every video, sound and subtitle track, fonts and other attachments, cover art, chapters and tags, each in the format you choose. Archives: ZIP and everything built on it (EPUB, Office files, APK, JAR …), TAR, .gz, .xz and ZIM libraries (offline Wikipedia and other Kiwix downloads). Puts parts of any files together into MKV, MP4, WebM, MOV or a Blood Media Multi File (.bmmf): BloodFlow's own lossless format for videos and sound with several sound and subtitle tracks, lyrics, fonts and chapters, packed as small as possible without losing anything.",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "author": "GMWester",
+  "license": "GPL-2.0-only",
+  "minAppVersion": "1.2.1",
+  "permissions": [
+    "files"
+  ],
+  "platforms": [
+    "all"
+  ],
+  "fileTypes": [
+    {
+      "id": "bmmf",
+      "name": "Blood Media Multi File",
+      "extensions": [
+        "bmmf"
+      ],
+      "mime": "application/x-bmmf",
+      "icon": "filetype-bmmf.svg",
+      "role": "editor"
+    }
+  ],
+  "opens": {
+    "role": "editor",
+    "mime": [
+      "video/*",
+      "audio/*",
+      "application/zip",
+      "application/x-zip-compressed",
+      "application/gzip",
+      "application/x-gzip",
+      "application/x-tar",
+      "application/x-xz",
+      "application/epub+zip",
+      "application/x-zim",
+      "application/x-bmmf"
+    ],
+    "extensions": [
+      "bmmf",
+      "mkv",
+      "mka",
+      "mks",
+      "mk3d",
+      "webm",
+      "mp4",
+      "m4a",
+      "m4v",
+      "mov",
+      "avi",
+      "ts",
+      "m2ts",
+      "mts",
+      "flv",
+      "wmv",
+      "ogg",
+      "ogv",
+      "opus",
+      "flac",
+      "mp3",
+      "wav",
+      "srt",
+      "ass",
+      "ssa",
+      "vtt",
+      "sup",
+      "ttf",
+      "otf",
+      "ttc",
+      "woff",
+      "woff2",
+      "zip",
+      "epub",
+      "docx",
+      "xlsx",
+      "pptx",
+      "odt",
+      "ods",
+      "odp",
+      "apk",
+      "aab",
+      "jar",
+      "xpi",
+      "cbz",
+      "ipa",
+      "kmz",
+      "3mf",
+      "tar",
+      "tgz",
+      "gz",
+      "xz",
+      "txz",
+      "zim"
+    ]
+  }
+}

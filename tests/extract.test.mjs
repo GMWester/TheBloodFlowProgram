@@ -19,6 +19,12 @@ const rich = make('mkv', ['-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:du
   '-metadata', 'title=Rich']);
 const srtBytes = new Uint8Array(readFileSync(srtFile));
 
+/** One hash of everything a stream decodes to, however it is cut into frames. */
+function wholeHash(bytes, ext, spec, fmt) {
+  const f = save(bytes, ext);
+  const r = spawnSync('ffmpeg', ['-hide_banner', '-v', 'error', '-i', f, '-map', '0:' + spec].concat(fmt || [], ['-f', 'md5', '-']), { encoding: 'utf8' });
+  return /MD5=([0-9a-f]{32})/.exec(r.stdout)[1];
+}
 async function info(bytes, name) { const r = await engine.run(['-hide_banner', '-i', name], { [name]: bytes }); return Media.parse(r.log); }
 async function extract(bytes, s, choice, ext) {
   const out = 'out.' + ext, r = await engine.run(Media.extract(s, choice, 'in.mkv', out), { 'in.mkv': bytes }, { read: [out] });
@@ -113,9 +119,30 @@ test('a .bmmf from uncompressed video and sound is much smaller and loses nothin
     { input: 0, stream: 1, type: 'audio', codec: 'pcm_s16le', title: 'Sound', language: 'eng', flags: { default: true } }] };
   const res = await Make.bmmf({ engine, inputs: { 'raw.nut': raw }, plan, infos: [i], trialSeconds: 1 });
   assert.ok(res.bytes.length < raw.length / 5, res.bytes.length + ' vs ' + raw.length + '\n' + res.report.join('\n'));
-  assert.ok(res.report.some((t) => /packed as/.test(t)), res.report.join('\n'));
+  assert.match(res.report[0], /^Picture: rawvideo packed as/, res.report.join('\n'));
+  assert.match(res.report[1], /^Sound: pcm_s16le packed as (FLAC|WavPack|TTA)/, res.report.join('\n'));
   const rd = { size: res.bytes.length, read: (a, b) => Promise.resolve(res.bytes.subarray(a, b)), readSync: (a, b) => res.bytes.subarray(a, b) };
   const view = await BMMF.matroskaView(rd), mkv = view.readSync(0, view.size);
   assert.deepEqual(decodedHashes(mkv, 'mkv', 'v:0', ['-pix_fmt', 'yuv420p']), decodedHashes(raw, 'nut', 'v:0', ['-pix_fmt', 'yuv420p']), 'every frame is the same');
-  assert.deepEqual(decodedHashes(mkv, 'mkv', 'a:0', ['-sample_fmt', 's16']), decodedHashes(raw, 'nut', 'a:0', ['-sample_fmt', 's16']), 'every sample is the same');
+  assert.equal(wholeHash(mkv, 'mkv', 'a:0', ['-c:a', 'pcm_s16le']), wholeHash(raw, 'nut', 'a:0', ['-c:a', 'pcm_s16le']), 'every sample is the same');
+});
+
+test('sound that is already packed as small as it gets is kept as it is', async () => {
+  const flac = make('mka', ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=2:sample_rate=48000', '-c:a', 'flac', '-compression_level', '12', '-exact_rice_parameters', '1']);
+  const i = await info(flac, 'in.mka');
+  const plan = { inputs: ['in.mka'], chaptersFrom: -1, metadataFrom: -1, tracks: [{ input: 0, stream: 0, type: 'audio', codec: 'flac', title: 'Song', language: 'eng', flags: { default: true } }] };
+  const res = await Make.bmmf({ engine, inputs: { 'in.mka': flac }, plan, infos: [i], trialSeconds: 1 });
+  assert.match(res.report[0], /^Song: kept exactly as it is \(flac, \d+ KB on the sample; no smaller lossless packing found/, res.report.join('\n'));
+});
+
+test('a packing that would take too long for the whole stream is not used', async () => {
+  const raw = make('wav', ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-c:a', 'pcm_s16le']);
+  const i = await info(raw, 'in.wav');
+  // as if the sound were 200 s long and WavPack packed one second of it in 1.5 s
+  const slow = { run: (a, f, o) => engine.run(a, f, o).then((r) => a.includes('wavpack') && a.includes('-t') ? new Promise((ok) => setTimeout(() => ok(r), 1500)) : r), lastError: engine.lastError };
+  const plan = { inputs: ['in.wav'], chaptersFrom: -1, metadataFrom: -1, tracks: [{ input: 0, stream: 0, type: 'audio', codec: 'pcm_s16le', title: 'Long', language: 'eng', flags: {} }] };
+  const res = await Make.bmmf({ engine: slow, inputs: { 'in.wav': raw }, plan, infos: [Object.assign({}, i, { duration: 200 })], trialSeconds: 1 });
+  assert.match(res.report[0], /WavPack \d+ KB \(would take about [3-9] min here, not used\)/, res.report.join('\n'));
+  assert.doesNotMatch(res.report[0], /packed as WavPack/);
+  assert.match(res.report[0], /packed as (FLAC|TTA)/);
 });

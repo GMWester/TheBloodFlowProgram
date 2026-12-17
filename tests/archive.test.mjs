@@ -142,6 +142,15 @@ with Creator(OUT).config_indexing(False, 'eng') as c:
   assert.equal(txt(await a.read(red)), '<html>home</html>');
   const hits = await a.search('C/wiki/Page_12', 20);
   assert.ok(hits.length >= 11 && hits.every((e) => e.path.startsWith('C/wiki/Page_12')), hits.map((e) => e.path).join(' '));
+  // what people type: a title, a name with underscores or in small letters, part of a path
+  const tl = await a._titles();
+  assert.ok(tl && !tl.ns && tl.count >= 301, 'the title list of the articles: ' + JSON.stringify(tl && { count: tl.count, ns: tl.ns }));
+  const byTitle = await a.search('Page 12', 20);
+  assert.ok(byTitle.some((e) => e.path === 'C/wiki/Page_12') && byTitle.every((e) => e.title.startsWith('Page 12')), byTitle.map((e) => e.title).join(', '));
+  assert.ok((await a.search('page_123')).some((e) => e.path === 'C/wiki/Page_123'));
+  assert.ok((await a.search('wiki/Page_29')).some((e) => e.path === 'C/wiki/Page_29'));
+  assert.ok((await a.search('home')).some((e) => e.path === 'C/index'), 'the title Home');
+  assert.deepEqual(await a.search('nothing like this'), []);
   const first = await a.list(0, 50);
   assert.equal(first.length, 50);
   assert.ok(first.every((e) => e.path));
@@ -187,4 +196,8 @@ open(OUT, 'wb').write(body + hashlib.md5(body).digest())
   assert.equal(txt(await a.read(zebra)), '<html>' + 'stripes '.repeat(2000) + '</html>');
   assert.deepEqual(await a.read(await a.find('I/logo.png')), new Uint8Array([0x89, ...new TextEncoder().encode('PNG fake')]));
   assert.equal((await a.find('A/Main_Page')).mime, 'text/html');
+  assert.equal((await a._titles()).ns, true, 'the header\'s title list');
+  assert.deepEqual((await a.search('zebra')).map((e) => e.path), ['A/Zebra']);
+  assert.ok((await a.search('logo')).some((e) => e.path === 'I/logo.png'));
+  assert.ok((await a.search('main page')).some((e) => e.path === 'A/Main_Page'));
 });

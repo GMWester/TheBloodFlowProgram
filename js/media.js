@@ -245,7 +245,7 @@
     { id: 'vp9', label: 'VP9 lossless', args: ['-c:v', 'libvpx-vp9', '-lossless', '1', '-deadline', 'good', '-cpu-used', '1', '-row-mt', '0'], pix: /^(yuv420p|yuv422p|yuv440p|yuv444p|gbrp|yuv420p10le|yuv444p10le)$/ }
   ];
   M.LOSSLESS_AUDIO = [
-    { id: 'flac', label: 'FLAC', args: ['-c:a', 'flac', '-compression_level', '12', '-exact_rice_parameters', '1', '-multi_dim_quant', '1'] },
+    { id: 'flac', label: 'FLAC', args: ['-c:a', 'flac', '-compression_level', '12', '-exact_rice_parameters', '1'] },
     { id: 'wavpack', label: 'WavPack', args: ['-c:a', 'wavpack', '-compression_level', '8', '-joint_stereo', 'auto'] },
     { id: 'tta', label: 'TTA', args: ['-c:a', 'tta'] }
   ];

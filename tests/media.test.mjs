@@ -118,3 +118,58 @@ test('a sound file with synced lyrics is a .bmmf too', async () => {
   const view = await BMMF.matroskaView(readerOf(bm));
   assert.deepEqual(packetHashes(view.readSync(0, view.size), 'mkv'), packetHashes(song, 'mka'));
 });
+
+test('a recording that stopped before it was finished reads up to its last whole cluster', async () => {
+  const bm = await BMMF.fromMatroska(readerOf(rich), { clusterSeconds: 0.5 });
+  const whole = await BMMF.read(readerOf(bm));
+  assert.equal(whole.complete, true);
+  const cut = bm.subarray(0, Math.floor(bm.length * 0.7));
+  const f = await BMMF.read(readerOf(cut));
+  assert.equal(f.complete, false);
+  assert.ok(f.clusters.length > 0 && f.clusters.length < whole.clusters.length, f.clusters.length + ' of ' + whole.clusters.length);
+  assert.deepEqual(f.clusters.map((c) => c.at), whole.clusters.slice(0, f.clusters.length).map((c) => c.at));
+  const view = await BMMF.matroskaView(readerOf(cut));
+  const got = packetHashes(view.readSync(0, view.size), 'mkv');
+  assert.ok(got.length > 0 && got.length < packetHashes(rich, 'mkv').length);
+});
+
+test('parts and packet flags from newer versions are not misread', async () => {
+  const { chunk, clusterTable, pack, W } = BMMF._internal;
+  // a packet with a flag this version does not know
+  const table = W().u(1).s(0).u(1).u(1).s(0).u(0).u(3).u(3).u(0).s(0).u(1024).u(3).u(0).done();
+  const tb = pack(table, 'deflate');
+  const payload = new Uint8Array([...W().u(tb.method).u(tb.data.length).done(), ...tb.data, 1, 2, 3]);
+  assert.throws(() => clusterTable(payload), /newer packet flags/);
+  // a cluster table of a newer layout
+  const t2 = pack(W().u(2).s(0).u(0).u(0).done(), 'deflate');
+  assert.throws(() => clusterTable(new Uint8Array([...W().u(t2.method).u(t2.data.length).done(), ...t2.data])), /newer cluster layout/);
+  // an unknown part in a file without an end: skipped, unless it is marked critical
+  const bm = await BMMF.fromMatroska(readerOf(rich), { clusterSeconds: 0.5 });
+  const whole = await BMMF.read(readerOf(bm));
+  const n = whole.clusters.length - 1, at = whole.clusters[0].at, end = whole.clusters[n].at;
+  assert.ok(n >= 2, n + ' clusters');
+  const withPart = (critical) => new Uint8Array([...bm.subarray(0, at), ...chunk('ZZZZ', new Uint8Array([1, 2, 3]), { critical }), ...bm.subarray(at, end)]);
+  assert.equal((await BMMF.read(readerOf(withPart(false)))).clusters.length, n);
+  assert.equal((await BMMF.read(readerOf(withPart(true)))).clusters.length, 0);
+});
+
+test('music with its stems: every sound track says which part it is', async () => {
+  const song = make('mka', ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1', '-f', 'lavfi', '-i', 'sine=frequency=110:duration=1', '-map', '0:a', '-map', '1:a', '-c:a', 'flac']);
+  const bm = await BMMF.fromMatroska(readerOf(song), { roles: { 0: { stem: 'vocals' }, 1: { stem: 'bass' } } });
+  const f = await BMMF.read(readerOf(bm));
+  assert.deepEqual(f.tracks.map((t) => t.flags.stem), ['vocals', 'bass']);
+  assert.equal(f.kind, 'sound');
+});
+
+test('attachments are found whatever size the head packs to', async () => {
+  const font = new Uint8Array(readFileSync(FONT)), cover = new Uint8Array(3000).map((_, i) => (i * 7) & 255);
+  for (let k = 0; k < 40; k++) {
+    const created = new Date(Date.UTC(2026, 0, 1) + k * 1234567).toISOString();
+    const w = BMMF.Writer({ title: 'T'.repeat(k), created, timestampScale: 1e6, tracks: [{ number: 1, uid: 1, type: 'audio', codecId: 'A_PCM/INT/LIT', audio: { rate: 8000, channels: 1, bitDepth: 16 } }],
+      attachments: [{ name: 'a.ttf', mime: 'font/ttf', data: font }, { name: 'cover.png', mime: 'image/png', data: cover }] }, {});
+    const bytes = new Uint8Array([...w.start(), ...w.cluster([{ track: 0, time: 0, key: true, data: new Uint8Array(160) }]), ...w.finish()]);
+    const f = await BMMF.read(readerOf(bytes));
+    assert.deepEqual(await BMMF.attachment(readerOf(bytes), f, 0), font, 'font, try ' + k);
+    assert.deepEqual(await BMMF.attachment(readerOf(bytes), f, 1), cover, 'cover, try ' + k);
+  }
+});
