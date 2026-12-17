@@ -5,7 +5,7 @@
  */
 (function (root) {
   'use strict';
-  var F = root.Formats, Md = root.Media, E = root.Engine, VERSION = '1.3.0';
+  var F = root.Formats, Md = root.Media, E = root.Engine, Src = root.Source, VERSION = '1.3.0';
   F.VERSION = VERSION;
   var $ = function (id) { return document.getElementById(id); };
   var items = [], seq = 0, busy = false, mobile = false, engineOk = null;
@@ -226,7 +226,7 @@
     if (i && i.duration && isMedia(it)) parts.push(Md.fmtTime(i.duration));
     if (i && i.video && isMedia(it) && !i.animated) parts.push(i.video.codec + (i.video.fps ? ' ' + Math.round(i.video.fps * 100) / 100 + ' fps' : ''));
     if (i && i.audio) parts.push(i.audio.codec);
-    parts.push(kb(it.bytes.length));
+    parts.push(kb(it.size));
     return parts.filter(Boolean).join(' · ');
   }
   function draw(it) {
@@ -240,7 +240,7 @@
     if (it.progress !== undefined) { var p = el('progress'); p.max = 1; if (it.progress >= 0) p.value = it.progress; info.appendChild(p); }
     var res = el('div', 'result' + (it.error ? ' bad' : it.out ? ' ok' : ''));
     if (it.error) res.textContent = it.error;
-    else if (it.out) res.textContent = '→ ' + it.out.name + ' · ' + kb(it.out.size) + ' (' + Math.round(it.out.size / it.bytes.length * 100) + '% of the original)' + (it.out.check || '');
+    else if (it.out) res.textContent = '→ ' + it.out.name + ' · ' + kb(it.out.size) + ' (' + Math.round(it.out.size / Math.max(1, it.size) * 100) + '% of the original)' + (it.out.check || '');
     else if (it.state) res.textContent = it.state;
     info.appendChild(res);
     var acts = el('div', 'acts');
@@ -270,33 +270,47 @@
   }
   /** A small picture and what is in the file, read once when added (then the pixels are let go). */
   var thumbQueue = Promise.resolve();
+  /**
+   * What the readers need: { name, kind, info, doc, input } for videos and sound (FFmpeg reads
+   * them piece by piece), plus the bytes for pictures (read now, let go after use).
+   */
+  function fileOf(it, wantBytes) {
+    var f = { name: it.name, kind: it.kind, info: it.info, doc: it.doc, input: Src.input(it.src) };
+    if (!wantBytes && (isMedia(it) && !(it.kind === 'webp' && it.animated))) return Promise.resolve(f);
+    return Src.bytes(it.src).then(function (b) { f.bytes = b; return f; });
+  }
   function makeThumb(it) {
     thumbQueue = thumbQueue.then(function () {
       if (it.kind === 'video' || it.kind === 'audio' || it.animated) {
         if (!E) throw new Error('FFmpeg is missing');
-        return E.probe(F.ffName(it), it.bytes).then(function (info) {
+        return E.probe(F.ffName(it), Src.input(it.src)).then(function (info) {
           it.info = info;
           if (it.animated && it.kind === 'webp') info.duration = info.duration || 0;
           draw(it);
           if (!info.video || (it.kind === 'webp' && it.animated)) {
-            if (it.kind === 'webp') return F.read(it, {}).then(function (img) { it.thumb = thumbOf(img); draw(it); });
+            if (it.kind === 'webp') return fileOf(it, true).then(function (f) { return F.read(f, {}); }).then(function (img) { it.thumb = thumbOf(img); draw(it); });
             return null;
           }
           var at = info.duration > 2 ? Math.min(1, info.duration / 2) : 0;
-          return E.frame(F.ffName(it), it.bytes, { at: at, maxSide: 256 }).then(function (img) { it.thumb = thumbOf(img); draw(it); }, function () { /* no picture */ });
+          return E.frame(F.ffName(it), Src.input(it.src), { at: at, maxSide: 256 }).then(function (img) { it.thumb = thumbOf(img); draw(it); }, function () { /* no picture */ });
         });
       }
-      return F.read(it, {}).then(function (img) {
+      return fileOf(it, true).then(function (f) { return F.read(f, {}); }).then(function (img) {
         it.dims = img.width + ' × ' + img.height + (img.note ? ' (' + img.note + ')' : '');
         it.thumb = thumbOf(img);
         draw(it);
       });
     }).catch(function (e) { it.error = e.message || String(e); draw(it); buttons(); });
   }
-  function add(name, bytes, doc) {
-    var it = { id: ++seq, name: name, bytes: bytes, doc: doc || null, li: el('li', 'item') };
-    it.kind = F.kindOf(bytes, name);
-    it.animated = (it.kind === 'gif' || it.kind === 'png' || it.kind === 'webp') && F.animated(bytes, it.kind);
+  /**
+   * An added file keeps only where its bytes are (js/source.js) and its first 64 KB: whole copies
+   * of every video in memory made the module crash with several big files at once.
+   */
+  var HEAD = 65536;
+  function itemOf(src, head, whole) {
+    var it = { id: ++seq, name: src.name, src: src, size: src.size, doc: src.doc || null, li: el('li', 'item') };
+    it.kind = F.kindOf(head, src.name);
+    it.animated = (it.kind === 'gif' || it.kind === 'png' || it.kind === 'webp') && F.animated(whole || head, it.kind);
     items.push(it);
     $('list').appendChild(it.li);
     draw(it);
@@ -305,16 +319,27 @@
     showOptions();
     return it;
   }
+  /** Bytes already in memory (tests, and files handed over whole). */
+  function add(name, bytes, doc) {
+    var src = Src.ofBytes(name, bytes);
+    src.doc = doc || null;
+    return itemOf(src, bytes.subarray(0, HEAD), bytes);
+  }
+  function addSource(src) {
+    return Src.head(src, HEAD).then(function (head) {
+      // a GIF is animated when it has a second frame, which can be anywhere: read small GIFs whole
+      var gif = F.kindOf(head, src.name) === 'gif' && src.size <= 33554432;
+      return (gif ? Src.bytes(src) : Promise.resolve(null)).then(function (whole) { return itemOf(src, head, whole); });
+    });
+  }
   function addDocs(docs) {
     return (docs || []).reduce(function (p, d) {
-      return p.then(function () {
-        return fetch(d.url).then(function (r) { return r.arrayBuffer(); }).then(function (ab) { add(d.name, new Uint8Array(ab), d); });
-      }).catch(function (e) { toast('Could not read ' + d.name + ': ' + (e.message || e), true); });
+      return p.then(function () { return addSource(Src.ofDoc(d)); }).catch(function (e) { toast('Could not read ' + d.name + ': ' + (e.message || e), true); });
     }, Promise.resolve()).then(function () { status(items.length + ' file' + (items.length === 1 ? '' : 's')); });
   }
   function addFiles(list) {
     return Array.prototype.reduce.call(list || [], function (p, f) {
-      return p.then(function () { return f.arrayBuffer(); }).then(function (ab) { add(f.name, new Uint8Array(ab), null); });
+      return p.then(function () { return addSource(Src.ofFile(f)); }).catch(function (e) { toast('Could not read ' + f.name + ': ' + (e.message || e), true); });
     }, Promise.resolve());
   }
 
@@ -326,14 +351,14 @@
   }
   function convertPicture(it, f, k) {
     var img = null, mo = Md ? Md.commonValues(opts.mo) : {};
-    return F.read(it, { scale: opts.scale, at: Md ? Md.seconds(mo.frameAt) : 0 }).then(function (px) {
+    return fileOf(it).then(function (file) { return F.read(file, { scale: opts.scale, at: Md ? Md.seconds(mo.frameAt) : 0 }); }).then(function (px) {
       img = px;
       it.state = 'Converting to ' + f.name + (lossless() ? ' (lossless)' : '');
       draw(it);
       return F.write(img, f.id, { lossless: lossless(), quality: quality(), effort: opts.effort, look: opts.look, alpha: opts.alpha, background: opts.background, name: baseName(it.name), fo: opts.fo[f.id],
         onProgress: function (p) { it.progress = p; draw(it); } });
     }).then(function (bytes) {
-      var out = { bytes: bytes, size: bytes.length, name: outName(it), key: k, fmt: f.id, check: '' };
+      var out = { blob: new Blob([bytes]), size: bytes.length, name: outName(it), key: k, fmt: f.id, check: '' };
       if (!opts.check) return out;
       it.state = 'Checking'; draw(it);
       return F.check(bytes, f.id, img, { alpha: opts.alpha, background: opts.background, fo: opts.fo[f.id] }).then(function (r) {
@@ -345,16 +370,21 @@
   }
   function convertMedia(it, f, k) {
     var stillInput = !isMedia(it) || (it.kind === 'webp' && it.animated && typeof root.ImageDecoder === 'undefined');
-    var pixels = stillInput ? F.read(it, { scale: opts.scale }) : Promise.resolve(null);
+    var file = null;
+    var pixels = fileOf(it).then(function (fl) { file = fl; return stillInput ? F.read(fl, { scale: opts.scale }) : null; });
     return pixels.then(function (img) {
       it.state = 'Converting to ' + f.name + (lossless() ? ' (lossless)' : '');
       draw(it);
       var o = { quality: quality(), lossless: lossless(), fo: opts.fo[f.id], mo: opts.mo, alpha: opts.alpha, img: img,
         onProgress: function (p) { it.progress = p; draw(it); } };
-      var item = { name: it.name, bytes: it.bytes, kind: it.kind, info: it.info, animatedFrames: !stillInput };
+      var item = { name: it.name, input: file.input, bytes: file.bytes, kind: it.kind, info: it.info, animatedFrames: !stillInput };
       return Md.convert(item, f.id, o).then(function (res) {
         var bytes = res.files ? zipOf(res.files) : res.bytes;
-        var out = { bytes: bytes, size: bytes.length, name: outName(it), key: k, fmt: f.id, check: res.count ? ' · ' + res.count + ' frames' : '' };
+        var out = { blob: new Blob([bytes]), size: bytes.length, name: outName(it), key: k, fmt: f.id, check: res.count ? ' · ' + res.count + ' frames' : '' };
+        // the check reads the result from its Blob: the bytes can go (animated WebP is read back here)
+        res.blob = out.blob;
+        if (f.id !== 'webp-anim') res.bytes = null;
+        bytes = null;
         if (!opts.check || res.files) return out;
         it.state = 'Checking'; it.progress = -1; draw(it);
         return Md.check(res, item, f.id, o).then(function (r) {
@@ -403,25 +433,68 @@
     var ext = /\.([a-z0-9]+)$/i.exec(name);
     return [{ name: f.name, extensions: [ext ? ext[1] : f.ext] }];
   }
+  /** BloodFlow 1.2.0 wrote a Blob as "{}": hand it bytes there. */
+  function saveable(blob) {
+    var v = '0';
+    try { v = (BloodFlow.app && BloodFlow.app().version) || '0'; } catch (e) { /* unknown */ }
+    var p = v.split('.').map(Number), old = BloodFlow.inApp && (p[0] < 1 || (p[0] === 1 && (p[1] < 2 || (p[1] === 2 && (p[2] || 0) < 1))));
+    return old ? blob.arrayBuffer() : Promise.resolve(blob);
+  }
   function saveOne(it) {
     if (!it.out) return;
     var f = F.format(it.out.fmt);
-    BloodFlow.files.saveAs(it.out.bytes, { name: it.out.name, types: typesOf(f, it.out.name) }).then(function (d) {
+    saveable(it.out.blob).then(function (data) {
+      return BloodFlow.files.saveAs(data, { name: it.out.name, types: typesOf(f, it.out.name) });
+    }).then(function (d) {
       if (d) toast('Saved ' + d.name);
     }).catch(function (e) { toast('Could not save: ' + (e.message || e), true); });
+  }
+  /**
+   * One .zip of every result, written piece by piece into a Blob (the results are compressed
+   * already, so they are stored), so big results never need a second whole copy in memory.
+   */
+  function zipBlob(entries, onProgress) {
+    return new Promise(function (resolve, reject) {
+      var parts = [], zip = new root.fflate.Zip(function (err, chunk, final) {
+        if (err) { reject(err); return; }
+        parts.push(new Blob([chunk]));
+        if (final) resolve(new Blob(parts, { type: 'application/zip' }));
+      });
+      var PIECE = 8 << 20;
+      entries.reduce(function (p, e, k) {
+        return p.then(function () {
+          var f = new root.fflate.ZipPassThrough(e.name);
+          zip.add(f);
+          var at = 0;
+          if (!e.blob.size) { f.push(new Uint8Array(0), true); return null; }
+          var next = function () {
+            return e.blob.slice(at, at + PIECE).arrayBuffer().then(function (ab) {
+              at += ab.byteLength;
+              f.push(new Uint8Array(ab), at >= e.blob.size);
+              if (onProgress) onProgress(k, entries.length);
+              return at < e.blob.size ? next() : null;
+            });
+          };
+          return next();
+        });
+      }, Promise.resolve()).then(function () { zip.end(); }, reject);
+    });
   }
   function saveAll() {
     var done = items.filter(function (it) { return it.out; });
     if (!done.length) return;
-    var files = {}, used = {};
+    var entries = [], used = {};
     done.forEach(function (it) {
       var n = it.out.name, i = 2;
       while (used[n]) { n = it.out.name.replace(/(\.[^.]+(\.png|\.zip)?)$/, ' (' + i++ + ')$1'); }
       used[n] = 1;
-      files[n] = [it.out.bytes, { level: 0 }]; // the results are compressed already
+      entries.push({ name: n, blob: it.out.blob });
     });
-    var zip = root.fflate.zipSync(files);
-    BloodFlow.files.saveAs(zip, { name: 'converted.zip', types: [{ name: 'ZIP archive', extensions: ['zip'] }] }).then(function (d) {
+    status('Packing ' + done.length + ' files…');
+    zipBlob(entries, function (k, n) { status('Packing ' + (k + 1) + ' of ' + n + '…'); }).then(saveable).then(function (zip) {
+      return BloodFlow.files.saveAs(zip, { name: (opts.task === 'repair' ? 'repaired' : 'converted') + '.zip', types: [{ name: 'ZIP archive', extensions: ['zip'] }] });
+    }).then(function (d) {
+      status(d ? 'Saved ' + done.length + ' files in ' + d.name : 'Not saved');
       if (d) toast('Saved ' + done.length + ' files in ' + d.name);
     }).catch(function (e) { toast('Could not save: ' + (e.message || e), true); });
   }

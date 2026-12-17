@@ -221,7 +221,8 @@
   function viaFFmpeg(file, scale, at) {
     if (!E) return Promise.reject(new Error('FFmpeg is missing'));
     var v = file.info && file.info.video, pre = v && v.decoder ? ['-c:v', v.decoder] : [];
-    return E.frame(ffName(file), file.bytes, { at: at || 0, pre: pre }).then(function (r) {
+    // videos come as a reference that FFmpeg reads piece by piece (js/source.js)
+    return E.frame(ffName(file), file.input || file.bytes, { at: at || 0, pre: pre }).then(function (r) {
       var out = scaled({ width: r.width, height: r.height, data: r.data }, scale);
       return out;
     });
@@ -258,7 +259,8 @@
 
   F.read = function (file, opts) {
     opts = opts || {};
-    var scale = opts.scale || 1, b = file.bytes, kind = F.kindOf(b, file.name);
+    // videos and sound may come without bytes (file.input, read by FFmpeg): their kind is known
+    var scale = opts.scale || 1, b = file.bytes, kind = file.bytes ? F.kindOf(b, file.name) : file.kind || F.kindOf(null, file.name);
     return Promise.resolve().then(function () {
       switch (kind) {
         case 'bgsi': return drawing(b, scale);

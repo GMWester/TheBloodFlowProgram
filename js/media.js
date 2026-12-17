@@ -359,7 +359,7 @@
         return { name: 'still.rgba', files: { 'still.rgba': raw }, still: opts.img, info: { duration: 0, video: { width: opts.img.width, height: opts.img.height, alpha: true }, audio: null } };
       }
       var n = F().ffName(item), files = {};
-      files[n] = item.bytes;
+      files[n] = item.input || item.bytes;
       var pre = kind === 'png' ? ['-f', 'apng'] : info && info.video && info.video.decoder ? ['-c:v', info.video.decoder] : [];
       return { name: n, files: files, info: info, pre: pre };
     }).then(function (src) {
@@ -438,9 +438,10 @@
     var fmt = M.format(fmtId), plan = res.plan;
     if (plan.frames) return Promise.resolve({ text: res.count + ' frames' });
     if (fmt.id === 'webp-anim') return checkWebpAnim(res, fmt, opts);
-    var outName = 'result.' + fmt.ext, files = {};
-    files[outName] = res.bytes;
-    return E.probe(outName, res.bytes).then(function (info) {
+    // the result as a Blob is handed over without copying it (js/lazyfile.js reads it)
+    var outName = 'result.' + fmt.ext, files = {}, outInput = res.blob ? { blob: res.blob } : res.bytes;
+    files[outName] = outInput;
+    return E.probe(outName, outInput).then(function (info) {
       var parts = [];
       if (info.video && info.video.width && fmt.group !== 'audio') parts.push(info.video.width + ' × ' + info.video.height);
       if (info.duration) parts.push(fmtTime(info.duration));
