@@ -6,9 +6,12 @@
  * pause(), playbackRate, volume, muted, duration, events), so the gallery's speed, repeat, save
  * frame and "sound from another file" work with it as well. Licensed GPL-2.0-only.
  *
- *   VideoPlayer.open(container, { url, fetchUrl, name, size }, { onState(text), autoplay }) -> player
+ *   VideoPlayer.open(container, { url, fetchUrl, name, size }, { onState(text), autoplay, sound }) -> player
  *     player.ready (Promise of the stream info), player.media, player.snapshot() -> canvas,
+ *     player.setSound(stream), player.setVideo(stream), player.subtitles(stream) -> track,
+ *     player.overlay (js/subtitles.js), player.attachment(stream) -> Promise<bytes>,
  *     player.destroy()
+ * Subtitles of every subtitle track come with the pictures, so changing tracks is instant.
  */
 (function (root) {
   'use strict';
@@ -98,6 +101,25 @@
     box.appendChild(canvas); box.appendChild(note); box.appendChild(bar);
     container.appendChild(box);
     var view = GLView(canvas), worker = new Worker('js/video-worker.js');
+    var subTracks = {}, attachWait = {};
+    // the picture's place in the box (as GLView.draw fits it), for the subtitles
+    function pictureRect() {
+      // (the canvas fills the box above the bar)
+      var v = info && info.video >= 0 ? info.streams[info.video] : null, W = canvas.clientWidth, H = canvas.clientHeight;
+      if (!v || !v.width) return { x: 0, y: 0, w: W, h: H };
+      var rot = v.rotation || 0, dw = v.width * (v.sar || 1), dh = v.height;
+      if (rot === 90 || rot === 270) { var tt = dw; dw = dh; dh = tt; }
+      var k = Math.min(W / dw, H / dh);
+      return { x: (W - dw * k) / 2, y: (H - dh * k) / 2, w: dw * k, h: dh * k };
+    }
+    var overlay = root.Subtitles ? root.Subtitles.overlay(box, { rect: pictureRect, videoWidth: function () { return media.videoWidth; }, videoHeight: function () { return media.videoHeight; } }) : null;
+    function subTrack(i) {
+      if (!subTracks[i]) {
+        var s = info && info.streams[i];
+        subTracks[i] = root.Subtitles.track({ id: i, kind: s && s.picture ? 'picture' : 'text', format: s && (s.codec === 'ass' || s.codec === 'ssa') ? 'ass' : s ? s.codec : '', header: s && s.header || '' });
+      }
+      return subTracks[i];
+    }
     var Ctx = root.AudioContext || root.webkitAudioContext, ac = new Ctx(), gainN = ac.createGain();
     gainN.connect(ac.destination);
     var stats = { frames: 0, shown: 0, sound: 0 };
@@ -173,6 +195,7 @@
         }
         if (Math.floor(t * 4) !== Math.floor((tick.last || 0) * 4)) { tick.last = t; show(); fire('timeupdate'); }
       }
+      if (overlay) overlay.update(now());
       ask();
       requestAnimationFrame(tick);
     }
@@ -188,6 +211,9 @@
       var d = e.data;
       if (destroyed) { if (d.frame) d.frame.close(); return; }
       if (d.op === 'opened') { onOpened(d.info); return; }
+      // subtitles keep their times whatever was asked since: they stay
+      if (d.op === 'sub' || d.op === 'subpic') { if (root.Subtitles) subTrack(d.stream).addPacket(d); return; }
+      if (d.op === 'attachment') { var aw = attachWait[d.index]; delete attachWait[d.index]; if (aw) aw(d.data); return; }
       if (d.op === 'error') { setNote(d.message); if (opts.onState) opts.onState(d.message); return; }
       if (d.gen !== gen) { if (d.frame) d.frame.close(); return; }
       if (d.op === 'frame') {
@@ -223,13 +249,29 @@
       duration = i.duration || 0;
       seek.max = duration || 1;
       if (i.video >= 0 && i.decoder === 'none') { rejectReady(new Error('This video\'s pictures (' + i.streams[i.video].codec + ') cannot be decoded here')); return; }
+      // a sound track asked for (another language …)
+      if (opts.sound !== undefined && i.streams[opts.sound] && i.streams[opts.sound].kind === 'sound') i.sound = opts.sound;
       var v = i.video >= 0 ? i.streams[i.video] : null;
       if (v) { canvas.width = Math.max(2, Math.round(box.clientWidth * (root.devicePixelRatio || 1))); canvas.height = Math.max(2, Math.round(box.clientHeight * (root.devicePixelRatio || 1))); }
-      worker.postMessage({ op: 'start', vs: i.video, as: i.sound, rate: ac.sampleRate, at: 0, gen: gen });
+      hasSubs = i.streams.some(function (s) { return s.kind === 'subtitles'; });
+      worker.postMessage({ op: 'start', vs: i.video, as: i.sound, rate: ac.sampleRate, at: 0, gen: gen, subs: hasSubs });
       setNote(v ? '' : '♪');
       resolveReady(i);
       fire('loadedmetadata');
       if (opts.autoplay !== false) media.play();
+      show();
+    }
+    var hasSubs = false;
+    /** Decode other streams from here on (another sound or picture track). */
+    function restartWith(vs2, as2) {
+      var t = now();
+      info.video = vs2; info.sound = as2;
+      gen++;
+      frames.forEach(closeFrame); frames = [];
+      sound = []; stopSources();
+      still = t; wantSeek = t; seeking = true; ended = false; workerEnded = false;
+      if (!paused) anchor = null;
+      worker.postMessage({ op: 'start', vs: vs2, as: as2, rate: ac.sampleRate, at: t, gen: gen, subs: hasSubs });
       show();
     }
     function setNote(t) { note.textContent = t || ''; note.hidden = !t; }
@@ -305,6 +347,13 @@
       media: media,
       stats: stats,
       get info() { return info; },
+      overlay: overlay,
+      /** The subtitle track of stream i (its cues so far, more as the video plays). */
+      subtitles: function (i) { return subTrack(i); },
+      setSound: function (i) { if (info && i !== info.sound) restartWith(info.video, i); },
+      setVideo: function (i) { if (info && i !== info.video) restartWith(i, info.sound); },
+      /** The bytes of an attachment (a font …). */
+      attachment: function (i) { return new Promise(function (res) { attachWait[i] = res; worker.postMessage({ op: 'attachment', index: i }); }); },
       /** The picture on screen as a canvas at its own size (save this frame). */
       snapshot: function () {
         if (!shown) return null;
@@ -323,6 +372,7 @@
         stopSources();
         if (waitTap) document.removeEventListener('pointerdown', waitTap, true);
         if (ro) ro.disconnect();
+        if (overlay) overlay.destroy();
         ac.close().catch(function () { /* closed */ });
         box.remove();
       }

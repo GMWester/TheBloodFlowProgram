@@ -19,8 +19,8 @@ FFmpeg source: `git clone --depth 1 --branch n7.1 https://github.com/FFmpeg/FFmp
 
 | File | What it is |
 | --- | --- |
-| `ffv_wasm.c` | The wrapper (GPL-2.0-only, this module): opens a video read through `Module.readAt`, lists its streams, seeks, and gives its coded packets (for the device's decoders through WebCodecs), or its pictures decoded here as 8-bit I420, and its sound as stereo float samples. |
-| `build-video.sh` | Configures and builds FFmpeg 7.1 (LGPL-2.1-or-later; video and sound demuxers, parsers and decoders, libswscale and libswresample) and links it with the wrapper into one `.js` file (Emscripten 3.1.6). Run `./build-video.sh src` with the FFmpeg source above. |
+| `ffv_wasm.c` | The wrapper (GPL-2.0-only, this module): opens a video read through `Module.readAt`, lists its streams with every tag and its chapters, seeks, and gives its coded packets (for the device's decoders through WebCodecs), or its pictures decoded here as 8-bit I420, its sound as stereo float samples, its text subtitles as they are and its picture subtitles (Blu-ray, DVD, DVB) as RGBA; a reader mode gives only the subtitles, paced by the time another player is at. |
+| `build-video.sh` | Configures and builds FFmpeg 7.1 (LGPL-2.1-or-later; video and sound demuxers, parsers and decoders, the decoders of picture subtitles, libswscale and libswresample) and links it with the wrapper into one `.js` file (Emscripten 3.1.6). Run `./build-video.sh src` with the FFmpeg source above. |
 
 ## Pictures
 

@@ -334,6 +334,8 @@
   var VIDEO_EXT_PICTURE = /^(mp4|m4v|mov|qt|mkv|webm|avi|wmv|asf|flv|f4v|ogv|mpg|mpeg|m2v|ts|m2ts|mts|3gp|3g2|vob|divx|mxf)$/;
   function videoView(it) {
     if (V.ownPlayer[it.id]) return ownVideoView(it, '');
+    // Blood Media Multi Files: only BloodFlow's own player reads them
+    if (it.ext === 'bmmf') return ownVideoView(it, '');
     var v = document.createElement('video');
     v.controls = true; v.autoplay = true; v.playsInline = true; v.className = 'v-media';
     var switched = false;
@@ -375,13 +377,113 @@
       var c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
       return c;
     }, false);
+    systemTracks(it, v);
+  }
+  /** Where the picture of a <video> is in the stage (it keeps its shape inside the element). */
+  function mediaRect(v) {
+    var sr = stage.getBoundingClientRect(), vr = v.getBoundingClientRect(), vw = v.videoWidth, vh = v.videoHeight;
+    var x = vr.left - sr.left, y = vr.top - sr.top, w = vr.width, h = vr.height;
+    if (vw && vh && w && h) { var k = Math.min(w / vw, h / vh), cw = vw * k, ch = vh * k; return { x: x + (w - cw) / 2, y: y + (h - ch) / 2, w: cw, h: ch }; }
+    return { x: x, y: y, w: w, h: h };
+  }
+  /**
+   * The system's player: its tracks (read by FFmpeg beside it), subtitles over its picture
+   * (taken out of the file a little ahead), another sound track through BloodFlow's own player
+   * (or the web view's own choice of sound track where it has one).
+   */
+  function systemTracks(it, v) {
+    if (!root.Tracks || !root.Subtitles) return;
+    var reader = root.Tracks.reader({ url: abs(GA().mediaUrl(it)), size: it.size });
+    var overlay = root.Subtitles.overlay(stage, { rect: function () { return mediaRect(v); } });
+    var stopped = false, raf = 0, lastFollow = 0;
+    var loop = function () {
+      if (stopped) return;
+      overlay.update(v.currentTime);
+      var nowMs = performance.now();
+      if (nowMs - lastFollow > 500) { lastFollow = nowMs; reader.follow(v.currentTime); }
+      raf = requestAnimationFrame(loop);
+    };
+    v.addEventListener('seeking', function () { reader.seek(v.currentTime); });
+    cleanup.push(function () { stopped = true; cancelAnimationFrame(raf); reader.destroy(); overlay.destroy(); });
+    reader.ready.then(function (inf) {
+      if (V.item !== it || stopped) return;
+      var sounds = inf.streams.filter(function (x) { return x.kind === 'sound'; });
+      var systemSound = function () {
+        var at = v.audioTracks;
+        if (at && at.length === sounds.length) { for (var k = 0; k < at.length; k++) if (at[k].enabled) return sounds[k].index; }
+        var d = sounds.filter(function (x) { return x.isDefault; })[0] || sounds[0];
+        return d ? d.index : -1;
+      };
+      tracksPanel(it, {
+        info: inf, media: v, overlay: overlay, kind: 'video',
+        sound: systemSound,
+        setSound: function (i) {
+          var at = v.audioTracks, k = sounds.findIndex(function (x) { return x.index === i; });
+          if (at && at.length === sounds.length && k >= 0) { for (var j = 0; j < at.length; j++) at[j].enabled = j === k; return; }
+          if (i === systemSound()) return;
+          ownVideoView(it, 'The system\'s player plays one sound track: BloodFlow\'s own player plays the one chosen.', i, v.currentTime);
+        },
+        subtitles: reader.track, attachment: reader.attachment,
+        onSubtitles: function () { reader.follow(v.currentTime); }
+      });
+      if (!inf.streams.some(function (x) { return x.kind === 'subtitles'; })) reader.destroy();
+      raf = requestAnimationFrame(loop);
+    }, function () { /* FFmpeg cannot read it: no tracks to choose */ });
+  }
+  // ------------------------------------------------------------------ tracks, subtitles, chapters
+  var SUB_EXT = /\.(srt|ass|ssa|vtt|lrc)$/i;
+  /** Subtitle files in the video's folder, those named like the video first. */
+  function subtitlesNear(it) {
+    var d = dirOf(it), s = stemOf(it.name), out = [];
+    ((it.src && it.src.subtitles) || []).forEach(function (f) {
+      var fd = f.path ? f.path.replace(/[^/]*$/, '') : '';
+      if (fd !== d) return;
+      var fs = stemOf(f.name).replace(/\.(forced|sdh|cc|hi|[a-z]{2,3}(-[a-z]{2,4})?)$/i, '');
+      var rank = fs === s ? 0 : related(fs, s) || related(stemOf(f.name), s) ? 1 : 2;
+      if (rank < 2) out.push({ name: f.name, rank: rank, read: function () { return fetch(f.url).then(function (r) { if (!r.ok && r.status !== 0) throw new Error('(' + r.status + ')'); return r.arrayBuffer(); }).then(decodeText); } });
+    });
+    out.sort(function (a, b) { return a.rank - b.rank || a.name.localeCompare(b.name); });
+    return out;
+  }
+  /** Text in UTF-8 (with or without a BOM), UTF-16, or else Windows-1252 (old subtitle files). */
+  function decodeText(buf) {
+    var b = new Uint8Array(buf);
+    if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
+    if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('windows-1252').decode(b); }
+  }
+  var subsMemory = null;
+  function subsKey(it) { return soundKey(it); }
+  /** The tracks part of the options panel (js/tracks.js), with what was chosen for this video before. */
+  function tracksPanel(it, ctl) {
+    var box = $('v-tracks');
+    if (!box || !root.Tracks) return;
+    if (!subsMemory) subsMemory = Promise.resolve(BloodFlow.storage.get('subtitles', {})).then(function (m) { return m && typeof m === 'object' ? m : {}; }, function () { return {}; });
+    subsMemory.then(function (m) {
+      if (V.item !== it) return;
+      var k = subsKey(it);
+      ctl.memory = {
+        get: function () { return m[k] || null; },
+        set: function (rec) { delete m[k]; m[k] = rec; var keys = Object.keys(m); if (keys.length > 300) delete m[keys[0]]; BloodFlow.storage.set('subtitles', m); }
+      };
+      ctl.files = subtitlesNear(it);
+      ctl.pickFile = function () {
+        return BloodFlow.files.pick({ accept: ['.srt', '.ass', '.ssa', '.vtt', '.lrc'], multiple: false, title: (ctl.kind === 'audio' ? 'Words for ' : 'Subtitles for ') + it.name }).then(function (docs) {
+          var d = docs && docs[0];
+          if (!d) return null;
+          return fetch(d.url).then(function (r) { return r.arrayBuffer(); }).then(function (b) { return { name: d.name, text: decodeText(b) }; });
+        });
+      };
+      box.textContent = '';
+      root.Tracks.panel(box, ctl);
+    });
   }
   V.ownPlayer = {}; // items playing with BloodFlow's own player (kept while the gallery is open)
   /** The video with BloodFlow's own player. */
-  function ownVideoView(it, why) {
+  function ownVideoView(it, why, sound, at) {
     clear();
     V.ownPlayer[it.id] = true;
-    var player = V.player = root.VideoPlayer.open(stage, { url: abs(GA().mediaUrl(it)), fetchUrl: abs(it.url), name: it.name, size: it.size }, {});
+    var player = V.player = root.VideoPlayer.open(stage, { url: abs(GA().mediaUrl(it)), fetchUrl: abs(it.url), name: it.name, size: it.size }, { sound: sound });
     cleanup.push(function () { player.destroy(); V.player = null; });
     videoPanel(it, player.media, function () { return player.snapshot(); }, true, why);
     return player.ready.then(function (inf) {
@@ -392,6 +494,14 @@
       info(it);
       var st = document.querySelector('.v-player-state');
       if (st) st.textContent = [vs ? vs.codec.toUpperCase() + ' ' + vs.width + ' × ' + vs.height + (inf.decoder === 'hardware' ? ' (decoded by the device)' : ' (decoded by BloodFlow)') : null, ss ? ss.codec.toUpperCase() + (ss.channels ? ', ' + (ss.channels > 2 ? ss.channels + ' channels as stereo' : ss.channels === 1 ? 'mono' : 'stereo') : '') : 'no sound'].filter(Boolean).join(' · ');
+      if (at > 0) player.media.currentTime = at;
+      var card = inf.video < 0 ? musicCard(it, player, inf) : null;
+      tracksPanel(it, {
+        info: inf, media: player.media, overlay: card ? null : player.overlay, kind: card ? 'audio' : 'video', onLyrics: card ? card.setTrack : null,
+        sound: function () { return player.info.sound; }, setSound: player.setSound,
+        video: function () { return player.info.video; }, setVideo: player.setVideo,
+        subtitles: player.subtitles, attachment: player.attachment
+      });
     }, function (e) {
       if (V.item !== it) return;
       message('This video cannot be played on this device.', (e && e.message) || String(e));
@@ -443,6 +553,9 @@
     };
     var prow = el('label', 'row'); prow.appendChild(el('span', '', 'Player ')); prow.appendChild(who); panel.appendChild(prow);
     panel.appendChild(el('p', 'muted small v-player-state', own ? (why || 'Opening…') : 'No picture or no sound? BloodFlow\'s own player plays nearly every video (HEVC, AVI, MKV, WMV, AC-3, DTS …).'));
+    var tb = el('div', 'v-tracks');
+    tb.id = 'v-tracks';
+    panel.appendChild(tb);
     soundPanel(it, v, panel);
     showPanel();
   }
@@ -639,6 +752,7 @@
     a.hidden = true;
     wave.hidden = true;
     var c = root.AudioTrack.clock();
+    V.audioMedia = c;
     var bar = el('div', 'v-player'), btn = el('button', 'iconbtn'), seek = document.createElement('input'), time = el('span', 'time', '');
     btn.id = 'v-decoded-play';
     btn.setAttribute('aria-label', 'Play');
@@ -686,6 +800,7 @@
     if (old) old.remove();
     box.appendChild(holder);
     var player = V.player = root.VideoPlayer.open(holder, { url: abs(GA().mediaUrl(it)), fetchUrl: abs(it.url), name: it.name, size: it.size }, {});
+    V.audioMedia = player.media;
     cleanup.push(function () { player.destroy(); if (V.player === player) V.player = null; });
     var vol = volumeRow(player.media, true, 'This sound');
     vol.el.classList.add('v-audio-vol');
@@ -701,6 +816,85 @@
       holder.remove(); vol.el.remove(); note.remove();
       throw e;
     });
+  }
+  /**
+   * The words of music as a list that follows it (box: where it goes, before `before`): the line
+   * being sung stands out, a tap on a line goes there. -> { setTrack(track) }
+   */
+  function lyricsList(box, before, media) {
+    var lyricsBox = null, track = null, drawn = -1, current = -1, timer = 0;
+    function make() {
+      if (lyricsBox) return;
+      lyricsBox = el('div', 'v-lyrics');
+      lyricsBox.hidden = true;
+      box.insertBefore(lyricsBox, before && before.parentNode === box ? before : null);
+      timer = setInterval(draw, 250);
+      cleanup.push(function () { clearInterval(timer); });
+    }
+    function draw() {
+      if (!lyricsBox) return;
+      if (!track) { lyricsBox.hidden = true; return; }
+      lyricsBox.hidden = false;
+      if (drawn !== track.version) {
+        drawn = track.version;
+        lyricsBox.textContent = '';
+        track.cues.forEach(function (c, k) {
+          if (c.empty) return;
+          var line = el('p', 'v-lyric', root.Subtitles.plainText(c));
+          line.dataset.k = k;
+          line.onclick = function () { var m = media(); m.currentTime = c.start + 0.001; if (m.paused && m.play) m.play(); };
+          lyricsBox.appendChild(line);
+        });
+        current = -1;
+      }
+      var t = media().currentTime, on = -1;
+      track.cues.forEach(function (c, k) { if (c.start <= t + 0.05) on = k; });
+      if (on !== current) {
+        current = on;
+        Array.prototype.forEach.call(lyricsBox.children, function (p) {
+          var k = +p.dataset.k, c = track.cues[k], end = c.end > c.start ? c.end : (track.cues[k + 1] ? track.cues[k + 1].start : c.start + 6);
+          var isOn = k === on && t < end + 0.3;
+          p.classList.toggle('on', isOn);
+          if (isOn) p.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        });
+      }
+    }
+    return { setTrack: function (t) { if (t) make(); track = t; drawn = -1; draw(); } };
+  }
+  /** A music card for sound without a picture in BloodFlow's own player (a .bmmf song …). */
+  function musicCard(it, player, inf) {
+    var card = el('div', 'v-audio v-audio-own');
+    card.innerHTML = '<svg class="ic big"><use href="#i-music"/></svg>';
+    var tags = inf.tags || {}, title = tags.title || tags.TITLE || (inf.bmmf && inf.bmmf.title) || it.name.replace(/\.[^.]+$/, ''), artist = tags.artist || tags.ARTIST || tags.album_artist;
+    card.appendChild(el('h3', '', title));
+    if (artist) card.appendChild(el('p', 'muted v-artist', artist));
+    stage.appendChild(card);
+    return lyricsList(card, null, function () { return player.media; });
+  }
+  /**
+   * Music with its words (subtitle tracks in MKA, MP4 or .bmmf files: lyrics), chapters and
+   * tags: the words follow the music, the line being sung stands out, a tap on a line goes there.
+   */
+  function soundTracks(it, box) {
+    if (!root.Tracks || !root.Subtitles) return;
+    var reader = root.Tracks.reader({ url: abs(GA().mediaUrl(it)), size: it.size }), stopped = false;
+    cleanup.push(function () { stopped = true; reader.destroy(); });
+    var media = function () { return V.audioMedia || { currentTime: 0, paused: true, addEventListener: function () { /* none */ } }; };
+    var words = lyricsList(box, box.querySelector('.wave'), media);
+    reader.ready.then(function (inf) {
+      if (V.item !== it || stopped) return;
+      var subs = inf.streams.filter(function (x) { return x.kind === 'subtitles'; });
+      var tags = inf.tags || {}, title = tags.title || tags.TITLE || (inf.bmmf && inf.bmmf.title), artist = tags.artist || tags.ARTIST || tags.album_artist;
+      if (title || artist) { var h = box.querySelector('h3'); if (h) { h.textContent = title || h.textContent; if (artist) box.insertBefore(el('p', 'muted v-artist', artist), h.nextSibling); } }
+      if (subs.length) reader.readAll();
+      else reader.destroy();
+      var panel = $('v-panel');
+      var tb = el('div', 'v-tracks');
+      tb.id = 'v-tracks';
+      panel.appendChild(tb);
+      tracksPanel(it, { info: inf, media: media(), kind: 'audio', subtitles: reader.track, onLyrics: words.setTrack });
+      showPanel();
+    }, function () { /* FFmpeg cannot read it */ });
   }
   function audioView(it) {
     var box = el('div', 'v-audio');
@@ -728,6 +922,8 @@
     };
     a.src = GA().mediaUrl(it);
     box.appendChild(a);
+    V.audioMedia = a;
+    soundTracks(it, box);
     var aVol = volumeRow(a, false, 'This sound');
     aVol.el.classList.add('v-audio-vol');
     box.appendChild(aVol.el);

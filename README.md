@@ -50,6 +50,22 @@ Thumbnails are made once and kept with the module, so the next start is instant.
   decoded by the module itself (FFmpeg) and plays with its own controls. On Linux, playing straight from folders needs BloodFlow 1.2.1 (older versions load
   the file into memory first, up to 1.5 GB), and the codecs come from GStreamer (install
   gstreamer1.0-libav for H.264 and AAC).
+- **Everything inside a video**: under **Tracks** in the video's options choose the **sound
+  track** (another language, the director's commentary …), the **picture** where a file has
+  several, and **subtitles**: the file's own (SRT, ASS/SSA with their styles, places, fades,
+  moves and the fonts that come inside the video, WebVTT, MP4 text, and the picture subtitles of
+  Blu-ray, DVD and DVB), a subtitle file with the video's name in the same folder (.srt, .ass,
+  .ssa, .vtt) or **Open a subtitle file…**, at the size you like. Forced or default subtitles
+  come on by themselves; the choice is kept for each video. **Chapters** are listed to jump to,
+  with the one playing marked, and the file's title, artist and other tags are shown. The system's
+  player keeps playing the video while subtitles are read from the file a little ahead of it;
+  another sound track than its own is played by BloodFlow's own player, from the same moment.
+- **Blood Media Multi Files (.bmmf)**, BloodFlow's lossless format (made by BloodExtractor):
+  videos with all their sound and subtitle tracks, fonts and chapters, and music, played by
+  BloodFlow's own player.
+- **Music with its words**: lyrics inside the file (a subtitle track in MKA, MP4 or .bmmf, or
+  marked as lyrics) or an .lrc, .srt or .vtt file are shown under the title, the line being sung
+  marked; tap a line to go there. Title and artist come from the file's tags.
 - **A video with its sound in another file**: under **Sound** in the video's options choose a
   sound file from the same folder (files with the video's name come first, e.g. `film.ac3`
   next to `film.mp4`) or **Choose a file…**. The sound plays in step with the picture through

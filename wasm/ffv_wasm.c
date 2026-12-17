@@ -4,7 +4,10 @@
  * file read through Module.readAt(buffer, size, position), tells its streams, and then gives,
  * one at a time: the video's coded packets (for the web view's own hardware decoders,
  * WebCodecs), or its pictures decoded here (8-bit I420) when the web view cannot decode them,
- * and its sound as stereo float samples at the sound device's rate.
+ * and its sound as stereo float samples at the sound device's rate. Also: every tag, the
+ * chapters, subtitles (text as it is in the file; pictures from Blu-ray, DVD and DVB subtitles
+ * decoded to RGBA) and a reader that gives only the subtitles, paced by the time playback has
+ * reached (for the system's player).
  * This wrapper: GPL-2.0-only (part of BleedingGallery).
  */
 #include <stdint.h>
@@ -48,6 +51,11 @@ static struct {
   double vnext;                /* time of the next picture, for streams without times (raw H.264 …) */
   double t0;                   /* the file's start time: every time given is counted from it */
   int64_t data0;               /* where the coded data starts (byte), for formats seeked by bytes */
+  int subs;                    /* give subtitle packets (ffv_subtitles) */
+  int clock; double stop;      /* reader: the stream whose times pace the reading, and when to pause */
+  AVCodecContext *sdec[64];    /* decoders of picture subtitles, per stream, opened when needed */
+  int sub_stream, sx, sy, sw, sh, scw, sch; /* the last subtitle: stream, picture place and size, screen size */
+  uint8_t *sbuf; int scap;     /* the last picture subtitle, RGBA */
 } S;
 
 static int read_cb(void *opaque, uint8_t *buf, int size) {
@@ -78,6 +86,8 @@ EMSCRIPTEN_KEEPALIVE void ffv_close(void) {
   if (S.pkt) av_packet_free(&S.pkt);
   if (S.vframe) av_frame_free(&S.vframe);
   if (S.aframe) av_frame_free(&S.aframe);
+  for (int i = 0; i < 64; i++) if (S.sdec[i]) avcodec_free_context(&S.sdec[i]);
+  S.subs = 0; S.clock = -1; S.stop = 1e18;
   free(S.pbuf); free(S.ibuf); free(S.abuf);
   memset(&S, 0, sizeof S);
 }
@@ -115,17 +125,18 @@ EMSCRIPTEN_KEEPALIVE double ffv_duration(void) {
 }
 
 /*
- * About stream i: o[0] kind (0 video, 1 sound, 2 other), [1] width, [2] height, [3] profile,
- * [4] level, [5] pixel format, [6] sample rate, [7] channels, [8] extradata bytes,
- * [9] rotation (degrees, clockwise), [10][11] sample aspect ratio, [12] frames per second,
- * [13] duration (s), [14] bits per sample, [15] 1 = default stream, [16] 1 = a cover picture.
+ * About stream i: o[0] kind (0 video, 1 sound, 2 other, 3 subtitles, 4 attachment), [1] width,
+ * [2] height, [3] profile, [4] level, [5] pixel format, [6] sample rate, [7] channels,
+ * [8] extradata bytes (an attachment's file), [9] rotation (degrees, clockwise), [10][11] sample
+ * aspect ratio, [12] frames per second, [13] duration (s), [14] bits per sample, [15] 1 = default
+ * stream, [16] 1 = a cover picture, [17] every disposition flag (AV_DISPOSITION_*).
  */
 EMSCRIPTEN_KEEPALIVE void ffv_stream(int i, double *o) {
-  memset(o, 0, 17 * sizeof(double));
+  memset(o, 0, 18 * sizeof(double));
   if (!S.fmt || i < 0 || i >= (int)S.fmt->nb_streams) { o[0] = 2; return; }
   AVStream *st = S.fmt->streams[i];
   AVCodecParameters *p = st->codecpar;
-  o[0] = p->codec_type == AVMEDIA_TYPE_VIDEO ? 0 : p->codec_type == AVMEDIA_TYPE_AUDIO ? 1 : 2;
+  o[0] = p->codec_type == AVMEDIA_TYPE_VIDEO ? 0 : p->codec_type == AVMEDIA_TYPE_AUDIO ? 1 : p->codec_type == AVMEDIA_TYPE_SUBTITLE ? 3 : p->codec_type == AVMEDIA_TYPE_ATTACHMENT ? 4 : 2;
   o[1] = p->width; o[2] = p->height; o[3] = p->profile; o[4] = p->level; o[5] = p->format;
   o[6] = p->sample_rate; o[7] = p->ch_layout.nb_channels; o[8] = p->extradata_size;
   const AVPacketSideData *sd = av_packet_side_data_get(p->coded_side_data, p->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
@@ -140,6 +151,31 @@ EMSCRIPTEN_KEEPALIVE void ffv_stream(int i, double *o) {
   o[14] = p->bits_per_raw_sample;
   o[15] = (st->disposition & AV_DISPOSITION_DEFAULT) ? 1 : 0;
   o[16] = (st->disposition & AV_DISPOSITION_ATTACHED_PIC) ? 1 : 0;
+  o[17] = st->disposition;
+}
+
+/*
+ * Tag k of stream i (i = -1: the file, i = -2 - c: chapter c): its key (which = 0) or its value
+ * (which = 1); NULL after the last one.
+ */
+EMSCRIPTEN_KEEPALIVE const char *ffv_tag(int i, int k, int which) {
+  if (!S.fmt) return NULL;
+  AVDictionary *d = NULL;
+  if (i == -1) d = S.fmt->metadata;
+  else if (i >= 0 && i < (int)S.fmt->nb_streams) d = S.fmt->streams[i]->metadata;
+  else if (i <= -2 && -2 - i < (int)S.fmt->nb_chapters) d = S.fmt->chapters[-2 - i]->metadata;
+  const AVDictionaryEntry *e = NULL;
+  for (int n = 0; n <= k; n++) { e = av_dict_iterate(d, e); if (!e) return NULL; }
+  return which ? e->value : e->key;
+}
+/* Chapters: how many; chapter k's start and end (s) in o[0], o[1]. */
+EMSCRIPTEN_KEEPALIVE int ffv_chapters(void) { return S.fmt ? (int)S.fmt->nb_chapters : 0; }
+EMSCRIPTEN_KEEPALIVE void ffv_chapter(int k, double *o) {
+  o[0] = o[1] = 0;
+  if (!S.fmt || k < 0 || k >= (int)S.fmt->nb_chapters) return;
+  AVChapter *c = S.fmt->chapters[k];
+  o[0] = c->start * av_q2d(c->time_base) - S.t0;
+  o[1] = c->end * av_q2d(c->time_base) - S.t0;
 }
 EMSCRIPTEN_KEEPALIVE const char *ffv_codec_name(int i) {
   if (!S.fmt || i < 0 || i >= (int)S.fmt->nb_streams) return "";
@@ -174,6 +210,20 @@ static int make_swr(void) {
   return swr_init(S.swr) < 0 ? -1 : 0;
 }
 
+/* Read the streams in use (and the subtitles when they are asked for); leave the rest. */
+static void apply_discard(void) {
+  for (unsigned i = 0; i < S.fmt->nb_streams; i++) {
+    AVStream *st = S.fmt->streams[i];
+    int keep = (int)i == S.vs || (int)i == S.as || (int)i == S.clock || (S.subs && st->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE);
+    st->discard = keep ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+  }
+}
+/* Give subtitle packets too (1) or not (0): ffv_next then also returns 4 and 5. */
+EMSCRIPTEN_KEEPALIVE void ffv_subtitles(int on) {
+  S.subs = on;
+  if (S.fmt) apply_discard();
+}
+
 /*
  * Choose the video stream vs and the sound stream as (-1: none), and whether the video is
  * decoded here (soft). rate: the sound device's sample rate. 0 = ok.
@@ -183,13 +233,30 @@ EMSCRIPTEN_KEEPALIVE int ffv_select(int vs, int as, int soft, int rate) {
   if (S.vdec) avcodec_free_context(&S.vdec);
   if (S.adec) avcodec_free_context(&S.adec);
   S.vs = vs; S.as = as; S.soft = soft; S.rate = rate > 0 ? rate : 48000;
-  for (unsigned i = 0; i < S.fmt->nb_streams; i++) S.fmt->streams[i]->discard = ((int)i == vs || (int)i == as) ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+  S.clock = -1; S.stop = 1e18;
+  apply_discard();
   if (vs >= 0 && soft) { int r = open_dec(vs, &S.vdec); if (r < 0) return r; }
   if (as >= 0) { int r = open_dec(as, &S.adec); if (r < 0) return r - 10; if (make_swr() < 0) return -20; }
   S.vpending = S.apending = S.eof = S.flushed = 0;
   S.anext = -1; S.araw = -2; S.vnext = -1;
   return 0;
 }
+
+/*
+ * The subtitles only, for a file another player plays: the packets of stream `clock` are read
+ * (not decoded) for their times, and ffv_next returns 6 once one is at or after the time set
+ * with ffv_pause_at (S.pts: that time), 4 and 5 for subtitles, 0 at the end.
+ */
+EMSCRIPTEN_KEEPALIVE int ffv_reader(int clock) {
+  if (!S.fmt) return -1;
+  if (S.vdec) avcodec_free_context(&S.vdec);
+  if (S.adec) avcodec_free_context(&S.adec);
+  S.vs = S.as = -1; S.soft = 0; S.clock = clock; S.subs = 1; S.stop = 1e18;
+  apply_discard();
+  S.vpending = S.apending = S.eof = S.flushed = 0;
+  return 0;
+}
+EMSCRIPTEN_KEEPALIVE void ffv_pause_at(double t) { S.stop = t; }
 
 /* Go to time t (s): the next pictures start at the key frame at or before it. */
 EMSCRIPTEN_KEEPALIVE int ffv_seek(double t) {
@@ -210,6 +277,7 @@ EMSCRIPTEN_KEEPALIVE int ffv_seek(double t) {
   if (r < 0 && t <= 0.001 && bytes_ok) r = av_seek_frame(S.fmt, -1, S.data0, AVSEEK_FLAG_BYTE);
   if (S.vdec) avcodec_flush_buffers(S.vdec);
   if (S.adec) { avcodec_flush_buffers(S.adec); make_swr(); }
+  for (int i = 0; i < 64; i++) if (S.sdec[i]) avcodec_flush_buffers(S.sdec[i]);
   S.vpending = S.apending = S.eof = S.flushed = 0;
   S.anext = -1; S.araw = -2; S.vnext = -1;
   return r < 0 ? -2 : 0;
@@ -259,10 +327,81 @@ static int to_i420(AVFrame *f) {
   return 0;
 }
 
+static int picture_subtitles(enum AVCodecID id) {
+  return id == AV_CODEC_ID_HDMV_PGS_SUBTITLE || id == AV_CODEC_ID_DVD_SUBTITLE || id == AV_CODEC_ID_DVB_SUBTITLE || id == AV_CODEC_ID_XSUB;
+}
+/*
+ * A subtitle packet (in S.pkt): text subtitles as they are (4: S.pbuf, S.len bytes and a 0),
+ * picture subtitles decoded (5: S.sbuf RGBA, S.sw x S.sh at S.sx, S.sy on a screen of
+ * S.scw x S.sch; 0 x 0 clears the one before). 0: nothing to give.
+ */
+static int subtitle_packet(int si) {
+  AVStream *st = S.fmt->streams[si];
+  int64_t ts = S.pkt->pts != AV_NOPTS_VALUE ? S.pkt->pts : S.pkt->dts;
+  double t = ts == AV_NOPTS_VALUE ? -1 : ts * av_q2d(st->time_base) - S.t0;
+  double dur = S.pkt->duration > 0 ? S.pkt->duration * av_q2d(st->time_base) : 0;
+  S.sub_stream = si;
+  if (!picture_subtitles(st->codecpar->codec_id)) {
+    if (grow((void **)&S.pbuf, &S.pcap, S.pkt->size + 1) < 0) return -7;
+    memcpy(S.pbuf, S.pkt->data, S.pkt->size);
+    S.pbuf[S.pkt->size] = 0;
+    S.len = S.pkt->size; S.pts = t; S.dur = dur; S.key = 0;
+    return 4;
+  }
+  if (si >= 64) return 0;
+  if (!S.sdec[si] && open_dec(si, &S.sdec[si]) < 0) { S.sdec[si] = NULL; return 0; }
+  AVSubtitle sub;
+  int got = 0;
+  if (avcodec_decode_subtitle2(S.sdec[si], &sub, &got, S.pkt) < 0 || !got) return 0;
+  int x0 = 1 << 30, y0 = 1 << 30, x1 = 0, y1 = 0;
+  for (unsigned r = 0; r < sub.num_rects; r++) {
+    AVSubtitleRect *q = sub.rects[r];
+    if (q->type != SUBTITLE_BITMAP || q->w <= 0 || q->h <= 0) continue;
+    if (q->x < x0) x0 = q->x;
+    if (q->y < y0) y0 = q->y;
+    if (q->x + q->w > x1) x1 = q->x + q->w;
+    if (q->y + q->h > y1) y1 = q->y + q->h;
+  }
+  int w = x1 > x0 ? x1 - x0 : 0, h = y1 > y0 ? y1 - y0 : 0;
+  if (w > 8192 || h > 8192) w = h = 0;
+  if (w && h) {
+    if (grow((void **)&S.sbuf, &S.scap, w * h * 4) < 0) { avsubtitle_free(&sub); return -8; }
+    memset(S.sbuf, 0, (size_t)w * h * 4);
+    for (unsigned r = 0; r < sub.num_rects; r++) {
+      AVSubtitleRect *q = sub.rects[r];
+      if (q->type != SUBTITLE_BITMAP || q->w <= 0 || q->h <= 0) continue;
+      const uint32_t *pal = (const uint32_t *)q->data[1];
+      for (int y = 0; y < q->h; y++) {
+        const uint8_t *row = q->data[0] + y * q->linesize[0];
+        uint8_t *out = S.sbuf + ((q->y - y0 + y) * w + (q->x - x0)) * 4;
+        for (int x = 0; x < q->w; x++, out += 4) {
+          uint32_t c = pal[row[x]];
+          out[0] = (c >> 16) & 255; out[1] = (c >> 8) & 255; out[2] = c & 255; out[3] = c >> 24;
+        }
+      }
+    }
+  }
+  double start = sub.pts != AV_NOPTS_VALUE ? sub.pts / (double)AV_TIME_BASE - S.t0 : t;
+  S.pts = start + sub.start_display_time / 1000.0;
+  /* no end (Blu-ray subtitles last until the next one) is 0 */
+  S.dur = sub.end_display_time > sub.start_display_time && sub.end_display_time != UINT32_MAX ? (sub.end_display_time - sub.start_display_time) / 1000.0 : 0;
+  S.sx = w ? x0 : 0; S.sy = h ? y0 : 0; S.sw = w; S.sh = h;
+  S.scw = S.sdec[si]->width > 0 ? S.sdec[si]->width : st->codecpar->width;
+  S.sch = S.sdec[si]->height > 0 ? S.sdec[si]->height : st->codecpar->height;
+  S.len = w * h * 4; S.key = 0;
+  avsubtitle_free(&sub);
+  return 5;
+}
+/* o[0] stream, [1] x, [2] y, [3] width, [4] height of the last picture subtitle, [5] [6] the screen it is placed on (0: the video's). */
+EMSCRIPTEN_KEEPALIVE void ffv_sub_meta(double *o) { o[0] = S.sub_stream; o[1] = S.sx; o[2] = S.sy; o[3] = S.sw; o[4] = S.sh; o[5] = S.scw; o[6] = S.sch; }
+EMSCRIPTEN_KEEPALIVE uint8_t *ffv_subimage(void) { return S.sbuf; }
+
 /*
  * The next thing in the file: 1 a coded video packet (ffv_data, S.len bytes), 2 a decoded
  * picture (ffv_data: I420, S.w x S.h), 3 sound (ffv_data: S.len stereo float frames),
- * 0 the end, < 0 an error. ffv_meta gives its time, length and key flag.
+ * 4 a text subtitle (ffv_packet, S.len bytes), 5 a picture subtitle (ffv_subimage, ffv_sub_meta),
+ * 6 the reader reached the time it pauses at, 0 the end, < 0 an error. ffv_meta gives its time,
+ * length and key flag.
  */
 EMSCRIPTEN_KEEPALIVE int ffv_next(void) {
   if (!S.fmt) return -1;
@@ -317,6 +456,21 @@ EMSCRIPTEN_KEEPALIVE int ffv_next(void) {
     int r = av_read_frame(S.fmt, S.pkt);
     if (r < 0) { S.eof = 1; continue; }
     int si = S.pkt->stream_index;
+    if (S.subs && S.fmt->streams[si]->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE) {
+      int k = subtitle_packet(si);
+      av_packet_unref(S.pkt);
+      if (k) return k;
+      continue;
+    }
+    if (si == S.clock && si != S.vs && si != S.as) {
+      AVStream *cst = S.fmt->streams[si];
+      int64_t cts = S.pkt->pts != AV_NOPTS_VALUE ? S.pkt->pts : S.pkt->dts;
+      av_packet_unref(S.pkt);
+      if (cts == AV_NOPTS_VALUE) continue;
+      S.pts = cts * av_q2d(cst->time_base) - S.t0;
+      if (S.pts >= S.stop) return 6;
+      continue;
+    }
     if (si == S.vs && !S.soft) {
       AVStream *st = S.fmt->streams[si];
       int64_t ts = S.pkt->pts != AV_NOPTS_VALUE ? S.pkt->pts : S.pkt->dts;

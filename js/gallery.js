@@ -25,10 +25,15 @@
   var AUDIO_EXT = { mp3: 1, m4a: 1, aac: 1, ogg: 1, oga: 1, opus: 1, wav: 1, flac: 1, weba: 1, wma: 1, aif: 1, aiff: 1, amr: 1, caf: 1, mid: 1, midi: 1, ac3: 1, eac3: 1, ec3: 1, dts: 1, thd: 1, mlp: 1, mka: 1, wv: 1, ape: 1, tta: 1, ra: 1, w64: 1, dsf: 1, xwma: 1, spx: 1, au: 1 };
   GA.AUDIO_EXT = AUDIO_EXT;
   // videos and sound that BloodFlow before 1.2.4 does not know as such by name: asked for by extension
-  var EXTRA_MEDIA = ['ec3', 'thd', 'mlp', 'weba', 'ra', 'w64', 'dsf', 'xwma', 'nut', 'bik', 'smk', 'wtv', 'gxf'];
+  var EXTRA_MEDIA = ['ec3', 'thd', 'mlp', 'weba', 'ra', 'w64', 'dsf', 'xwma', 'nut', 'bik', 'smk', 'wtv', 'gxf', 'bmmf'];
+  // subtitle and lyrics files: not shown, but offered with the videos and music named like them
+  var SUBTITLE_EXT = { srt: 1, ass: 1, ssa: 1, vtt: 1, lrc: 1 };
+  GA.SUBTITLE_EXT = SUBTITLE_EXT;
   GA.kindOf = function (it) {
     var e = it.ext;
     if (e === 'bmproj') return 'project';
+    // Blood Media Multi Files: videos, or sound (with lyrics …) that BloodFlow's own player shows
+    if (e === 'bmmf') return 'video';
     if (e === 'bgsi' || e === 'svg' || e === 'svgz') return 'drawing';
     if (e === 'bgmm' || it.kind === 'model' || (root.Model3D && root.Model3D.handles(e))) return 'model';
     // a kind that is not a medium (text/vnd.trolltech.linguist for .ts …) does not count
@@ -85,8 +90,10 @@
     var p;
     if (src.kind === 'folder') {
       // sound files BloodFlow does not count as audio by their name come along by extension
-      p = BloodFlow.files.folder.scan(src.doc, ['image', 'video', 'audio', 'model'].concat(EXTRA_MEDIA), 60000).then(function (list) {
-        src.items = list.filter(function (f) { return !f.folder; }).map(function (f) { return itemFromFolder(src, f); }).filter(GA.showable);
+      p = BloodFlow.files.folder.scan(src.doc, ['image', 'video', 'audio', 'model'].concat(EXTRA_MEDIA, Object.keys(SUBTITLE_EXT)), 60000).then(function (list) {
+        var files = list.filter(function (f) { return !f.folder; });
+        src.subtitles = files.filter(function (f) { return SUBTITLE_EXT[GA.ext(f.name)]; });
+        src.items = files.filter(function (f) { return !SUBTITLE_EXT[GA.ext(f.name)]; }).map(function (f) { return itemFromFolder(src, f); }).filter(GA.showable);
       });
     } else if (src.kind === 'library') {
       src.items = [];

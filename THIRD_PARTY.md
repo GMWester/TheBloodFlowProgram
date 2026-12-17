@@ -3,6 +3,8 @@
 This module is licensed under the GNU GPL v2.0 (see `LICENSE`). It includes the following
 software under GPL-compatible licenses, minified; their notices are reproduced here. UTIF.js normally contains a JPEG decoder from pdf.js
 (Apache-2.0); it is left out, and JPEG-compressed TIFF files are decoded with the web view's own JPEG decoder.
+The Matroska and Blood Media Multi File readers (`lib/ebml.js`, `lib/bmmf.js`, shared with BloodExtractor)
+were written for BloodFlow and are under the module's GPL v2.0.
 
 ## fflate (`lib/fflate.js`)
 
@@ -226,7 +228,8 @@ GNU Lesser General Public License, version 2.1 or later (the full text is in
 `wasm/COPYING.LGPLv2.1`). Copyright (c) 2000-2024 the FFmpeg developers.
 
 `lib/ffvideo.js` is FFmpeg's libavformat, libavcodec, libswscale, libswresample and libavutil
-(video and sound demuxers, parsers and decoders only; no GPL or non-free parts) with the small
+(video and sound demuxers, parsers and decoders, and the decoders of picture subtitles only; no
+GPL or non-free parts) with the small
 wrapper `wasm/ffv_wasm.c` (GPL-2.0-only, part of this module), compiled to WebAssembly with
 Emscripten 3.1.6 by `wasm/build-video.sh`. FFmpeg is unmodified: tag `n7.1` (commit
 b08d7969c550a804a59511c7b83f2dd8cc0499b8) of https://github.com/FFmpeg/FFmpeg, also at
