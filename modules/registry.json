@@ -23,6 +23,10 @@
       "branch": "bloodconvert"
     },
     {
+      "id": "bloodextractor",
+      "branch": "bloodextractor"
+    },
+    {
       "id": "bloodgraphics",
       "branch": "bloodgraphics"
     },
