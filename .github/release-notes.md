@@ -1,12 +1,17 @@
 The BloodFlow Program: a small app hub. Install it, then add the modules you need from **Library** inside the app.
 
-## What's new in 1.2.5
+## What's new in 1.2.6
 
-- **Open .bgsi, .jxl and other files from Samsung's My Files (and other file managers):** BloodFlow is now offered when you tap a file whose type the file manager does not know. My Files sends such files with neither a name nor a type, so BloodFlow is listed for every file it opens. BloodFlow then reads the real name: files that one of your modules opens go straight to it, and for anything else BloodFlow offers **Open with another app**. Apps that send a file with no type at all, or as `application/octet-stream`, now offer BloodFlow too.
+- **Blood Media Multi Files (.bmmf):** BloodFlow's own file type for a video with several sound tracks, subtitles, fonts and chapters, or for sound with its lyrics, kept without any loss of quality. Phones, tablets and Macs now offer BloodFlow when you open a .bmmf file; on Windows and Linux, installing a module that opens them is enough.
 - **Module updates (in Library):**
-  - **BloodGraphics 1.3**: infinite zoom. Draw inside a drawing inside a drawing, as deep as you like. Brush widths are set on the screen, so the brush stays the same size on screen however far you zoom in, and the lines it draws can be infinitely small.
-  - **BleedingGallery 1.4.2**: shows drawings with zoom frames, and its own player also plays MXF, DV, RealMedia, NUT, IVF, Y4M, WTV, GXF, ProRes, DNxHD, Cinepak, Indeo and more, makes thumbnails of those videos, and plays sound the device cannot decode.
-  - **BloodMedia 1.0.4** and **BloodConvert 1.1.1**: read drawings made with BloodGraphics 1.3.
+  - **BloodExtractor 1.0** (new): takes files apart and puts them back together. Save any video, sound, subtitle, font, picture or chapter track of an MKV, MP4 or other file in the format you choose, take out the files inside archives, ZIM and other files that hold others, and merge tracks into one file, such as a .bmmf.
+  - **BloodReEncoder 1.4:** the picture converter that was BloodConvert 1 now has its own name; install it from Library to keep using it. It converts pictures, animations, videos and sound, and **Repair** fixes broken videos, sound and pictures, such as MP4 files that play in one player but not in another. Several big files at once no longer crash it.
+  - **BloodConvert 2:** based on Convert to it!, it converts almost any file into any other format on your device (documents, pictures, video, sound, archives, fonts, 3D models, e-books and more). Several files at once are converted one by one, and .bmmf files convert too.
+  - **BleedingGallery 1.5:** lets you switch between every sound and video track of a file, shows subtitles (inside the file, next to it or one you pick, with their styles and fonts), chapters, tags and the lyrics of music, and opens .bmmf files.
+  - **BloodMedia 1.1:** screen, camera and voice recordings are saved as .bmmf by default (voices without any loss), .bmmf files can be imported, and camera recordings now have sound on devices where they were silent.
+  - **BloodTranslate 1.0** (new): translates sentences offline between up to 200 languages once their data is downloaded, with a dictionary from any language to any other.
+  - **BloodUnits 1.0** (new): converts units (about 660 of them) and currencies.
+  - **BleedingMaps 1.4:** search results are shown as numbered pins on the map.
 
 ## Which file do I download?
 
