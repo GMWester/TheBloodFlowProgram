@@ -89,7 +89,7 @@ if (!manifest.includes('.IconDark')) {
 // ------------------------------------------------------------------ opening files
 // 1.2.2 adds 3D files to the first filter, 1.2.4 pictures, videos and sound that phones do not
 // know by name (.jxl, .heic, .mkv, .ac3, .rm, .mxf ...), 1.2.5 the filters for file managers
-// that give neither a name nor a type (Samsung's My Files): rebuild the block when it is older.
+// that give neither a name nor a type (Samsung's My Files), 1.2.6 .bmmf: rebuild the block when it is older.
 // From 1.2.5 the block carries its version and ends with <!-- /bloodflow-open-files -->.
 const OPEN_FILES = 'bloodflow-open-files 1.2.6';
 if (manifest.includes('bloodflow-open-files') && !manifest.includes(OPEN_FILES)) {
