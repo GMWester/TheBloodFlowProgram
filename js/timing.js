@@ -47,6 +47,8 @@
   function num(x) { return String(+(+x).toFixed(6)); }
 
   // ------------------------------------------------------------------ where everything goes
+  /** A track that ends this little after the video is taken whole: no extra pass over its file for a few ms. */
+  var END_SLACK = 0.25;
   T.layout = function (o) {
     var keep = o.excess === 'keep', L = o.length;
     var shift = keep ? Math.max(0, Math.max.apply(null, [0].concat(o.tracks.map(function (t) { return -t.start; })))) : 0;
@@ -61,7 +63,7 @@
           outStart: outStart,
           from: t.start < 0 ? -t.start * v : 0,
           // only what sticks out is cut: a track that ends inside the video is taken whole
-          take: L > 0 && (after > 0 || !(t.length > 0)) ? (L - outStart) * v : null,
+          take: L > 0 && (after > END_SLACK || !(t.length > 0)) ? (L - outStart) * v : null,
           before: before, after: after,
           dropped: (L > 0 && outStart >= L) || end <= 0
         };
@@ -265,8 +267,8 @@
           var j = timed.indexOf(it), at = lay.tracks[j], v = it.speed || 1, name = label(it);
           if (at.dropped) { report.push(name + ': left out — all of it is ' + ((it.start || 0) >= L ? 'after' : 'before') + ' the video'); return; }
           if (excess === 'cut' && at.before > 0.005) report.push(name + ': ' + span(at.before) + ' before the video cut');
-          if (excess === 'cut' && at.after > 0.005) report.push(name + ': ' + span(at.after) + ' past the end of the video cut');
-          if (excess === 'keep' && ref && at.after > 0.005) report.push(name + ': runs on ' + span(at.after) + ' after the video');
+          if (excess === 'cut' && at.take !== null && at.after > 0.005) report.push(name + ': ' + span(at.after) + ' past the end of the video cut');
+          if (excess === 'keep' && ref && at.after > END_SLACK) report.push(name + ': runs on ' + span(at.after) + ' after the video');
           var kind = s.type === 'subtitle' ? T.textKind(s.codec) : null;
           if (kind) {
             var changed = (it.start || 0) !== 0 || v !== 1 || lay.shift > 0 || (excess === 'cut' && (at.before > 0 || at.after > 0));

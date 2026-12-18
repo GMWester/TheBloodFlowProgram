@@ -169,3 +169,24 @@ test('cues for the preview, from SRT, ASS and WebVTT', () => {
   assert.deepEqual(Timing.cues(ass, 'ass'), [{ a: 1.5, b: 2, text: 'Hi, you\nthere' }]);
   assert.deepEqual(Timing.cues('WEBVTT\n\n00:01.000 --> 00:02.000 align:start\n<b>Hey</b>\n', 'vtt'), [{ a: 1, b: 2, text: 'Hey' }]);
 });
+
+// ------------------------------------------------------------------ final review
+test('a track that ends a moment after the video is not cut', async () => {
+  const l = Timing.layout({ length: 5, excess: 'cut', tracks: [{ start: 0, speed: 1, length: 5.02 }, { start: -0.01, speed: 1, length: 5 }] });
+  assert.equal(l.tracks[0].take, null, 'a few ms past the end: taken whole');
+  assert.equal(Timing.needsPiece({ speed: 1 }, l.tracks[0]), false);
+  assert.ok(l.tracks[1].from > 0, 'the start is still cut: it keeps the sync');
+  const own = make('mka', ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=5.02:sample_rate=48000', '-c:a', 'aac']);
+  const v = await fileOf('v.mp4', VIDEO), a = await fileOf('s.mka', own);
+  const p = await Timing.prepare(engine, [item(v, 0), item(a, 0)], { container: 'mkv', excess: 'cut' });
+  assert.deepEqual(p.report, []);
+  assert.equal(p.inputs[p.tracks[1].input], 's.mka', 'the sound as it is, no piece');
+});
+
+test('a speed change for WebM from 44.1 kHz sound', async () => {
+  const cd = make('mka', ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=2:sample_rate=44100', '-c:a', 'flac']);
+  const p = await ff(Timing.pieceArgs(Object.assign({}, sound, { codec: 'flac', rate: 44100, sampleFmt: 's16', speed: 25 / 24 }), { from: 0, take: null }, { container: 'webm', out: 'p.mka' }), { 's.mka': cd }, 'p.mka');
+  const s = probe(p, 'mka').streams[0];
+  assert.deepEqual([s.codec_name, +s.sample_rate], ['opus', 48000]);
+  near(+probe(p, 'mka').format.duration, 2 * 24 / 25, 0.03, 'length');
+});
