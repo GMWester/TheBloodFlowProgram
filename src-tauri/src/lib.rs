@@ -7,6 +7,8 @@
 mod appicon;
 mod capture;
 mod docs;
+#[cfg(desktop)]
+mod drop;
 mod files;
 mod filetypes;
 mod icons;
@@ -319,6 +321,10 @@ pub fn run() {
             ))
             .on_window_event(|window, event| {
                 widgets::track_bounds(window, event);
+                // files dragged from the file manager onto a window (src-tauri/src/drop.rs)
+                if let tauri::WindowEvent::DragDrop(e) = event {
+                    drop::on_drag(window, e);
+                }
                 if let tauri::WindowEvent::Destroyed = event {
                     windows::closed(window.app_handle(), window.label());
                 }
@@ -442,6 +448,7 @@ pub fn run() {
             docs::doc_folder_scan,
             docs::doc_folder_open,
             docs::doc_folder_write,
+            docs::doc_open_in_window,
             docs::doc_remember,
             docs::doc_remembered,
             docs::doc_forget,

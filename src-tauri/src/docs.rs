@@ -248,7 +248,7 @@ fn info_for(token: &str, e: &DocEntry) -> DocInfo {
     }
 }
 
-fn file_name_of(path: &Path) -> String {
+pub(crate) fn file_name_of(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into())
 }
 
@@ -978,48 +978,69 @@ pub fn open_from_os<R: Runtime>(app: &AppHandle<R>, items: Vec<OpenItem>) {
         if unhandled > 0 {
             let _ = app.emit("docs-unhandled", unhandled);
         }
-        if !infos.is_empty() {
-            use crate::windows::Target;
-            // computers: a window of their own, unless one is idle or the user keeps one window
-            #[cfg(desktop)]
-            let target = crate::windows::target_for_files(&app);
-            #[cfg(mobile)]
-            let target = Target::Main;
-            let label = match &target {
-                Target::Main => "main".to_string(),
-                Target::Existing(l) => l.clone(),
-                Target::New => crate::windows::new_label(&app),
-            };
-            for info in &infos {
-                store.queue_opened(&label, info.clone());
-            }
-            if target == Target::New {
-                #[cfg(desktop)]
-                {
-                    let title = format!("{} — The BloodFlow Program", infos[0].name);
-                    if crate::windows::open_window(&app, &label, &title).is_err() {
-                        // no new window: the main one takes them
-                        let docs: Vec<DocInfo> = store.take_opened(&label, "");
-                        for d in docs {
-                            store.queue_opened("main", d);
-                        }
-                        let _ = app.emit_to("main", "docs-opened", &infos);
-                    }
+        route_opened(&app, infos);
+    });
+}
+
+/// Documents opened from outside (or dropped on a window that runs another module) go to the window
+/// files from outside go to: on computers a window of their own, unless one is idle or the user
+/// keeps one window; on phones the main one.
+pub fn route_opened<R: Runtime>(app: &AppHandle<R>, infos: Vec<DocInfo>) {
+    if infos.is_empty() {
+        return;
+    }
+    let store = app.state::<DocStore>();
+    let app = app.clone();
+    use crate::windows::Target;
+    // computers: a window of their own, unless one is idle or the user keeps one window
+    #[cfg(desktop)]
+    let target = crate::windows::target_for_files(&app);
+    #[cfg(mobile)]
+    let target = Target::Main;
+    let label = match &target {
+        Target::Main => "main".to_string(),
+        Target::Existing(l) => l.clone(),
+        Target::New => crate::windows::new_label(&app),
+    };
+    for info in &infos {
+        store.queue_opened(&label, info.clone());
+    }
+    if target == Target::New {
+        #[cfg(desktop)]
+        {
+            let title = format!("{} — The BloodFlow Program", infos[0].name);
+            if crate::windows::open_window(&app, &label, &title).is_err() {
+                // no new window: the main one takes them
+                let docs: Vec<DocInfo> = store.take_opened(&label, "");
+                for d in docs {
+                    store.queue_opened("main", d);
                 }
-                return;
-            }
-            let _ = app.emit_to(label.as_str(), "docs-opened", &infos);
-            let window = if label == "main" { crate::ensure_main_window(&app).ok() } else { app.get_webview_window(&label) };
-            if let Some(w) = window {
-                #[cfg(desktop)]
-                {
-                    let _ = w.unminimize();
-                    let _ = w.show();
-                }
-                let _ = w.set_focus();
+                let _ = app.emit_to("main", "docs-opened", &infos);
             }
         }
-    });
+        return;
+    }
+    let _ = app.emit_to(label.as_str(), "docs-opened", &infos);
+    let window = if label == "main" { crate::ensure_main_window(&app).ok() } else { app.get_webview_window(&label) };
+    if let Some(w) = window {
+        #[cfg(desktop)]
+        {
+            let _ = w.unminimize();
+            let _ = w.show();
+        }
+        let _ = w.set_focus();
+    }
+}
+
+/// Documents dropped on a window whose module cannot open them: opened as files from outside are
+/// (the module that opens them, in a window of its own). Tokens the store does not know are skipped.
+#[tauri::command]
+pub fn doc_open_in_window<R: Runtime>(app: AppHandle<R>, store: State<'_, DocStore>, tokens: Vec<String>) -> usize {
+    let infos: Vec<DocInfo> = tokens.iter().filter_map(|t| store.info(t)).collect();
+    let n = infos.len();
+    // on a thread of its own: making a window from a command's thread can hang on Windows
+    std::thread::spawn(move || route_opened(&app, infos));
+    n
 }
 
 /// Create a document for a file the app made itself (screenshots, recordings, decoded images).
