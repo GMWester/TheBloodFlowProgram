@@ -2,9 +2,10 @@ The BloodFlow Program: a small app hub. Install it, then add the modules you nee
 
 ## What's new in 1.2.8
 
+- **Drag and drop:** drop files from your file manager onto a module and it opens them (every module that opens files: BleedingGallery, BloodConvert, BloodExtractor, BloodGraphics, BloodMedia, BloodReEncoder). While you drag, a frame says what will happen; files the module on screen cannot open go to the module that does, in a window of their own. Dropped on BloodFlow's own pages, files open as a double-click opens them (Windows, macOS, Linux).
 - **Modules can save many files into one folder:** a module that writes several files (the parts of a split file, an unpacked archive) asks once for a folder instead of showing a save dialog for every file, and writes big files piece by piece, so they never have to fit in memory (Windows, macOS, Linux, and Android with "All files" access).
 - **Module updates (in Library):**
-  - **BloodReEncoder 1.5:** **Repair** takes any file: Word, Excel, PowerPoint, OpenDocument and other ZIP-based files, PDFs, .gz and .tar archives and text files are rebuilt from what survived, and about 70 other kinds are recognised and checked. A program named as a document is warned about, and a web page saved instead of a download is explained.
+  - **BloodReEncoder 1.5:** **Repair** gives back what a file really is, whatever its name (a transport stream named .mp4 or .txt stays a transport stream), and takes any file: Word, Excel, PowerPoint, OpenDocument and other ZIP-based files, PDFs, .gz and .tar archives and text files are rebuilt from what survived, and about 70 other kinds are recognised and checked. A program named as a document is warned about, and a web page saved instead of a download is explained.
   - **BloodExtractor 1.2:** joins split parts (.001, .002 … and ZIP volumes) and opens what is inside them at once, and cuts any file into parts by number or by size.
 
 ## Which file do I download?

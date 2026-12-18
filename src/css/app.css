@@ -678,3 +678,15 @@ body[data-corner$="right"] .drawer { left: auto; right: 0; border-right: 0; bord
 .icon-swatch img { width: 72%; height: 72%; }
 .icon-swatch.clear { border-style: dashed; background: repeating-conic-gradient(rgba(127,127,127,.25) 0 25%, transparent 0 50%) 0 0 / 12px 12px; }
 .icon-swatch.clear img { width: 94%; height: 94%; }
+
+/* Files dragged from the file manager onto the window (src/js/drop.js) */
+.drop-veil { position: fixed; inset: 0; z-index: 70; pointer-events: none; display: grid; place-items: center; padding: 1.5rem;
+  background: color-mix(in srgb, var(--bg) 60%, transparent); outline: 3px dashed var(--accent-text); outline-offset: -12px; }
+.drop-veil[hidden] { display: none; }
+.drop-veil.refuse { outline-color: var(--danger); }
+.drop-card { max-width: 34rem; display: grid; gap: .45rem; justify-items: center; text-align: center; padding: 1.1rem 1.4rem;
+  border-radius: var(--radius-l); background: var(--surface); border: 1px solid var(--border); box-shadow: 0 12px 40px rgba(0, 0, 0, .4); }
+.drop-card .icon { width: 30px; height: 30px; color: var(--accent-text); }
+.drop-veil.refuse .drop-card .icon { color: var(--danger); }
+.drop-title { font-size: 1.05rem; font-weight: 700; }
+.drop-detail { white-space: pre-line; color: var(--muted); font-size: .9rem; line-height: 1.45; }

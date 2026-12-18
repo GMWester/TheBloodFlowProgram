@@ -14,6 +14,12 @@ export async function listen(event, handler) {
   return () => {};
 }
 
+/** Events sent to this window only (a listener for any target also gets every other window's). */
+export async function listenHere(event, handler) {
+  if (inTauri) return T.webviewWindow.getCurrentWebviewWindow().listen(event, (e) => handler(e.payload));
+  return () => {};
+}
+
 // ---------------------------------------------------------------- browser mock
 const mem = {
   settings: JSON.parse(localStorage.getItem('bf-mock-settings') || '{}'),

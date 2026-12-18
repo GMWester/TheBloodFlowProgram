@@ -12,6 +12,7 @@ import { updateAll } from './actions.js';
 import { toast, closeMenu } from './ui.js';
 import { closeDrawer, isDrawerOpen, setCornerDot } from './drawer.js';
 import { initDocs } from './docs.js';
+import { initDrop } from './drop.js';
 
 const stage = document.getElementById('stage');
 
@@ -134,6 +135,8 @@ async function boot() {
   await openPending();
   // Files opened with BloodFlow (double-click, Open with, Share) go to their module.
   await initDocs();
+  // Files dragged from the file manager onto this window (computers).
+  await initDrop();
 
   // Background work after first paint.
   setTimeout(async () => {
