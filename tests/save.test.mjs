@@ -62,6 +62,15 @@ test('without folder.write every file gets its own dialog', async () => {
   assert.equal(log.picks, 0);
 });
 
+test('outside the app every file gets its own dialog (folder.write there only says no)', async () => {
+  const log = fakeApp();
+  globalThis.BloodFlow.inApp = false;
+  const r = await Save.many(two(), {});
+  assert.deepEqual(log.dialogs.map((d) => d[0]), ['X.001', 'X.002']);
+  assert.equal(log.picks, 0);
+  assert.deepEqual(r.saved, ['X.001', 'X.002']);
+});
+
 test('a folder that cannot be written falls back to dialogs for the rest', async () => {
   const log = fakeApp({ failWrites: true });
   const warned = [];

@@ -21,6 +21,8 @@
   <script src="js/timing.js"></script>
   <script src="js/lineup.js"></script>
   <script src="js/make.js"></script>
+  <script src="js/parts.js"></script>
+  <script src="js/save.js"></script>
   <script src="js/app.js" defer></script>
 </head>
 <body>
@@ -91,5 +93,24 @@
   </div>
   <footer class="status" id="status">Ready</footer>
   <dialog id="lineup" class="lineup" aria-label="Line up"></dialog>
+  <dialog id="cut" class="cut" aria-label="Cut into parts">
+    <div class="cut-form">
+      <h2>Cut into parts</h2>
+      <p class="muted small" id="cut-name"></p>
+      <label class="check"><input type="radio" name="cut-by" id="cut-by-size" value="size" checked> Size of each part</label>
+      <div class="cut-row">
+        <select id="cut-size" aria-label="Size of each part">
+          <option value="10485760">10 MB</option><option value="26214400">25 MB</option><option value="104857600">100 MB</option>
+          <option value="734003200">700 MB (a CD)</option><option value="4294967296">4 GB (FAT32 drives)</option><option value="own">Your own</option>
+        </select>
+        <span id="cut-own-row" hidden><input type="number" id="cut-own" min="1" step="any" value="50" aria-label="Your own size"> <select id="cut-unit" aria-label="Unit"><option>KB</option><option selected>MB</option><option>GB</option></select></span>
+      </div>
+      <label class="check"><input type="radio" name="cut-by" id="cut-by-count" value="count"> Number of parts</label>
+      <div class="cut-row"><input type="number" id="cut-count" min="2" max="999" value="2" aria-label="Number of parts"></div>
+      <p id="cut-text" class="cut-text"></p>
+      <p class="muted small">The parts are named name.001, name.002 … (as 7-Zip names them), and anything that joins parts puts them back together. With BloodFlow 1.2.8 they are saved into one folder you choose; before, each part gets its own save dialog.</p>
+      <div class="cut-actions"><button type="button" class="bf-btn" id="cut-cancel">Cancel</button><button type="button" class="bf-btn primary" id="cut-go">Cut</button></div>
+    </div>
+  </dialog>
 </body>
 </html>

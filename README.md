@@ -26,6 +26,24 @@ path, tick them, and take them out (one file, or a .zip of all of them with thei
 TAR archives can also be packed again as TAR. RAR and 7z are not supported: their decoders' licences
 do not fit BloodFlow's GPL.
 
+## Parts
+**Joining:** add the parts of a file that was cut up (`name.ext.001`, `.002` …, as 7-Zip, HJSplit and
+BloodExtractor make them, or ZIP volumes `name.z01` … `name.zip`). They show as one file: what is
+inside opens straight away, read across the parts (ZIP, TAR, ZIM, videos, sound, .bmmf …), and
+**Join** saves them as one file (ZIP volumes as one ordinary ZIP that every app opens). A missing
+part is named, with **Add the missing parts**; parts of different sizes are flagged. 7z and RAR
+archives are joined and saved whole: what is inside them cannot be opened in BloodFlow, because
+their unpackers' licences do not fit BloodFlow's GPL. RAR's own volumes (`.part1.rar`, `.r00`) are
+not plain cuts and are not joined.
+
+**Cutting:** every file (also one BloodExtractor cannot take apart) can be **cut into parts**:
+choose the **number of parts** (2–999) or the **size of each part** (10 MB, 25 MB, 100 MB, 700 MB,
+4 GB, or your own in KB, MB or GB); a line shows what you get ("4 parts: 3 of 25 MB and 1 of 20.4
+MB"). The parts are named `name.ext.001`, `.002` … With BloodFlow 1.2.8 they are written into one
+folder you choose, 8 MB at a time, so even very big files never have to fit in memory (files that
+are already there are only replaced when you say so); with older apps each part gets its own save
+dialog.
+
 ## Putting files together
 Add parts of any open files (and subtitle or font files as they are) to **Put together**, give each
 track a name, a language, flags and a start, put them in order, choose chapters, and make:

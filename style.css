@@ -134,3 +134,17 @@ dialog.lineup::backdrop { background: rgba(0, 0, 0, .55); }
 .lu-bar .lane.track .out { background: repeating-linear-gradient(45deg, var(--bf-danger, #e33) 0 4px, transparent 4px 8px); }
 .lu-foot { display: flex; justify-content: flex-end; gap: .5rem; }
 @media (max-width: 560px) { .lu-label { width: 100%; } .lu-stage { aspect-ratio: 4 / 3; } }
+
+/* parts: the bar of a set, and the Cut dialog */
+.vhead .bf-btn.small { padding: .2rem .6rem; font-size: .8rem; }
+.partsbar { display: flex; flex-direction: column; gap: .4rem; align-items: flex-start; margin: .4rem 0 .8rem; padding: .55rem .7rem; border: 1px solid var(--bf-border); border-radius: .55rem; background: var(--bf-surface-2); }
+.partsbar .bf-btn.small { padding: .2rem .6rem; font-size: .8rem; }
+.partsbar .warn { color: var(--bf-warning, #d89000); }
+dialog.cut { width: min(460px, 94vw); padding: 0; border: 1px solid var(--bf-border); border-radius: 10px; background: var(--bf-surface); color: var(--bf-text); }
+dialog.cut::backdrop { background: rgba(0, 0, 0, .55); }
+.cut-form { display: flex; flex-direction: column; gap: .45rem; padding: 1rem 1.1rem; }
+.cut-form h2 { margin: 0; font-size: 1.05rem; font-stretch: 72%; font-weight: 780; }
+.cut-row { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; margin-left: 1.5rem; }
+.cut-row input[type=number] { width: 6.5rem; }
+.cut-text { font-weight: 600; min-height: 1.3em; margin: .2rem 0; }
+.cut-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: .3rem; }

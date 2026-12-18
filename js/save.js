@@ -23,7 +23,7 @@
     return next();
   };
 
-  function canWrite() { var f = root.BloodFlow && root.BloodFlow.files; return !!(f && f.folder && f.folder.write); }
+  function canWrite() { var B = root.BloodFlow, f = B && B.files; return !!(B && B.inApp && f && f.folder && f.folder.write); }
 
   /** Each file through its own save dialog (the bytes gathered into a Blob, one file at a time). */
   function dialogs(files, opts, saved) {

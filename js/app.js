@@ -5,13 +5,13 @@
  */
 (function (root) {
   'use strict';
-  var Md = root.Media, A = root.Archive, E = root.Engine, Src = root.Source, MK = root.Matroska, BM = root.BMMF, Mk = root.Make, Tm = root.Timing;
-  var VERSION = '1.1.0';
+  var Md = root.Media, A = root.Archive, E = root.Engine, Src = root.Source, MK = root.Matroska, BM = root.BMMF, Mk = root.Make, Tm = root.Timing, Pt = root.Parts, Sv = root.Save;
+  var VERSION = '1.2.0';
   var $ = function (id) { return document.getElementById(id); };
   var files = [], cur = null, seq = 0, busy = false, stopped = false, tray = [], chaptersFrom = -1;
   var opts = { format: 'bmmf', chapters: 'ogm', tags: 'json', excess: 'cut' };
-  var ACCEPT = ['video/*', 'audio/*', 'application/zip', 'application/gzip', 'application/x-tar', '.mkv', '.mka', '.mks', '.webm', '.mp4', '.m4a', '.mov', '.avi', '.ts', '.m2ts', '.mts', '.flv', '.wmv', '.ogg', '.ogv', '.opus', '.flac', '.mp3', '.wav', '.bmmf',
-    '.srt', '.ass', '.ssa', '.vtt', '.sup', '.ttf', '.otf', '.ttc', '.woff', '.woff2', '.zip', '.epub', '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp', '.apk', '.aab', '.jar', '.xpi', '.cbz', '.ipa', '.kmz', '.3mf', '.tar', '.tgz', '.gz', '.xz', '.txz', '.zim', '.mk3d', '.m4v'];
+  // any file: archives and media are taken apart, part files joined, and anything can be cut
+  var ACCEPT = ['*/*'];
   var FONT = /\.(ttf|otf|ttc|woff2?)$/i;
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
@@ -20,6 +20,7 @@
   function status(t) { $('status').textContent = t; }
   function toast(t, err) { if (root.BloodFlow && BloodFlow.toast) BloodFlow.toast(t, err ? { kind: 'error' } : undefined); else status(t); }
   function baseName(n) { return String(n || 'file').replace(/\.[^.\/]+$/, '') || 'file'; }
+  function latin(b) { return String.fromCharCode.apply(null, b); }
   function extOf(n) { var m = /\.([a-z0-9]+)$/i.exec(n || ''); return m ? m[1].toLowerCase() : ''; }
   function safe(s) { return String(s || '').replace(/[\\\/:*?"<>|\u0000-\u001f]+/g, '_').trim() || 'part'; }
   function fmtTime(s) { if (!(s > 0)) return ''; var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = Math.floor(s % 60); return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); }
@@ -30,19 +31,56 @@
     var src = f.src;
     return { size: f.size, read: function (a, b) { return Src.range(src, a, Math.min(b, f.size)); } };
   }
+  // ------------------------------------------------------------------ parts
+  /** Every part file added (name.ext.001 …, ZIP volumes .z01 …), grouped into one card per set. */
+  var pool = [];
+  var PART = /\.(\d{3,4}|z\d{2,})$/i;
+  function gather() {
+    // a .zip opened on its own that ends a set of volumes joins that set
+    var zips = files.filter(function (f) { return !f.set && /\.zip$/i.test(f.name) && pool.some(function (p) { return /\.z\d{2,}$/i.test(p.name) && baseName(p.name).toLowerCase() === baseName(f.name).toLowerCase(); }); });
+    zips.forEach(function (f) { closeFile(f); pool.push({ name: f.name, size: f.size, src: f.src }); });
+    Pt.group(pool).sets.forEach(function (set) {
+      var f = files.filter(function (x) { return x.set && x.name === set.name; })[0];
+      if (f && f.set.complete) return;
+      var size = 0;
+      set.parts.forEach(function (p) { size += p.size; });
+      if (!f) {
+        f = { id: ++seq, name: set.name, size: size, li: el('li') };
+        files.push(f);
+        $('file-list').appendChild(f.li);
+      }
+      f.set = set; f.size = size; f.kind = 'parts'; f.src = null;
+      if (set.complete) {
+        f.src = Src.ofParts(set.name, set.parts.map(function (p) { return p.src; }));
+        if (set.kind === 'zip') { var at = 0; f.disks = set.parts.map(function (p) { var d = at; at += p.size; return d; }); }
+        f.kind = 'opening';
+        openFile(f);
+      }
+      drawCard(f);
+      if (!cur || cur === f) select(f);
+    });
+  }
   function addSource(src) {
+    if (PART.test(src.name)) { pool.push({ name: src.name, size: src.size, src: src }); return Promise.resolve(); }
     var f = { id: ++seq, name: src.name, size: src.size, src: src, kind: 'opening', li: el('li') };
     files.push(f);
     $('file-list').appendChild(f.li);
     drawCard(f);
     if (!cur) select(f);
+    return openFile(f);
+  }
+  function openFile(f) {
     return open(f).then(function () { drawCard(f); if (cur === f) show(f); fillChapters(); }, function (e) {
-      f.kind = 'error'; f.error = e.message || String(e); drawCard(f); if (cur === f) show(f);
+      // a file of a kind that cannot be taken apart is no error: it can still be cut into parts
+      f.kind = e && e.plain ? 'plain' : 'error'; f.error = e.message || String(e); drawCard(f); if (cur === f) show(f);
     });
   }
   function open(f) {
     return Src.head(f.src, 65536).then(function (head) {
       f.ext = extOf(f.name);
+      // 7z and RAR (joined from parts) are saved whole: their unpackers' licences do not fit BloodFlow
+      var sig7 = latin(head.subarray(0, 7));
+      if (f.set && (/^7z\xbc\xaf\x27\x1c/.test(sig7) || /^Rar!\x1a\x07/.test(sig7))) { f.kind = 'whole'; f.wholeKind = /^7z/.test(sig7) ? '7Z' : 'RAR'; return null; }
       if (BM.sniff(head)) return openBmmf(f);
       // a video hidden behind tiny pictures (streaming sites do that): opened without them
       var hid = root.RepairHidden && root.RepairHidden.find(head);
@@ -50,7 +88,7 @@
       var ak = A.sniff(head, f.name);
       if (ak) {
         f.kind = 'archive';
-        return A.open(readerOf(f), { name: f.name }).then(function (a) { f.archive = a; f.sel = new Set(); });
+        return A.open(readerOf(f), { name: f.name, disks: f.disks }).then(function (a) { f.archive = a; f.sel = new Set(); });
       }
       if (FONT.test(f.name)) { f.kind = 'font'; return null; }
       return openMedia(f, head);
@@ -83,7 +121,7 @@
   function openMedia(f, head) {
     f.ffName = ffName(f); f.ffInput = Src.input(f.src);
     return probe(f).then(function (info) {
-      if (!info.streams.length) throw new Error('This is not a file BloodExtractor can take apart');
+      if (!info.streams.length) { var e = new Error('This is not a file BloodExtractor can take apart'); e.plain = true; throw e; }
       f.kind = 'media'; f.info = info;
       // Matroska files: attachments and chapters with all their details, straight from the file
       if (head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) {
@@ -111,6 +149,16 @@
   // ------------------------------------------------------------------ the file list
   function kindIcon(f) { return f.kind === 'archive' ? (f.archive && f.archive.kind === 'zim' ? 'book' : 'box') : f.kind === 'font' ? 'font' : f.kind === 'media' ? (f.info && f.info.streams.some(function (s) { return s.type === 'video' && !s.cover; }) ? 'film' : f.info && f.info.streams.some(function (s) { return s.type === 'audio'; }) ? 'sound' : 'subs') : 'file'; }
   function kindText(f) {
+    var t = kindOnly(f);
+    return f.set && f.set.complete ? t + ' · ' + f.set.parts.length + ' parts' : t;
+  }
+  function kindOnly(f) {
+    if (f.kind === 'parts') {
+      var m = f.set.missing;
+      return 'Part' + (f.set.parts.length > 1 ? 's ' : ' ') + 'of ' + f.name + ' · ' + m.join(', ') + (m.length === 1 && !/^the other/.test(m[0]) ? ' is missing' : ' are missing');
+    }
+    if (f.kind === 'whole') return f.wholeKind + ' · ' + kb(f.size);
+    if (f.kind === 'plain') return (extOf(f.name).toUpperCase() || 'File') + ' · ' + kb(f.size);
     if (f.kind === 'opening') return 'Opening…';
     if (f.kind === 'error') return f.error;
     if (f.kind === 'font') return 'Font · ' + kb(f.size);
@@ -138,6 +186,7 @@
   }
   function select(f) { cur = f; files.forEach(drawCard); show(f); }
   function closeFile(f) {
+    if (f.set) pool = pool.filter(function (p) { return f.set.parts.indexOf(p) < 0; });
     files = files.filter(function (x) { return x !== f; });
     tray = tray.filter(function (t) { return t.file !== f; });
     f.li.remove();
@@ -154,8 +203,25 @@
     if (!f) return;
     var head = el('div', 'vhead');
     head.appendChild(el('h2', '', f.name));
+    if (f.set) {
+      var jb = el('button', 'bf-btn small', 'Join');
+      jb.id = 'btn-join'; jb.title = 'Save the parts joined as one file';
+      jb.disabled = busy || !f.set.complete;
+      jb.onclick = function () { join(f); };
+      head.appendChild(jb);
+    }
+    if (f.src && f.kind !== 'opening') {
+      var cb = el('button', 'bf-btn small', 'Cut into parts');
+      cb.id = 'btn-cut'; cb.title = 'Save this file cut into parts';
+      cb.disabled = busy;
+      cb.onclick = function () { cutDialog(f); };
+      head.appendChild(cb);
+    }
     c.appendChild(head);
     c.appendChild(el('div', 'vmeta', kindText(f)));
+    if (f.set) partsBar(f, c);
+    if (f.kind === 'parts' || f.kind === 'whole') return;
+    if (f.kind === 'plain') { c.appendChild(el('p', 'muted', 'BloodExtractor cannot take this kind of file apart, but it can be cut into parts: press Cut into parts.')); return; }
     if (f.kind === 'opening') return;
     if (f.kind === 'error') { c.appendChild(el('p', 'muted', 'This file cannot be taken apart: ' + f.error)); return; }
     if (f.kind === 'font') { fontView(f, c); return; }
@@ -337,6 +403,89 @@
       out.forEach(function (o) { var n = o.name, i = 2; while (used[n]) n = o.name.replace(/(\.[^.]+)$/, ' (' + i++ + ')$1'); used[n] = 1; o.name = n; });
       return saveBlobs(out, baseName(f.name) + ' (parts).zip');
     }).catch(function (e) { setBusy(false); toast(e.message || String(e), true); status(e.message || String(e)); });
+  }
+
+  // ------------------------------------------------------------------ parts: join and cut
+  function partsBar(f, c) {
+    var set = f.set, box = el('div', 'partsbar');
+    box.appendChild(el('div', 'muted small', 'Made of ' + set.parts.length + ' part' + (set.parts.length === 1 ? '' : 's') + ': ' + set.parts.map(function (p) { return p.name; }).join(', ')));
+    if (!set.complete) {
+      var add = el('button', 'bf-btn small', set.missing[0] === 'the other parts' ? 'Add the other parts' : 'Add the missing parts');
+      add.onclick = function () { BloodFlow.files.pick({ accept: ['*/*'], multiple: true, title: 'The other parts of ' + f.name }).then(addDocs).catch(function (e) { toast(e.message || String(e), true); }); };
+      box.appendChild(add);
+    }
+    if (set.uneven) box.appendChild(el('div', 'warn small', 'The parts differ in size: one of them may be damaged or from another file'));
+    if (set.lastFull) box.appendChild(el('div', 'warn small', 'The last part is as big as the others: more parts may be missing'));
+    if (f.kind === 'whole') box.appendChild(el('div', 'muted small', 'Joined, it is saved whole: what is inside a ' + f.wholeKind + ' archive cannot be opened in BloodFlow (the ' + f.wholeKind + ' unpacker\'s licence does not fit BloodFlow\'s GPL)'));
+    c.appendChild(box);
+  }
+  function saveOpts(title) {
+    return {
+      title: title,
+      confirm: function (names) { return Promise.resolve(root.confirm((names.length === 1 ? names[0] + ' is' : names.length + ' files (' + names.slice(0, 3).join(', ') + (names.length > 3 ? ' …' : '') + ') are') + ' already in that folder. Replace?')); },
+      warn: function (t) { toast(t, true); },
+      saveable: saveable,
+      types: function (name) { return [{ name: 'File', extensions: [extOf(name) || 'bin'] }]; },
+      onFile: function (name, i, n) { status('Saving ' + name + (n > 1 ? ' (' + (i + 1) + ' of ' + n + ')' : '')); }
+    };
+  }
+  function savedText(r, what) {
+    if (r.cancelled && !r.saved.length) { status('Not saved'); return; }
+    var t = 'Saved ' + what + (r.folder ? ' in ' + r.folder : '');
+    status(t);
+    toast(t);
+  }
+  function failed(e) { toast(e.message || String(e), true); status(e.message || String(e)); }
+  /** The parts saved joined as one file (ZIP volumes as one ordinary ZIP). */
+  function join(f) {
+    var set = f.set;
+    if (busy || !set.complete) return;
+    setBusy(true);
+    var rd = readerOf(f);
+    var file = set.kind === 'zip' ? Pt.zipJoin(rd, f.disks).then(function (j) {
+      return { name: set.name, size: j.copyTo - j.skip + j.tail.length, write: function (put) { return Sv.pieces(rd, j.skip, j.copyTo, put).then(function () { return put(j.tail); }); } };
+    }) : Promise.resolve({ name: set.name, size: f.size, write: function (put) { return Sv.pieces(rd, 0, f.size, put); } });
+    file.then(function (x) { return Sv.many([x], saveOpts('Folder for ' + set.name)); })
+      .then(function (r) { savedText(r, set.name); }, failed)
+      .then(function () { setBusy(false); if (cur) show(cur); });
+  }
+  var cutFile = null;
+  function cutChoice() {
+    if ($('cut-by-count').checked) return { count: Math.floor(+$('cut-count').value) };
+    var v = $('cut-size').value;
+    if (v !== 'own') return { partSize: +v };
+    return { partSize: Math.floor(+$('cut-own').value * { KB: 1024, MB: 1048576, GB: 1073741824 }[$('cut-unit').value]) };
+  }
+  function cutText() {
+    var byCount = $('cut-by-count').checked, t, ok = false;
+    $('cut-count').disabled = !byCount;
+    $('cut-size').disabled = byCount;
+    $('cut-own-row').hidden = byCount || $('cut-size').value !== 'own';
+    try { var p = Pt.plan(cutFile.size, cutChoice()); t = p.text; ok = p.count > 1; } catch (e) { t = e.message; }
+    $('cut-text').textContent = t;
+    $('cut-go').disabled = !ok;
+  }
+  function cutDialog(f) {
+    cutFile = f;
+    $('cut-name').textContent = f.name + ' · ' + kb(f.size);
+    cutText();
+    $('cut').showModal();
+  }
+  /** The file saved as parts name.001, .002 … (each read and written 8 MB at a time). */
+  function cut() {
+    var f = cutFile, plan;
+    try { plan = Pt.plan(f.size, cutChoice()); } catch (e) { toast(e.message, true); return; }
+    if (plan.count < 2) return;
+    $('cut').close();
+    var rd = readerOf(f);
+    var list = Pt.names(f.name, plan.count).map(function (n, k) {
+      var from = k * plan.partSize, to = Math.min(f.size, from + plan.partSize);
+      return { name: n, size: to - from, write: function (put) { return Sv.pieces(rd, from, to, put); } };
+    });
+    setBusy(true);
+    Sv.many(list, saveOpts('Folder for the parts of ' + f.name))
+      .then(function (r) { savedText(r, r.saved.length + ' part' + (r.saved.length === 1 ? '' : 's')); }, failed)
+      .then(function () { setBusy(false); if (cur) show(cur); });
   }
 
   // ------------------------------------------------------------------ archives
@@ -673,10 +822,14 @@
   var lastResult = null;
 
   // ------------------------------------------------------------------ start
-  function addDocs(docs) { return (docs || []).reduce(function (p, d) { return p.then(function () { return addSource(Src.ofDoc(d)); }); }, Promise.resolve()); }
-  function addFiles(list) { return Array.prototype.reduce.call(list || [], function (p, f) { return p.then(function () { return addSource(Src.ofFile(f)); }); }, Promise.resolve()); }
+  function addDocs(docs) { return (docs || []).reduce(function (p, d) { return p.then(function () { return addSource(Src.ofDoc(d)); }); }, Promise.resolve()).then(gather); }
+  function addFiles(list) { return Array.prototype.reduce.call(list || [], function (p, f) { return p.then(function () { return addSource(Src.ofFile(f)); }); }, Promise.resolve()).then(gather); }
   function setup() {
-    $('btn-add').onclick = function () { BloodFlow.files.pick({ accept: ACCEPT, multiple: true, title: 'Files to take apart' }).then(addDocs).catch(function (e) { toast(e.message || String(e), true); }); };
+    $('btn-add').onclick = function () { BloodFlow.files.pick({ accept: ACCEPT, multiple: true, title: 'Files to take apart, join or cut' }).then(addDocs).catch(function (e) { toast(e.message || String(e), true); }); };
+    ['cut-by-size', 'cut-by-count', 'cut-size', 'cut-unit'].forEach(function (id) { $(id).onchange = cutText; });
+    ['cut-count', 'cut-own'].forEach(function (id) { $(id).oninput = cutText; });
+    $('cut-go').onclick = cut;
+    $('cut-cancel').onclick = function () { $('cut').close(); };
     $('btn-stop').onclick = function () { stopped = true; E.cancel(); status('Stopped'); };
     $('btn-tray').onclick = function () { var open = $('tray').hidden; $('tray').hidden = !open; $('btn-tray').setAttribute('aria-pressed', String(open)); };
     $('tray-close').onclick = function () { $('tray').hidden = true; $('btn-tray').setAttribute('aria-pressed', 'false'); };
