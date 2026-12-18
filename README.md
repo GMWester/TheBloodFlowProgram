@@ -20,8 +20,15 @@ Every result is read back to the end before it is offered.
   small PNG, JPEG or GIF in front of every piece of a video so the pieces pass for pictures, and
   downloaders that join the pieces keep them. Every picture is taken out and the video kept
   exactly (transport streams packet by packet, fragmented MP4 box by box).
-- **Transport streams named .mp4** (as browser downloaders save streamed videos): rebuilt as a real
-  MP4, nothing re-encoded (a .ts when an MP4 cannot hold its streams).
+- **What comes out is what the file is, whatever its name**: a transport stream named .mp4 or .txt
+  (as browser downloaders save streamed videos) comes out as a transport stream (.ts), a QuickTime
+  movie as a QuickTime movie, an MP4 as an MP4 (the brand in the file says which), a Blu-ray or
+  camcorder stream with its 192-byte packets as an .m2ts, a kind of file Repair has no rule for in
+  its own format when FFmpeg can write it (else as Matroska, .mkv, said in the notes). The same
+  broken file gives the same repaired file under any name; its own extension is kept only when it
+  names that format (.jpeg, .m4b, .mka). Junk in front of a video or a picture is found by what
+  follows it, never by the name (a picture only when it fills the rest of the file, and not inside
+  icons: a file that holds a picture is not turned into that picture).
 - **Cut-off downloads and recordings**: everything up to the cut is kept (MP4 with its table of
   contents first, MKV, WebM, TS, AVI, fragmented MP4 …). Recordings cut off before their table of
   contents was written need a working file from the same camera; the repair says so.
@@ -40,8 +47,8 @@ Every result is read back to the end before it is offered.
 - **Blood Media Multi Files (.bmmf)**: every part carries a checksum; a recording that stopped
   before it was finished gets its index and end, damaged parts are left out and named, and the
   file is written again with everything else exactly as it was.
-- **Wrong names** (a WebM called .mp4 comes back as .webm) and files that BloodFlow 1.2.1 on
-  Android saved as lists of numbers.
+- **Wrong names** (a WebM called .mp4 comes back as .webm, a transport stream called .mp4 as .ts)
+  and files that BloodFlow 1.2.1 on Android saved as lists of numbers.
 
 ### Repairing any file
 Repair takes every kind of file (in Repair mode the picker offers them all, and BloodFlow's

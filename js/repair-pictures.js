@@ -499,5 +499,89 @@
   }
 
   R.sniff = sniff;
+
+  /**
+   * Whether a picture found after other bytes has a whole header there (not a chance match of its
+   * first bytes): a PNG's IHDR with its checksum, a JPEG's chain of marker segments, a GIF's screen
+   * and first block, a WebP's first chunk.
+   */
+  R.headerOk = function (b, at, kind) {
+    if (kind === 'png') return u32(b, at + 8) === 13 && str(b, at + 12, 4) === 'IHDR' && at + 33 <= b.length && crc32(b, at + 12, at + 29) === u32(b, at + 29);
+    if (kind === 'gif') {
+      if (!/^GIF8[79]a$/.test(str(b, at, 6)) || !le16(b, at + 6) || !le16(b, at + 8)) return false;
+      var p = at + 13 + (b[at + 10] & 0x80 ? 3 * (1 << ((b[at + 10] & 7) + 1)) : 0);
+      return p < b.length && (b[p] === 0x21 || b[p] === 0x2c || b[p] === 0x3b);
+    }
+    if (kind === 'webp') return /^VP8[ LX]$/.test(str(b, at + 12, 4));
+    if (kind === 'jpeg') {
+      var o = at + 2, segs = 0, frame = false;
+      while (o + 4 <= b.length && segs < 64) {
+        if (b[o] !== 0xff) return false;
+        var m = b[o + 1];
+        if (m === 0xff) { o++; continue; }
+        if (!(m === 0xc4 || m === 0xdb || m === 0xdd || m === 0xfe || (m >= 0xc0 && m <= 0xcf) || (m >= 0xe0 && m <= 0xef) || m === 0xda)) return false;
+        var len = u16(b, o + 2);
+        if (len < 2) return false;
+        segs++;
+        if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) frame = true;
+        if (m === 0xda) return frame && segs >= 3;
+        o += 2 + len;
+      }
+      return segs >= 3;
+    }
+    return false;
+  };
+
+  /**
+   * Where the picture that starts at the beginning of `b` ends (b.length when it runs to the end:
+   * cut off, or damaged so that its end cannot be found).
+   */
+  R.end = function (b, kind) {
+    var n = b.length, p;
+    if (kind === 'png') {
+      p = 8;
+      while (p + 12 <= n) {
+        var len = u32(b, p), type = str(b, p + 4, 4);
+        if (!/^[A-Za-z]{4}$/.test(type) || p + 12 + len > n) break;
+        if (type === 'IEND') return p + 12;
+        p += 12 + len;
+      }
+      // damage inside: the end marker, with its fixed checksum, wherever it is
+      for (var q = p; q + 8 <= n; q++) if (b[q] === 0x49 && str(b, q, 4) === 'IEND' && u32(b, q + 4) === 0xae426082) return q + 8;
+      return n;
+    }
+    if (kind === 'jpeg') {
+      p = 2;
+      while (p + 4 <= n) {
+        if (b[p] !== 0xff) break;
+        var m = b[p + 1];
+        if (m === 0xff) { p++; continue; }
+        if (m === 0xd9) return p + 2;
+        if (m === 0xda) {
+          // the coded picture: markers inside it are escaped, the next real one ends the scan
+          p += 2 + u16(b, p + 2);
+          while (p + 1 < n && !(b[p] === 0xff && b[p + 1] !== 0 && (b[p + 1] < 0xd0 || b[p + 1] > 0xd7))) p++;
+          continue;
+        }
+        p += 2 + u16(b, p + 2);
+      }
+      return n;
+    }
+    if (kind === 'gif') {
+      p = 13 + (b[10] & 0x80 ? 3 * (1 << ((b[10] & 7) + 1)) : 0);
+      while (p < n) {
+        if (b[p] === 0x3b) return p + 1;
+        if (b[p] === 0x21) p += 2;
+        else if (b[p] === 0x2c) { p += 10 + (b[p + 9] & 0x80 ? 3 * (1 << ((b[p + 9] & 7) + 1)) : 0) + 1; }
+        else return n;
+        while (p < n && b[p]) p += b[p] + 1;
+        p++;
+      }
+      return n;
+    }
+    if (kind === 'webp') return Math.min(n, 8 + le32(b, 4));
+    if (kind === 'bmp') return Math.min(n, le32(b, 2) || n);
+    return n;
+  };
   root.RepairPictures = R;
 })(typeof self !== 'undefined' ? self : this);

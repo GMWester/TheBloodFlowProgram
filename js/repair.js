@@ -61,13 +61,11 @@
     svg: { label: 'SVG drawing', ext: 'svg', group: 'picture', exts: ['svg', 'svgz'] }
   };
   /** The kind of a file from its first bytes (where it starts, when junk comes first). */
-  function kindOf(b, name) {
-    var ext = extOf(name), id = str(b, 0, 4);
+  function kindOf(b) {
+    var id = str(b, 0, 4);
     if (b[0] === 0x89 && str(b, 1, 4) === 'BMMF') return 'bmmf';
     var pic = root.RepairPictures && root.RepairPictures.sniff(b);
-    // a picture after junk only when the name says picture (or there is none): files of other
-    // kinds hold pictures, and must not be "repaired" into them
-    if (pic && (pic.at === 0 || !ext || PICTURE_EXTS.indexOf(ext) >= 0)) return pic.kind;
+    if (pic && pic.at === 0) return pic.kind;
     var snd = root.RepairSound && root.RepairSound.kind(b);
     if (snd && snd !== 'mp3') return snd;
     if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return /webm/.test(str(b, 0, 64)) ? 'webm' : 'mkv';
@@ -81,7 +79,7 @@
     if (str(b, 0, 5) === '#!AMR') return 'amr';
     if (id === 'wvpk') return 'wv';
     if (b[0] === 0 && b[1] === 0 && b[2] === 1 && b[3] === 0xba) return 'ps';
-    for (var t = 0; t < 188 && t + 376 < b.length; t++) if (b[t] === 0x47 && b[t + 188] === 0x47 && b[t + 376] === 0x47) return 'ts';
+    if (tsPacket(b)) return 'ts';
     if (str(b, 4, 4) === 'ftyp') return 'mp4';
     var h = u32(b, 0), ty = str(b, 4, 4);
     if (/^(moov|mdat|free|skip|wide|moof|pnot)$/.test(ty) && h >= 8) return 'mp4';
@@ -90,12 +88,118 @@
     if (snd === 'mp3' || str(b, 0, 3) === 'ID3') return 'mp3';
     if (b[0] === 0xff && (b[1] & 0xf6) === 0xf0) return 'aac';
     if (/^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(str(b, 0, 1024)) || /<svg[\s>]/i.test(str(b, 0, 4096))) return 'svg';
-    // junk in front of an MP4: look further for its first box (only when the name says MP4)
-    if (!ext || MP4_FAMILY.indexOf(ext) >= 0) for (var i = 4; i + 4 < Math.min(b.length, 65536); i++) if (b[i] === 0x66 && str(b, i, 4) === 'ftyp') return 'mp4';
+    // junk in front, found by what follows it (never by the name): an MP4's type box, or a picture
+    // with a whole header. Junk before a picture is small in practice (a web server's header saved
+    // with it); a picture further in is a file that holds one (a thumbnail, a preview, a cover).
+    // Whether either runs to the end of the file is checked once it is read.
+    var box = ftypAt(b), pa = pic && pic.at <= 1024 && !holdsPictures(b) && root.RepairPictures.headerOk && root.RepairPictures.headerOk(b, pic.at, pic.kind) ? pic.at : -1;
+    if (box > 0 && (pa < 0 || box < pa)) return 'mp4';
+    if (pa > 0) return pic.kind;
     return null;
   }
-  var PICTURE_EXTS = [];
-  for (var pk in KINDS) if (KINDS[pk].group === 'picture') PICTURE_EXTS = PICTURE_EXTS.concat(KINDS[pk].exts);
+  /** Icons and cursors (Windows .ico/.cur, macOS .icns) keep their pictures as PNGs just after a
+   * short directory: they are files that hold pictures, not pictures with junk in front. */
+  function holdsPictures(b) {
+    if (str(b, 0, 4) === 'icns') return true;
+    var n = b[4] | (b[5] << 8);
+    return b[0] === 0 && b[1] === 0 && (b[2] === 1 || b[2] === 2) && b[3] === 0 && n > 0 && n < 256 && b[9] === 0 &&
+      (b[18] | (b[19] << 8) | (b[20] << 16)) + b[21] * 16777216 === 6 + 16 * n;
+  }
+  /** After junk, what was found owns the file only when (almost) nothing follows it: up to 1 KB and
+   * a hundredth of its size (a file with more after it holds a picture or a video among other things). */
+  function ownsRest(after, size) { return after <= 1024 + size / 100; }
+  /** 188 for an MPEG transport stream, 192 for one with a time code before each packet (Blu-ray,
+   * AVCHD), 0 for neither: whichever finds its sync bytes in more packets in a row. */
+  function tsPacket(b) {
+    function run(size) {
+      var best = 0;
+      for (var t = 0; t < size && t + size * 2 < b.length; t++) {
+        var k = 0;
+        while (k < 8 && t + size * k < b.length && b[t + size * k] === 0x47) k++;
+        if (k > best) best = k;
+      }
+      return best;
+    }
+    // 192 needs eight packets in a row (other files' records can line up three times); 188 keeps
+    // the three it always had
+    var a = run(188), c = run(192);
+    if (c >= 8 && c > a) return 192;
+    return a >= 3 ? 188 : 0;
+  }
+  var TOP = /^(moov|mdat|free|skip|wide|moof|uuid|pdin|meta|sidx|styp|emsg|prft|mfra|junk|pnot|PICT|beam|jumb)$/;
+  /** Where an MP4's type box starts after junk (its size, brand and the box after it make sense), or -1. */
+  function ftypAt(b) {
+    for (var i = 8; i + 8 < Math.min(b.length, 65536); i++) {
+      if (b[i] !== 0x66 || str(b, i, 4) !== 'ftyp') continue;
+      var at = i - 4, size = u32(b, at);
+      if (size < 16 || size > 4096 || size % 4 || !/^[\x20-\x7e]{4}$/.test(str(b, i + 4, 4))) continue;
+      var next = at + size;
+      if (next + 8 > b.length) return at;
+      var n = u32(b, next);
+      if (TOP.test(str(b, next + 4, 4)) && (n === 0 || n === 1 || n >= 8)) return at;
+    }
+    return -1;
+  }
+  /** The brand of an MP4-family file ('' when it has no type box). */
+  function brandOf(b) {
+    if (str(b, 4, 4) === 'ftyp') return str(b, 8, 4);
+    var at = ftypAt(b);
+    return at >= 0 ? str(b, at + 8, 4) : '';
+  }
+  /** "a" or "an", as the label is spoken ("an MPEG transport stream", "a WAV sound"). */
+  function an(label) { return (/^([AEIOU]|MP|MX|MJ|ML|M2|H\.|SV|SW)/.test(label) ? 'an ' : 'a ') + label; }
+
+  /** The MP4 family's own formats, told apart by the brand in the type box. */
+  function mp4Format(brand) {
+    if (brand === 'qt  ') return { label: 'QuickTime movie', ext: 'mov', exts: ['mov', 'qt'], muxer: 'mov' };
+    if (/^3g2/.test(brand)) return { label: '3GPP2 video', ext: '3g2', exts: ['3g2'], muxer: '3g2' };
+    if (/^3g/.test(brand)) return { label: '3GP video', ext: '3gp', exts: ['3gp', '3ga'], muxer: '3gp' };
+    if (/^M4[ABP] $/.test(brand)) return { label: 'MP4 sound', ext: brand === 'M4B ' ? 'm4b' : 'm4a', exts: ['m4a', 'm4b', 'm4p', 'mp4'], muxer: 'ipod' };
+    if (brand === 'M4V ') return { label: 'MP4 video', ext: 'm4v', exts: ['m4v', 'mp4'], muxer: 'ipod' };
+    if (/^f4[va]/.test(brand)) return { label: 'Flash MP4 video', ext: 'f4v', exts: ['f4v', 'f4a', 'mp4'], muxer: 'f4v' };
+    return { label: 'MP4 video', ext: 'mp4', exts: ['mp4', 'm4v', 'm4a', 'm4b', 'm4p', 'f4v', 'f4a'], muxer: 'mp4' };
+  }
+  /**
+   * The exact format of a file, from its contents only (`info`: FFmpeg's view, when there is one):
+   * { label, ext (its usual extension), exts (the extensions that name it rightly), muxer, opts }.
+   * The name never decides any of it: a file keeps its own extension only when it is one of exts.
+   */
+  function formatOf(kind, b, info) {
+    var K = KINDS[kind], f = { label: K.label, ext: K.ext, exts: K.exts, muxer: K.muxer, opts: [] };
+    var v = !!(info && info.video && !info.video.cover), a = info && info.audio;
+    if (kind === 'mp4') return mp4Format(brandOf(b));
+    if (kind === 'ts') {
+      return tsPacket(b) === 192 ? { label: 'MPEG transport stream (Blu-ray, AVCHD)', ext: 'm2ts', exts: ['m2ts', 'mts', 'm2t'], muxer: 'mpegts', opts: ['-mpegts_m2ts_mode', '1'] }
+        : { label: K.label, ext: 'ts', exts: ['ts', 'tp', 'trp', 'm2t'], muxer: 'mpegts', opts: ['-mpegts_m2ts_mode', '0'] };
+    }
+    if (kind === 'mkv' && info) f.ext = v ? 'mkv' : a ? 'mka' : 'mks';
+    if (kind === 'ogg' && info) { f.ext = v ? 'ogv' : a && a.codec === 'opus' ? 'opus' : 'ogg'; f.label = v ? 'Ogg video' : 'Ogg sound'; }
+    if (kind === 'ac3' && a && a.codec === 'eac3') { f.ext = 'eac3'; f.muxer = 'eac3'; f.label = 'Dolby Digital Plus sound'; }
+    if (kind === 'mp3' && a && a.codec === 'mp2') { f.ext = 'mp2'; f.muxer = 'mp2'; f.label = 'MPEG audio (layer 2)'; }
+    if (kind === 'asf' && info && !v && a) { f.ext = 'wma'; f.label = 'Windows Media sound'; }
+    // MPEG-1 system streams (the pack header says which); MPEG-2 program streams are what DVDs use
+    if (kind === 'ps' && (b[4] & 0xf0) === 0x20) f.muxer = 'mpeg';
+    if (kind === 'aiff' && str(b, 8, 4) === 'AIFC') f.ext = 'aifc';
+    return f;
+  }
+  /** What FFmpeg reads that has a rule here under another name. */
+  var FF_KIND = { matroska: 'mkv', mov: 'mp4', mpegts: 'ts', avi: 'avi', flv: 'flv', live_flv: 'flv', ogg: 'ogg', asf: 'asf', mp3: 'mp3', aac: 'aac', wav: 'wav', flac: 'flac', mpeg: 'ps', ac3: 'ac3', eac3: 'ac3', dts: 'dts', aiff: 'aiff', caf: 'caf', amr: 'amr', wv: 'wv', mxf: 'mxf' };
+  /** Formats FFmpeg both reads and writes that have no rule here: [label, extension, writer]. */
+  var SAME = {
+    ivf: ['IVF video', 'ivf'], h264: ['H.264 video stream', 'h264'], hevc: ['H.265 video stream', 'hevc'], m4v: ['MPEG-4 video stream', 'm4v'],
+    nut: ['NUT file', 'nut'], yuv4mpegpipe: ['Y4M video', 'y4m'], dv: ['DV video', 'dv'], obu: ['AV1 video stream', 'obu'], av1: ['AV1 video stream', 'obu', 'obu'],
+    vc1: ['VC-1 video stream', 'vc1'], rm: ['RealMedia file', 'rm'], w64: ['Wave64 sound', 'w64'], voc: ['VOC sound', 'voc'], au: ['Sun AU sound', 'au'],
+    tta: ['TTA sound', 'tta'], truehd: ['TrueHD sound', 'thd'], mlp: ['MLP sound', 'mlp'], gsm: ['GSM sound', 'gsm'], wtv: ['Windows TV recording', 'wtv'],
+    gxf: ['GXF video', 'gxf'], swf: ['SWF file', 'swf'], mjpeg: ['Motion JPEG video', 'mjpeg']
+  };
+  /** The format of a file only FFmpeg recognised: { kind, fmt }, or a Matroska copy when FFmpeg cannot write it. */
+  function ffFormat(info, b) {
+    var c = info.container;
+    if (FF_KIND[c]) { var k = FF_KIND[c]; return { kind: k, fmt: formatOf(k, b, info) }; }
+    var s = c === 'mpegvideo' ? (info.video && info.video.codec === 'mpeg1video' ? ['MPEG-1 video stream', 'm1v', 'mpeg1video'] : ['MPEG-2 video stream', 'm2v', 'mpeg2video']) : SAME[c];
+    if (s) return { kind: 'other', fmt: { label: s[0], ext: s[1], exts: [s[1]], muxer: s[2] || c, opts: [] } };
+    return { kind: 'mkv', fmt: formatOf('mkv', b, info), only: c };
+  }
   if (root.RepairKinds) root.RepairKinds.addMediaKinds(KINDS);
   R.kindOf = kindOf;
   R.KINDS = KINDS;
@@ -104,8 +208,8 @@
   R.identify = function (head, name) {
     var k = root.RepairKinds && root.RepairKinds.identify(head, name);
     if (k) return { kind: k.id, label: k.label, group: k.group, media: false, danger: !!k.danger };
-    var m = kindOf(head, name);
-    return m ? { kind: m, label: KINDS[m].label, group: KINDS[m].group, media: true } : null;
+    var m = kindOf(head);
+    return m ? { kind: m, label: formatOf(m, head).label, group: KINDS[m].group, media: true } : null;
   };
 
   // ------------------------------------------------------------------ files that are not media
@@ -122,7 +226,7 @@
     (m ? m[1] : '').split(',').forEach(function (x) { x = x.trim(); if (/^\d{1,3}$/.test(x) && +x < 256 && out.length < 64) out.push(+x); });
     if (out.length < 8) return false;
     var b = new Uint8Array(out), k = root.RepairKinds && root.RepairKinds.identify(b, '');
-    return !!(k && k.group !== 'text') || !!kindOf(b, '');
+    return !!(k && k.group !== 'text') || !!kindOf(b);
   }
   /** Programs under another name, and pages or text saved instead of a download: what to say, or null. */
   function warningOf(k, head, ext0) {
@@ -136,20 +240,6 @@
     }
     var line = (t.split(/\r?\n/).filter(function (l) { return l.trim(); })[0] || '').trim().slice(0, 80);
     return 'This is text, not ' + was + ', so there is nothing to repair. It starts with "' + line + '". If it came from a download, the website sent this message instead of the file: download it again.';
-  }
-
-  /** The best extension for an MP4-family file: its own when it is one, else from the brand. */
-  function mp4Ext(b, ext) {
-    if (MP4_FAMILY.indexOf(ext) >= 0 && !/^(heic|avif)$/.test(ext)) return ext;
-    var at = -1;
-    for (var i = 0; i + 8 < Math.min(b.length, 65536); i++) if (b[i + 4] === 0x66 && str(b, i + 4, 4) === 'ftyp') { at = i; break; }
-    var brand = at >= 0 ? str(b, at + 8, 4) : '';
-    if (brand === 'qt  ') return 'mov';
-    if (/^M4[AB] $/.test(brand)) return 'm4a';
-    if (/^3gp/.test(brand)) return '3gp';
-    if (/^3g2/.test(brand)) return '3g2';
-    if (brand === 'M4V ') return 'm4v';
-    return 'mp4';
   }
 
   // ------------------------------------------------------------------ FFmpeg steps
@@ -204,32 +294,26 @@
     if (/^(aac|ac3|dts|amr|wv|wav|aiff|caf)$/.test(kind)) return ['-map', '0:a:0'];
     return ['-map', '0', '-dn'];
   }
-  function muxOpts(kind, ext) {
-    if (kind === 'mp3') return ['-id3v2_version', '3', '-write_xing', '1'];
-    if (kind === 'mp4') return ['-movflags', '+faststart'];
-    if (kind === 'ogg' && ext === 'opus') return [];
-    return [];
-  }
-  function muxerOf(kind, ext) {
-    if (kind === 'mp4') return ext === 'mov' || ext === 'qt' ? 'mov' : ext === 'm4a' || ext === 'm4b' ? 'ipod' : ext === '3gp' ? '3gp' : ext === '3g2' ? '3g2' : 'mp4';
-    if (kind === 'ogg' && ext === 'opus') return 'opus';
-    if (kind === 'ac3' && /^(eac3|ec3)$/.test(ext)) return 'eac3';
-    if (kind === 'ps' && /^(mpg|mpeg|mpe|m1v)$/.test(ext)) return 'vob';
-    return KINDS[kind].muxer;
+  /** The writer's options for a format (all from the contents, see formatOf). */
+  function muxOpts(fmt) {
+    var o = /^(mp4|mov|ipod|3gp|3g2|f4v)$/.test(fmt.muxer) ? ['-movflags', '+faststart'] : fmt.muxer === 'mp3' ? ['-id3v2_version', '3', '-write_xing', '1'] : [];
+    return o.concat(fmt.opts || []);
   }
 
   R.run = function (file, opts) {
     opts = opts || {};
     var E = opts.engine || root.Engine, stage = opts.onStage || function () {}, progress = opts.onProgress || function () {};
     var fixed = [], lost = [], notes = [], name = file.name, ext0 = extOf(name), base = baseOf(name);
-    var cur = null, curInput = file.input, info = null, kind = null, ext = ext0;
-    // a transport stream named .mp4/.m4v/.mov is rebuilt as that (MP4 plays on far more players)
-    var asMP4 = false;
+    // ext: the format's own extension, from the contents (FFmpeg's file names use it too); fmt: the
+    // exact format (formatOf). The name decides neither: it is kept only when it names that format.
+    var cur = null, curInput = file.input, info = null, kind = null, ext = ext0, fmt = null;
 
+    function shownExt() { return fmt && fmt.exts.indexOf(ext0) >= 0 ? ext0 : ext; }
+    function misnamed() { return !!fmt && !fmt.fallback && fmt.exts.indexOf(ext0) < 0; }
     function done(status, extra) {
-      var r = { status: status, fixed: fixed, lost: lost, notes: notes, ext: ext };
+      var e = shownExt(), r = { status: status, fixed: fixed, lost: lost, notes: notes, ext: e };
       for (var k in extra) r[k] = extra[k];
-      if (status === 'repaired') r.name = base + ' (repaired)' + (ext ? '.' + ext : '');
+      if (status === 'repaired') r.name = base + ' (repaired)' + (e ? '.' + e : '');
       return r;
     }
     function fail(msg) { return done('failed', { error: msg }); }
@@ -255,24 +339,17 @@
     /** Rebuilds the file around its pictures and sound with FFmpeg (nothing re-encoded). */
     function remux(why) {
       stage('Rebuilding the file');
-      var to = asMP4 ? 'mp4' : kind, f = {}, out = 'out.' + ext, m = muxerOf(to, ext);
+      var f = {}, out = 'out.' + ext;
       f[ffName()] = curInput;
       var args = ['-hide_banner', '-nostdin', '-nostats', '-progress', 'pipe:1', '-stats_period', '0.5', '-err_detect', 'ignore_err', '-fflags', '+genpts+discardcorrupt', '-i', ffName()]
-        .concat(asMP4 ? ['-map', '0:v?', '-map', '0:a?'] : maps(kind), ['-c', 'copy', '-ignore_unknown', '-max_muxing_queue_size', '4096'], muxOpts(to, ext), ['-f', m, '-y', out]);
+        .concat(maps(kind), ['-c', 'copy', '-ignore_unknown', '-max_muxing_queue_size', '4096'], muxOpts(fmt), ['-f', fmt.muxer, '-y', out]);
       return run(args, f, { read: [out], duration: info && info.duration, onProgress: progress }).then(function (r) {
         var bytes = r.files[out];
         if (r.code !== 0 || !bytes || !bytes.length) {
-          if (kind === 'webm') { kind = 'mkv'; ext = 'mkv'; notes.push('saved as Matroska (.mkv): WebM cannot hold its codecs'); return remux(why); }
-          if (asMP4) {
-            asMP4 = false; ext = 'ts';
-            fixed.push('it is an MPEG transport stream but was named .' + ext0);
-            notes.push('kept as a transport stream (.ts): an MP4 cannot hold its streams');
-            return remux('the file was rebuilt around its pictures and sound (nothing re-encoded)');
-          }
+          if (kind === 'webm') { kind = 'mkv'; fmt = formatOf('mkv', head, info); ext = fmt.ext; notes.push('saved as Matroska (.mkv): WebM cannot hold its codecs'); return remux(why); }
           throw new Error((E.lastError && E.lastError(r.log)) || 'FFmpeg could not rebuild the file');
         }
         useBlob(asBlob(bytes));
-        if (asMP4) { asMP4 = false; kind = 'mp4'; why = 'it was an MPEG transport stream (the way streaming sites send videos) named .' + ext0 + '; it was rebuilt as a real ' + (ext === 'mov' ? 'MOV' : 'MP4') + ' (nothing re-encoded)'; }
         fixed.push(why);
       });
     }
@@ -289,7 +366,7 @@
       return { video: v && !!(info && info.video && !info.video.cover), audio: a && !!(info && info.audio) };
     }
     function reencode(bad) {
-      var f = {}, out = 'out.' + ext, m = muxerOf(kind, ext), names = [];
+      var f = {}, out = 'out.' + ext, m = fmt.muxer, names = [];
       f[ffName()] = curInput;
       var args = ['-hide_banner', '-nostdin', '-nostats', '-progress', 'pipe:1', '-stats_period', '0.5', '-err_detect', 'ignore_err', '-i', ffName()].concat(maps(kind));
       if (info.video && !info.video.cover) {
@@ -300,7 +377,7 @@
         if (bad.audio) { var ae = audioEncoder(info.audio.codec, info); args = args.concat(ae.args, ['-af', 'aresample=async=1:min_hard_comp=0.01:first_pts=0']); names.push('the sound (' + ae.name + ')'); } else args.push('-c:a', 'copy');
       }
       args.push('-c:s', 'copy');
-      args = args.concat(muxOpts(kind, ext), ['-f', m, '-y', out]);
+      args = args.concat(muxOpts(fmt), ['-f', m, '-y', out]);
       stage('Re-encoding the damaged ' + (bad.video && bad.audio ? 'video and sound' : bad.video ? 'video' : 'sound'));
       return run(args, f, { read: [out], duration: info.duration, onProgress: progress }).then(function (r) {
         var bytes = r.files[out];
@@ -357,25 +434,62 @@
       if (hid) return unhide(hid);
       var other = root.RepairKinds && root.RepairKinds.identify(head, name);
       if (other) return files(other);
-      kind = kindOf(head, name);
-      if (!kind) {
-        if (!E) return fail(UNKNOWN);
-        return probeIt(file.input, ext0).then(function (i) {
-          info = i;
-          if (!i.video && !i.audio) return fail(UNKNOWN);
-          kind = 'mkv'; ext = ext0 || 'mkv';
-          return media(true);
-        }, function () { return fail(UNKNOWN); });
-      }
+      kind = kindOf(head);
+      if (!kind) return unknown();
       var K = KINDS[kind];
-      if (kind === 'ts' && /^(mp4|m4v|mov)$/.test(ext0)) { asMP4 = true; ext = ext0; return media(true); }
-      ext = kind === 'mp4' ? mp4Ext(head, ext0) : K.exts.indexOf(ext0) >= 0 ? ext0 : K.ext;
-      if (K.exts.indexOf(ext0) < 0 && !(kind === 'mp4' && MP4_FAMILY.indexOf(ext0) >= 0)) fixed.push('it is ' + (/^[aeiou]/i.test(K.label) ? 'an ' : 'a ') + K.label + ' but was named .' + (ext0 || '(no extension)'));
+      fmt = formatOf(kind, head);
+      ext = fmt.ext;
       if (kind === 'bmmf') return bmmf();
-      if (K.group === 'picture') return picture();
-      if (kind === 'mp4') return mp4();
+      if (K.group === 'picture') {
+        // a picture after junk: a very big file is a file that holds pictures, not one
+        var s = kind !== 'svg' && root.RepairPictures.sniff(head);
+        if (s && s.at > 0 && file.size - s.at > (256 << 20)) return unknown();
+        return picture();
+      }
+      if (kind === 'mp4') {
+        var at = str(head, 4, 4) === 'ftyp' || TOP.test(str(head, 4, 4)) ? 0 : ftypAt(head);
+        return at > 0 ? mp4Owns(at).then(function (owns) { return owns ? mp4() : unknown(); }) : mp4();
+      }
       if (kind === 'wav' || kind === 'aiff' || kind === 'mp3') return sound();
       return media(false);
+    }
+    /** After junk, an MP4 whose boxes run (nearly) to the end of the file is that MP4; one with far
+     * more after it is a file that holds a video (a game's data), not one. */
+    function mp4Owns(at) {
+      var o = at;
+      function next() {
+        if (o + 8 > file.size) return Promise.resolve(o);
+        return file.read(o, o + 16).then(function (h) {
+          var n = u32(h, 0), ty = str(h, 4, 4);
+          if (!/^[\x20-\x7e]{4}$/.test(ty)) return o;
+          if (n === 1) n = u32(h, 8) * 4294967296 + u32(h, 12);
+          if (n === 0) return file.size;
+          if (n < 8) return o;
+          o += n;
+          return next();
+        });
+      }
+      return next().then(function (end) { end = Math.min(end, file.size); return ownsRest(file.size - end, end - at); });
+    }
+    /** A file no rule here recognises: FFmpeg's view decides what it is, and it stays that. */
+    function unknown() {
+      fixed.length = 0;
+      if (!E) return Promise.resolve(fail(UNKNOWN));
+      kind = null; fmt = null;
+      return probeIt(file.input, 'unknown').then(function (i) {
+        info = i;
+        if (!i.video && !i.audio) return fail(UNKNOWN);
+        var w = ffFormat(i, head);
+        kind = w.kind; fmt = w.fmt; ext = fmt.ext;
+        if (w.only) {
+          // FFmpeg reads it but cannot write it: when it needs rebuilding, it becomes a Matroska file
+          notes.push('saved as Matroska (.mkv): FFmpeg reads ' + (w.only || 'these') + ' files but cannot write them');
+          fmt = { label: fmt.label, ext: fmt.ext, exts: [], muxer: 'matroska', opts: [], fallback: true };
+          return media(false);
+        }
+        // what is recognised only past a damaged start is rebuilt
+        return media(kind !== 'other');
+      }, function () { return fail(UNKNOWN); });
     }
 
     /** A video behind tiny pictures: the pictures are taken out, then the video is repaired as any other. */
@@ -472,10 +586,11 @@
       stage('Repairing the picture');
       return readAll().then(function (all) {
         if (kind === 'svg') return svg(all);
+        if (!pictureOwns(all)) return unknown();
         var r = root.RepairPictures.repair(all, { name: name });
         r.fixed.forEach(function (t) { fixed.push(t); });
         r.lost.forEach(function (t) { lost.push(t); });
-        if (r.status === 'repaired') { useBlob(new Blob([r.bytes])); ext = r.ext === 'jpg' && /^(jpeg|jpe|jfif)$/.test(ext) ? ext : r.ext; }
+        if (r.status === 'repaired') { useBlob(new Blob([r.bytes])); ext = r.ext; }
         if (r.status === 'failed') return general(all, r.error);
         return checkPicture();
       });
@@ -528,7 +643,12 @@
         r.lost.forEach(function (t) { lost.push(t); });
         r.notes.forEach(function (t) { notes.push(t); });
         if (r.status === 'failed') return fail(r.error);
-        if (r.status === 'repaired') useBlob(new Blob(r.parts));
+        if (r.status === 'repaired') {
+          useBlob(new Blob(r.parts));
+          // a file without a type box got one from what is inside it: that is its format
+          var first = r.parts[0];
+          if (first && first.length >= 12 && str(first, 4, 4) === 'ftyp') { fmt = mp4Format(str(first, 8, 4)); ext = fmt.ext; }
+        }
         return media(r.status === 'fragmented');
       });
     }
@@ -608,11 +728,20 @@
     }
     function finish(check) {
       progress(-1);
-      var wrongName = KINDS[kind] && KINDS[kind].exts.indexOf(ext0) < 0 && !(kind === 'mp4' && MP4_FAMILY.indexOf(ext0) >= 0);
+      // a wrong name is put right: the format's own extension, whatever the file was called
+      if (misnamed()) fixed.push('it is ' + an(fmt.label) + (ext0 ? ' but was named .' + ext0 : ' but had no extension'));
       if (!cur && !fixed.length && !lost.length) return done('fine', { check: check || '' });
-      if (!cur && wrongName) useBlob(file.slice ? file.slice(0, file.size) : null);
+      if (!cur && file.slice) useBlob(file.slice(0, file.size));
       if (!cur) return readAll().then(function (all) { useBlob(new Blob([all])); return done('repaired', { blob: cur, check: check || '' }); });
       return done('repaired', { blob: cur, check: check || '' });
+    }
+    /** After junk, a picture that runs (nearly) to the end of the file is that picture; one with
+     * far more after it is a file that holds a picture (an archive, a game's data), not one. */
+    function pictureOwns(all) {
+      var s = root.RepairPictures.sniff(all);
+      if (!s || s.at === 0) return true;
+      var end = s.at + root.RepairPictures.end(all.subarray(s.at), s.kind);
+      return ownsRest(all.length - end, end - s.at);
     }
   };
 
@@ -624,7 +753,9 @@
   R.look = function (file, opts) {
     opts = opts || {};
     var E = opts.engine || root.Engine, problems = [], name = file.name, ext0 = extOf(name);
-    function out(v, kind) { var K = KINDS[kind]; return { verdict: v, problems: problems, kind: kind || null, label: K ? K.label : null, group: K ? K.group : null, note: '' }; }
+    var fmt = null;
+    function out(v, kind) { var K = KINDS[kind]; return { verdict: v, problems: problems, kind: kind || null, label: fmt ? fmt.label : K ? K.label : null, group: K ? K.group : null, note: '' }; }
+    function unknownVerdict() { problems.length = 0; fmt = null; var u = out('unknown'); u.note = 'What kind of file this is could not be recognised'; return u; }
     return file.read(0, Math.min(file.size, 1 << 20)).then(function (head) {
       if (!file.size) { problems.push('the file is empty'); return out('damaged'); }
       var nz = false;
@@ -638,8 +769,9 @@
       }
       var other = root.RepairKinds && root.RepairKinds.identify(head, name);
       if (other) return lookFileOf(file, other, head);
-      var kind = kindOf(head, name), K = KINDS[kind];
-      if (!K) { var u = out('unknown'); u.note = 'What kind of file this is could not be recognised'; return u; }
+      var kind = kindOf(head), K = KINDS[kind];
+      if (!K) return unknownVerdict();
+      fmt = formatOf(kind, head);
       if (kind === 'bmmf' && root.BMMF) {
         // every part's checksum, read piece by piece
         var rd = { size: file.size, read: file.read };
@@ -651,10 +783,17 @@
           }, function () { problems.push('its head cannot be read'); return out('damaged', kind); });
         });
       }
-      if (K.exts.indexOf(ext0) < 0 && !(kind === 'mp4' && MP4_FAMILY.indexOf(ext0) >= 0)) problems.push('it is ' + (/^[aeiou]/i.test(K.label) ? 'an ' : 'a ') + K.label + ' named .' + (ext0 || '(no extension)'));
+      if (fmt.exts.indexOf(ext0) < 0) problems.push('it is ' + an(fmt.label) + (ext0 ? ' named .' + ext0 : ' without an extension'));
       var verdict = function () { return out(problems.length ? 'damaged' : 'ok', kind); };
       if (K.group === 'picture' && kind !== 'svg') {
+        var s0 = root.RepairPictures.sniff(head);
+        if (s0 && s0.at > 0 && file.size - s0.at > (256 << 20)) return unknownVerdict();
         return file.read(0, file.size).then(function (all) {
+          var s = root.RepairPictures.sniff(all);
+          if (s && s.at > 0) {
+            var end = s.at + root.RepairPictures.end(all.subarray(s.at), s.kind);
+            if (!ownsRest(all.length - end, end - s.at)) return unknownVerdict();
+          }
           var r = root.RepairPictures.repair(all, { name: name });
           if (r.status === 'failed') problems.push(r.error); else r.fixed.concat(r.lost).forEach(function (t) { problems.push(t); });
           return verdict();
@@ -678,7 +817,7 @@
       return quick();
       function quick() {
         if (!E || K.group === 'picture') return verdict();
-        var n = 'input.' + (K.exts.indexOf(ext0) >= 0 ? ext0 : K.ext), f = {};
+        var n = 'input.' + fmt.ext, f = {};
         f[n] = file.input;
         return E.run(['-hide_banner', '-nostdin', '-v', 'error', '-i', n, '-map', '0:v?', '-map', '0:a?', '-c', 'copy', '-f', 'null', '-'], f).then(function (r) {
           var lines = String(r.log || '').split('\n').filter(function (l) { return l.trim(); });

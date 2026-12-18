@@ -469,8 +469,7 @@
   // ------------------------------------------------------------------ the repair
   R.repair = function (rd, opts) {
     opts = opts || {};
-    var fixed = [], lost = [], notes = [], ext = (/\.([a-z0-9]+)$/i.exec(opts.name || '') || [])[1] || 'mp4';
-    ext = ext.toLowerCase();
+    var fixed = [], lost = [], notes = [];
     var start = 0, top = null, moovBytes = null, ftyp = null, mdats = [];
     function fail(msg, code) { return { status: 'failed', error: msg, code: code || '', fixed: fixed, lost: lost, notes: notes }; }
 
@@ -537,7 +536,7 @@
         if (plan.error) return fail(plan.error, plan.code);
         if (!fixed.length && !plan.changed) return { status: 'fine', fixed: [], lost: [], notes: notes };
         if (opts.look) return { status: 'damaged', fixed: fixed, lost: lost, notes: notes };
-        return write(rd, m, plan, ftyp, ext).then(function (out) {
+        return write(rd, m, plan, ftyp).then(function (out) {
           m.tracks.forEach(function (t) { if (t.configRebuilt) fixed.push('the video had no codec description; it was rebuilt from the parameter sets inside the video'); });
           return { status: 'repaired', parts: out.parts, size: out.size, fixed: fixed, lost: lost, notes: notes };
         });
@@ -695,7 +694,7 @@
   };
 
   // ------------------------------------------------------------------ writing the new file
-  function write(rd, m, plan, ftypIn, ext) {
+  function write(rd, m, plan, ftypIn) {
     var tracks = m.tracks.filter(function (t) { return t.s.n > 0; });
     // every sample in the order the file had them, with its new bytes when they change
     var all = [];
@@ -733,7 +732,7 @@
         if (t.newBytes) t.s.size[i] = size;
         dataSize += size;
       });
-      var ftyp = ftypIn || ftypFor(ext);
+      var ftyp = ftypIn || ftypFor(m, tracks);
       var big = dataSize + 16 > 4294967295;
       // the table of contents first; its size is needed for the offsets, so build it twice
       var moov0 = buildMoov(m, tracks, chunkOf, 0, big);
@@ -787,10 +786,14 @@
     });
   }
 
-  function ftypFor(ext) {
-    if (ext === 'mov' || ext === 'qt') return box('ftyp', [ascii('qt  '), be32(0), ascii('qt  ')]);
-    if (ext === 'm4a' || ext === 'm4b') return box('ftyp', [ascii('M4A '), be32(0), ascii('M4A '), ascii('mp42'), ascii('isom')]);
-    if (ext === '3gp') return box('ftyp', [ascii('3gp4'), be32(0), ascii('3gp4'), ascii('isom')]);
+  /**
+   * The type box for a file that has none, from what is inside it (never from its name): QuickTime
+   * says so in its handlers ("mhlr", a field MP4 leaves empty); sound alone is an M4A.
+   */
+  function ftypFor(m, tracks) {
+    if (m.tracks.some(function (t) { return t.hdlr && t.hdlr.length >= 16 && str4(t.hdlr, 12) === 'mhlr'; })) return box('ftyp', [ascii('qt  '), be32(0), ascii('qt  ')]);
+    var video = tracks.some(function (t) { return t.handler === 'vide'; }), sound = tracks.some(function (t) { return t.handler === 'soun'; });
+    if (sound && !video) return box('ftyp', [ascii('M4A '), be32(0), ascii('M4A '), ascii('mp42'), ascii('isom')]);
     return box('ftyp', [ascii('isom'), be32(512), ascii('isom'), ascii('iso2'), ascii('avc1'), ascii('mp41')]);
   }
 

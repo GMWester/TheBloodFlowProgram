@@ -207,6 +207,24 @@ test('a QuickTime movie stays a QuickTime movie', async () => {
   assert.equal(String.fromCharCode(...out.subarray(8, 12)), 'qt  ');
 });
 
+test('with no type box (ftyp) of its own, the brand comes from what is inside, never from the name', async () => {
+  const brand = (out) => String.fromCharCode(...out.subarray(8, 12));
+  const m4a = make('m4a', ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-c:a', 'aac', '-b:a', '64k']);
+  // QuickTime says so in its handlers ("mhlr"); MP4 leaves that field empty; sound alone is an M4A
+  for (const [src, own, want] of [[make('mov', CLIP), 'mov', 'qt  '], [atEnd, 'mp4', 'isom'], [m4a, 'm4a', 'M4A ']]) {
+    for (const name of ['mp4', 'mov', 'm4a', 'dat']) {
+      const b = copy(src);
+      rename(b, top(b, 'ftyp'), 'free');
+      setU32(b, top(b, 'mdat').start, 0);
+      const r = await RepairMP4.repair(readerOf(b), { name: 'video.' + name });
+      assert.equal(r.status, 'repaired', own + ' named .' + name + ': ' + JSON.stringify({ error: r.error, fixed: r.fixed }));
+      const out = await output(r);
+      assert.equal(brand(out), want, own + ' named .' + name);
+      assert.equal(playErrors(out, own), '');
+    }
+  }
+});
+
 test('a sound file: lengths of samples and position checks still work with several chunks', async () => {
   const b = copy(atEnd);
   const { offsets } = chunkOffsets(b, trackOf(b, 'soun'));

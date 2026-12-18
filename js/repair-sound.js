@@ -38,7 +38,7 @@
     } catch (e) { return { status: 'failed', error: String(e && e.message || e), fixed: fixed, lost: lost }; }
     if (out && out.error) return { status: 'failed', error: out.error, fixed: fixed, lost: lost, ext: kind };
     if (!out) return { status: 'fine', fixed: [], lost: [], ext: kind };
-    return { status: 'repaired', bytes: out, ext: kind === 'aiff' ? (/\.aifc$/i.test(opts && opts.name || '') ? 'aifc' : 'aiff') : kind, fixed: fixed, lost: lost };
+    return { status: 'repaired', bytes: out, ext: kind === 'aiff' ? (str(bytes, 8, 4) === 'AIFC' ? 'aifc' : 'aiff') : kind, fixed: fixed, lost: lost };
   };
 
   var WAV_IDS = /^(fmt |data|LIST|id3 |ID3 |smpl|cue |bext|junk|JUNK|acid|inst|iXML|_PMX|fact|PEAK|cart|ds64|plst|labl|note|ltxt|axml|umid|levl|chna|FLLR|minf|elm1|regn|ovwf|DISP|afsp)$/;

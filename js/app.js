@@ -5,7 +5,7 @@
  */
 (function (root) {
   'use strict';
-  var F = root.Formats, Md = root.Media, E = root.Engine, Src = root.Source, VERSION = '1.5.0';
+  var F = root.Formats, Md = root.Media, E = root.Engine, Src = root.Source, VERSION = '1.5.1';
   F.VERSION = VERSION;
   var $ = function (id) { return document.getElementById(id); };
   var items = [], seq = 0, busy = false, mobile = false, engineOk = null;

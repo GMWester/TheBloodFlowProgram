@@ -170,16 +170,17 @@ function behindPictures(ts, packets, pic = PNG1) {
   return concat(...parts);
 }
 
-test('a video in pieces behind tiny pictures is taken out (named .mp4: an MP4 again, nothing re-encoded)', async () => {
+test('a video in pieces behind tiny pictures is taken out (named .mp4: still the transport stream it is, nothing re-encoded)', async () => {
   const file = behindPictures(TS, 200);
   assert.equal(probe(file, 'mp4').streams[0].width, 1, 'what other players see: a 1x1 picture');
   const r = repaired(await run(file, 'clip.mp4'));
-  assert.equal(r.name, 'clip (repaired).mp4');
-  assert.equal(playErrors(r.bytes, 'mp4'), '');
-  assert.equal(probe(r.bytes, 'mp4').format.format_name.split(',')[0], 'mov', 'an MP4');
-  assert.deepEqual(frameHashes(r.bytes, 'mp4'), frameHashes(TS, 'ts'), 'every picture of the video, the same ones');
-  assert.equal(frameHashes(r.bytes, 'mp4', 'a:0').length, frameHashes(TS, 'ts', 'a:0').length, 'all of the sound');
+  assert.equal(r.name, 'clip (repaired).ts');
+  assert.equal(playErrors(r.bytes, 'ts'), '');
+  assert.equal(probe(r.bytes, 'ts').format.format_name, 'mpegts', 'a transport stream');
+  assert.deepEqual(frameHashes(r.bytes, 'ts'), frameHashes(TS, 'ts'), 'every picture of the video, the same ones');
+  assert.equal(frameHashes(r.bytes, 'ts', 'a:0').length, frameHashes(TS, 'ts', 'a:0').length, 'all of the sound');
   assert.ok(r.fixed.some((t) => /picture/.test(t)), r.fixed.join('; '));
+  assert.ok(r.fixed.some((t) => /transport stream but was named \.mp4/.test(t)), r.fixed.join('; '));
 });
 
 test('an MP4 behind a tiny picture is taken out', async () => {
@@ -201,8 +202,8 @@ test('behind other tiny pictures too: a GIF (it starts like a stream packet) and
   const jpg = make('jpg', ['-f', 'lavfi', '-i', 'testsrc2=size=16x16', '-frames:v', '1']);
   for (const [pic, kind] of [[gif, 'GIF'], [jpg, 'JPEG']]) {
     const r = repaired(await run(behindPictures(TS, 150, pic), 'clip.mp4'));
-    assert.equal(r.name, 'clip (repaired).mp4', kind);
-    assert.deepEqual(frameHashes(r.bytes, 'mp4'), frameHashes(TS, 'ts'), kind + ': every picture of the video');
+    assert.equal(r.name, 'clip (repaired).ts', kind);
+    assert.deepEqual(frameHashes(r.bytes, 'ts'), frameHashes(TS, 'ts'), kind + ': every picture of the video');
     assert.ok(r.fixed.some((t) => t.includes(kind)), r.fixed.join('; '));
   }
 });
@@ -217,11 +218,122 @@ test('a fragmented MP4 in pieces behind tiny pictures (the newer streaming forma
   assert.deepEqual(frameHashes(r.bytes, 'mp4'), frameHashes(frag, 'mp4'));
 });
 
-test('a transport stream named .mp4 (as browser downloaders save them) becomes an MP4', async () => {
-  const r = repaired(await run(TS, 'clip.mp4'));
-  assert.equal(r.name, 'clip (repaired).mp4');
-  assert.equal(probe(r.bytes, 'mp4').format.format_name.split(',')[0], 'mov');
-  assert.deepEqual(frameHashes(r.bytes, 'mp4'), frameHashes(TS, 'ts'));
+// ------------------------------------------------------------------ the name never decides what comes out
+/** The same bytes repaired under each name. */
+async function underNames(bytes, names) {
+  const out = [];
+  for (const n of names) out.push(await run(bytes, n));
+  return out;
+}
+function sameFile(rs, what) {
+  for (const r of rs.slice(1)) assert.ok(r.bytes && Buffer.compare(Buffer.from(r.bytes), Buffer.from(rs[0].bytes)) === 0, what + ': the same file under every name (' + rs.map((x) => x.name).join(', ') + ')');
+}
+
+test('a transport stream comes out as a transport stream, whatever its name (as browser downloaders save them: .mp4)', async () => {
+  const rs = await underNames(TS, ['clip.mp4', 'clip.mov', 'clip.m4v', 'clip.txt', 'clip']);
+  for (const r of rs) { repaired(r); assert.equal(r.name, 'clip (repaired).ts'); }
+  sameFile(rs, 'a transport stream');
+  assert.equal(probe(rs[0].bytes, 'ts').format.format_name, 'mpegts');
+  assert.deepEqual(frameHashes(rs[0].bytes, 'ts'), frameHashes(TS, 'ts'));
+  assert.ok(rs[0].fixed.some((t) => /transport stream but was named \.mp4/.test(t)), rs[0].fixed.join('; '));
+});
+
+test('a video behind tiny pictures comes out as what it is, whatever its name', async () => {
+  const rs = await underNames(behindPictures(TS, 200), ['Episode 1.txt', 'Episode 1.mp4', 'Episode 1.mov', 'Episode 1.ts', 'Episode 1']);
+  for (const r of rs) { repaired(r); assert.equal(r.name, 'Episode 1 (repaired).ts'); }
+  sameFile(rs, 'the video behind the pictures');
+  assert.equal(playErrors(rs[0].bytes, 'ts'), '');
+});
+
+test('a Blu-ray or camcorder stream (192-byte packets) stays one, whatever its name', async () => {
+  const m2ts = make('m2ts', [...AV, '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '25', '-c:a', 'aac', '-b:a', '64k']);
+  assert.ok(m2ts[4] === 0x47 && m2ts[196] === 0x47, '192-byte packets');
+  // packets wiped out in the middle (a scratched disc, a bad card)
+  const bad = m2ts.slice();
+  bad.fill(0, Math.floor(bad.length / 2), Math.floor(bad.length / 2) + 6000);
+  assert.notEqual(playErrors(bad, 'm2ts'), '');
+  const rs = await underNames(bad, ['clip.m2ts', 'clip.ts', 'clip.mp4', 'clip']);
+  for (const r of rs) { repaired(r); assert.equal(r.ext, 'm2ts', r.name); }
+  sameFile(rs, 'the stream');
+  assert.ok(rs[0].bytes[4] === 0x47 && rs[0].bytes[196] === 0x47 && rs[0].bytes[388] === 0x47, 'still 192-byte packets');
+  assert.equal(playErrors(rs[0].bytes, 'm2ts'), '');
+});
+
+test('an MP4 stays an MP4 and a QuickTime movie stays QuickTime, whatever their names', async () => {
+  const frag = ['-c:v', 'libx264', '-preset', 'ultrafast', '-g', '25', '-c:a', 'aac', '-movflags', '+frag_keyframe+empty_moov'];
+  for (const [src, own, brand] of [[make('mp4', [...AV, ...frag]), 'mp4', 'isom'], [make('mov', [...AV, ...frag]), 'mov', 'qt  ']]) {
+    const rs = await underNames(src.slice(0, Math.floor(src.length * 0.7)), ['clip.mp4', 'clip.mov', 'clip.dat']);
+    for (const r of rs) {
+      repaired(r);
+      assert.equal(r.ext, own, r.name);
+      assert.equal(String.fromCharCode(...r.bytes.subarray(8, 12)), brand, own + ' named ' + r.name);
+    }
+    sameFile(rs, own);
+  }
+});
+
+test('a kind of file Repair has no rule for is rebuilt in its own format (IVF stays IVF), whatever its name', async () => {
+  const ivf = make('ivf', ['-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25:duration=3', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8']);
+  // frames wiped out in the middle (the encoder is not exact, so a cut could end on a whole frame)
+  const bad = ivf.slice();
+  bad.fill(0, Math.floor(bad.length / 2), Math.floor(bad.length / 2) + 3000);
+  assert.notEqual(playErrors(bad, 'ivf'), '');
+  const rs = await underNames(bad, ['clip.ivf', 'clip.dat', 'clip.mkv', 'clip']);
+  for (const r of rs) { repaired(r); assert.equal(r.name, 'clip (repaired).ivf'); }
+  sameFile(rs, 'the IVF');
+  assert.equal(probe(rs[0].bytes, 'ivf').format.format_name, 'ivf');
+  assert.equal(playErrors(rs[0].bytes, 'ivf'), '');
+});
+
+test('junk in front of an MP4 is found whatever the name', async () => {
+  const mp4 = make('mp4', [...AV, '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '25', '-c:a', 'aac']);
+  const junk = bytesOf('HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\n\r\n');
+  const rs = await underNames(concat(junk, mp4), ['clip.mp4', 'clip.dat', 'clip']);
+  for (const r of rs) { repaired(r); assert.equal(r.name, 'clip (repaired).mp4'); }
+  sameFile(rs, 'the MP4');
+  assert.deepEqual(frameHashes(rs[0].bytes, 'mp4'), frameHashes(mp4, 'mp4'));
+});
+
+test('junk in front of a picture is found whatever the name', async () => {
+  const jpg = make('jpg', ['-f', 'lavfi', '-i', 'testsrc2=size=640x480', '-frames:v', '1', '-q:v', '3']);
+  const png = make('png', ['-f', 'lavfi', '-i', 'testsrc2=size=64x48', '-frames:v', '1']);
+  const junk = bytesOf('HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\n\r\n');
+  for (const [pic, ext] of [[jpg, 'jpg'], [png, 'png']]) {
+    const rs = await underNames(concat(junk, pic), ['photo.' + ext, 'photo.dat', 'photo']);
+    for (const r of rs) { repaired(r); assert.equal(r.name, 'photo (repaired).' + ext); }
+    sameFile(rs, ext);
+    assert.deepEqual(rs[0].bytes, pic);
+  }
+});
+
+test('an icon holds pictures: it is not taken for the PNG inside it, whatever its name', async () => {
+  const png = make('png', ['-f', 'lavfi', '-i', 'testsrc2=size=32x32', '-frames:v', '1']);
+  // a Windows icon with one PNG image (favicons are made like this)
+  const dir = new Uint8Array(22);
+  dir[2] = 1; dir[4] = 1; dir[6] = 32; dir[7] = 32; dir[10] = 1; dir[12] = 32;
+  dir.set([png.length & 255, (png.length >> 8) & 255, (png.length >> 16) & 255, 0], 14);
+  dir[18] = 22;
+  for (const n of ['favicon.ico', 'favicon.png', 'favicon.dat']) {
+    const r = await run(concat(dir, png), n);
+    assert.notEqual(r.status, 'repaired', n + ': ' + JSON.stringify({ fixed: r.fixed, name: r.name }));
+  }
+});
+
+test('a file whose records happen to line up three times is not a Blu-ray stream', () => {
+  const b = new Uint8Array(4096).map((_, i) => (i * 97) & 255);
+  for (const at of [10, 202, 394]) b[at] = 0x47;
+  assert.equal(Repair.kindOf(b), null);
+});
+
+test('a file holding a picture among other things is not taken for that picture, whatever its name', async () => {
+  const png = make('png', ['-f', 'lavfi', '-i', 'testsrc2=size=64x48', '-frames:v', '1']);
+  // a made-up game archive: a table of contents, one texture, and far more after it
+  const toc = new Uint8Array(512).map((_, i) => (i * 37) & 255);
+  const rest = new Uint8Array(300000).map((_, i) => (i * 131 + 7) & 255);
+  for (const n of ['game.pak', 'game.png', 'game']) {
+    const r = await run(concat(toc, png, rest), n);
+    assert.notEqual(r.status, 'repaired', n + ': ' + JSON.stringify({ fixed: r.fixed, name: r.name }));
+  }
 });
 
 test('a real picture with a little junk after it is still a picture', async () => {
