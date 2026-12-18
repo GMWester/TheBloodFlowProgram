@@ -4,7 +4,8 @@
 //   isolated pages. BloodFlow's module frames are not isolated (Android's web view never can be),
 //   and since FFmpeg 6 the ffmpeg command line cannot be built without threads. So BloodConvert
 //   builds FFmpeg 5.1, the last line that can, with upstream's build script, libraries and
-//   patches, minus threads (ffmpeg-5.1/).
+//   patches, minus threads (ffmpeg-5.1/). x264's source is checked by its commit rather than by the
+//   bytes of an archive GitLab makes again now and then (x264-source.mjs).
 // - The converter's checks for isolation, and the service worker that adds it (mini-coi.js),
 //   are taken out.
 // Essential edits fail loudly when upstream changed what they patch, so a broken patch never
@@ -13,6 +14,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fixX264 } from './x264-source.mjs';
 
 const root = process.argv[2];
 if (!root) { console.error('usage: node patch-upstream.mjs <upstream checkout>'); process.exit(2); }
@@ -143,6 +145,7 @@ edit('recipe/ffmpeg/requirements.config.ts', (s) => {
   }
   return s;
 });
+if ((await fixX264(root, { warn })).changed) done.push('recipe/ffmpeg/requirements.config.ts (x264 archive)');
 
 // ====== no isolation needed ======
 
