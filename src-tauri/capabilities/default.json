@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "The main window and desktop widget windows. Module iframes get no direct access; they talk to the app through the SDK message bridge.",
-  "windows": ["main", "widget-*"],
+  "windows": ["main", "window-*", "widget-*"],
   "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

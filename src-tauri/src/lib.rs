@@ -21,6 +21,7 @@ mod shortcuts;
 mod stream;
 mod update;
 mod widgets;
+mod windows;
 
 use serde::Serialize;
 use std::sync::Mutex;
@@ -172,13 +173,11 @@ fn system_bars_style<R: Runtime>(app: tauri::AppHandle<R>, dark: bool) {
     let _ = (app, dark);
 }
 
-/// Create the main window, or show it again if it exists.
-pub(crate) fn ensure_main_window<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri::WebviewWindow<R>> {
-    if let Some(w) = app.get_webview_window("main") {
-        return Ok(w);
-    }
+/// What every BloodFlow window starts from (the main one and, on computers, `window-<n>`): its
+/// size and colours, and the same web view data folder (portable copies keep it beside the app).
+pub(crate) fn window_builder<'a, R: Runtime>(app: &'a tauri::AppHandle<R>, label: &str) -> tauri::WebviewWindowBuilder<'a, R, tauri::AppHandle<R>> {
     #[allow(unused_mut)]
-    let mut window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+    let mut window = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App("index.html".into()))
         .on_permission_request(media_permissions);
     #[cfg(desktop)]
     {
@@ -187,18 +186,38 @@ pub(crate) fn ensure_main_window<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri
             .title("The BloodFlow Program")
             .inner_size(1120.0, 780.0)
             .min_inner_size(360.0, 520.0)
-            .center()
             .background_color(initial_background(&state.paths));
         #[cfg(any(windows, target_os = "linux"))]
         if state.paths.portable {
             window = window.data_directory(state.paths.root.join("webview"));
         }
     }
-    let window = window.build()?;
+    window
+}
+
+/// What every window gets once it is made.
+pub(crate) fn after_build<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     #[cfg(target_os = "linux")]
-    allow_geolocation(&window);
+    allow_geolocation(window);
     #[cfg(desktop)]
-    appicon::apply_to_window(&window, &appicon::saved_style(&app.state::<AppState>().paths));
+    appicon::apply_to_window(window, &appicon::saved_style(&window.app_handle().state::<AppState>().paths));
+    #[cfg(not(any(desktop, target_os = "linux")))]
+    let _ = window;
+}
+
+/// Create the main window, or show it again if it exists.
+pub(crate) fn ensure_main_window<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri::WebviewWindow<R>> {
+    if let Some(w) = app.get_webview_window("main") {
+        return Ok(w);
+    }
+    #[allow(unused_mut)]
+    let mut builder = window_builder(app, "main");
+    #[cfg(desktop)]
+    {
+        builder = builder.center();
+    }
+    let window = builder.build()?;
+    after_build(&window);
     Ok(window)
 }
 
@@ -298,7 +317,12 @@ pub fn run() {
                 tauri_plugin_autostart::MacosLauncher::LaunchAgent,
                 Some(vec!["--background"]),
             ))
-            .on_window_event(widgets::track_bounds);
+            .on_window_event(|window, event| {
+                widgets::track_bounds(window, event);
+                if let tauri::WindowEvent::Destroyed = event {
+                    windows::closed(window.app_handle(), window.label());
+                }
+            });
     }
 
     #[cfg(not(target_os = "android"))]
@@ -323,6 +347,7 @@ pub fn run() {
             files::repair_number_lists(&app.state::<AppState>());
             app.manage(update::UpdateState::default());
             app.manage(docs::DocStore::default());
+            app.manage(windows::WindowsState::default());
             // before any document is shared: their stream URLs point at it (Linux)
             stream::start(app.handle());
             docs::clear_uploads(app.handle());
@@ -410,6 +435,7 @@ pub fn run() {
             docs::upload_part,
             docs::doc_info,
             docs::doc_take_opened,
+            windows::window_busy,
             docs::doc_take_unhandled,
             docs::doc_view_elsewhere,
             docs::doc_folder_list,
