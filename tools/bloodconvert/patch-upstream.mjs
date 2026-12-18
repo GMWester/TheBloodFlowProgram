@@ -176,6 +176,21 @@ ${indent}}
 ${indent}return this.doConvertWithArgs(inputFiles, inputFormat, outputFormat, undefined, ctx);`,
   'src/handlers/FFmpeg.ts: one conversion per file'));
 
+// ====== Blood Media Multi Files ======
+// BloodFlow's own format (BloodExtractor): a handler between .bmmf and Matroska, so .bmmf converts
+// to and from everything the converter does with Matroska. The scripts in bmmf/lib are copies of
+// BloodExtractor's lib/ebml.js, lib/bmmf.js and lib/xz.js (keep them the same).
+
+{
+  const dir = path.join(root, 'src/handlers/bmmf');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of ['ebml.js', 'xz.js', 'bmmf.js']) fs.copyFileSync(path.join(here, 'bmmf', 'lib', f), path.join(dir, f));
+  fs.copyFileSync(path.join(here, 'bmmf', 'fflate.ts'), path.join(dir, 'fflate.ts'));
+  fs.copyFileSync(path.join(here, 'bmmf', 'handler.ts'), path.join(root, 'src/handlers/bmmf.ts'));
+  done.push('src/handlers/bmmf.ts (new)');
+}
+edit('src/handlers/index.ts', (s) => must(s, /\n(\} as const;)/, '\n  bmmf: {},\n$1', 'src/handlers/index.ts: the .bmmf handler'));
+
 const warning = 'src/ui/components/BrowserWarningButton/index.tsx';
 if (fs.existsSync(path.join(root, warning))) {
   edit(warning, (s) => may(s, /\n[ \t]*if \(!globalThis\.crossOriginIsolated\)\s*warnings\.push\(\{[^}]*\}\);/, '', 'browser warning about multithreading'));
