@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>BloodTestFiles</title>
+  <link rel="stylesheet" href="/_sdk/bloodflow.css">
+  <script src="/_sdk/bloodflow.js"></script>
+</head>
+<body>
+  <!-- Test module (tests/e2e/windows-e2e.mjs): every file it is given, by name, in order. Licensed GPL-2.0-only. -->
+  <ul id="got"></ul>
+  <script>
+    BloodFlow.ready().then(function () {
+      BloodFlow.files.onOpen(function (docs) {
+        (docs || []).forEach(function (d) { var li = document.createElement('li'); li.textContent = d.name; document.getElementById('got').appendChild(li); });
+      });
+    });
+  </script>
+</body>
+</html>

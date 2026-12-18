@@ -1,0 +1,14 @@
+{
+  "id": "bloodtestfiles",
+  "name": "BloodTestFiles",
+  "version": "1.0.0",
+  "description": "Test module for tests/e2e/windows-e2e.mjs: lists the .bftest files it is given.",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "author": "GMWester",
+  "license": "GPL-2.0-only",
+  "minAppVersion": "1.0.0",
+  "permissions": ["files"],
+  "platforms": ["all"],
+  "opens": { "role": "viewer", "extensions": ["bftest"] }
+}
