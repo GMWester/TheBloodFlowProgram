@@ -194,7 +194,7 @@
    * plan = { inputs: [name in FFmpeg's file system], container: 'mkv' | 'mp4' | 'webm' | 'mov',
    *          tracks: [{ input, stream (index), type, codec, title, language, flags: { default, forced,
    *                     comment, hearingImpaired, visualImpaired, original, lyrics }, delay (s), encode: [args] }],
-   *          attachments: [{ name (in FFmpeg's file system), filename, mime }], chaptersFrom (input or -1),
+   *          attachments: [{ name (in FFmpeg's file system), filename, mime }], chaptersFrom (input or -1), chaptersDelay (s),
    *          metadataFrom (input or -1), title, out }
    * A track with a delay gets its own input (the same file again, shifted).
    */
@@ -207,7 +207,8 @@
       return inputs.length - 1;
     };
     plan.tracks.forEach(function (t) { t.__in = inputOf(plan.inputs[t.input], t.delay); });
-    var chaptersIn = plan.chaptersFrom >= 0 ? inputOf(plan.inputs[plan.chaptersFrom], 0) : -1;
+    // chapters move with the video when it is placed later (plan.chaptersDelay)
+    var chaptersIn = plan.chaptersFrom >= 0 ? inputOf(plan.inputs[plan.chaptersFrom], plan.chaptersDelay || 0) : -1;
     var metaIn = plan.metadataFrom >= 0 ? inputOf(plan.inputs[plan.metadataFrom], 0) : -1;
     inputs.forEach(function (i) { if (i.delay) args.push('-itsoffset', String(i.delay)); args.push('-i', i.name); });
     var subsCodec = plan.container === 'mp4' || plan.container === 'mov' ? 'mov_text' : plan.container === 'webm' ? 'webvtt' : null;

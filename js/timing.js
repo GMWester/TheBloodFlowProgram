@@ -25,6 +25,10 @@
  *   Timing.previewArgs(track, { from, to }, out) -> FFmpeg arguments: the window decoded at the new speed (WAV)
  *   Timing.bufferTime(t, { start, speed, from }) -> where output time t is in that window
  *   Timing.clipArgs(name, stream, at, seconds, out) -> FFmpeg arguments: a small H.264 clip of the video
+ *   Timing.prepare(engine, items, { container, excess, chapters }) -> Promise<{ inputs, files, infos,
+ *       tracks, shift, chaptersFrom, chaptersDelay, metadataFrom, report }>   what Media.merge and Make.bmmf take
+ *     items: Put together's tracks in order, { file: { ffName, ffInput, info }, stream (Media.parse's),
+ *       title, language, flags, stem, start, speed, keepPitch }; the reference video is the first video
  */
 (function (root) {
   'use strict';
@@ -190,6 +194,82 @@
     return ['-hide_banner', '-nostdin', '-ss', num(at), '-t', num(secs), '-i', name, '-map', '0:' + stream, '-an', '-sn', '-dn',
       '-vf', "scale=-2:'min(360,ih)'", '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'fastdecode', '-profile:v', 'baseline', '-pix_fmt', 'yuv420p', '-crf', '28',
       '-movflags', '+faststart', '-f', 'mp4', '-y', out];
+  };
+
+  // ------------------------------------------------------------------ putting together
+  function span(x) { return x < 60 ? x.toFixed(1) + ' s' : Math.floor(x / 60) + ':' + String(Math.round(x % 60)).padStart(2, '0'); }
+  var CODEC_NAMES = { flac: 'FLAC', aac: 'AAC', alac: 'ALAC', opus: 'Opus' };
+  T.prepare = function (engine, items, o) {
+    o = o || {};
+    var inputs = [], files = {}, infos = [], report = [], tracks = [];
+    function inputOf(file) {
+      var i = inputs.indexOf(file.ffName);
+      if (i < 0) { inputs.push(file.ffName); files[file.ffName] = file.ffInput; infos.push(file.info); i = inputs.length - 1; }
+      return i;
+    }
+    function made(name, bytes) {
+      // a piece is an input like any other, with what FFmpeg sees in it
+      var f = {}; f[name] = bytes;
+      return engine.run(['-hide_banner', '-i', name], f).then(function (r) {
+        inputs.push(name); files[name] = bytes; infos.push(root.Media.parse(r.log));
+        return { input: inputs.length - 1, info: infos[infos.length - 1] };
+      });
+    }
+    function run(args, file, out) {
+      var f = {}; f[file.ffName] = file.ffInput;
+      return engine.run(args, f, { read: [out] }).then(function (r) {
+        var b = r.files && r.files[out];
+        if (r.code !== 0 || !b || !b.length) throw new Error((engine.lastError && engine.lastError(r.log)) || 'FFmpeg could not prepare a part');
+        return b;
+      });
+    }
+    var metadataFrom = items.length ? inputOf(items[0].file) : -1;
+    var ref = items.filter(function (it) { return it.stream.type === 'video' && !it.stream.cover; })[0] || null;
+    var timed = items.filter(function (it) { return it.stream.type === 'audio' || it.stream.type === 'subtitle'; });
+    var L = 0, lengths = [], lay = null;
+    var label = function (it) { return it.title || (it.stream.type === 'audio' ? 'Sound ' : 'Subtitles ') + (items.indexOf(it) + 1); };
+    var chain = ref ? T.measure(engine, ref.file, ref.stream.index).then(function (n) { L = n; }) : Promise.resolve();
+    timed.forEach(function (it, i) { chain = chain.then(function () { return ref ? T.measure(engine, it.file, it.stream.index) : 0; }).then(function (n) { lengths[i] = n; }); });
+    return chain.then(function () {
+      var excess = ref ? o.excess || 'cut' : 'keep';
+      lay = T.layout({ length: L, excess: excess, tracks: timed.map(function (it, i) { return { start: it.start || 0, speed: it.speed || 1, length: lengths[i] }; }) });
+      if (lay.shift > 0 && ref) report.push('The video starts ' + span(lay.shift) + ' later in the file, so the parts that start before it keep their beginning');
+      return items.reduce(function (p, it, k) {
+        return p.then(function () {
+          var s = it.stream, base = { type: s.type, codec: s.codec, title: it.title, language: it.language, flags: it.flags || {}, stem: it.stem || '' };
+          if (s.type !== 'audio' && s.type !== 'subtitle') {
+            tracks.push(Object.assign(base, { input: inputOf(it.file), stream: s.index, delay: (it === ref ? 0 : it.start || 0) + lay.shift }));
+            return;
+          }
+          var j = timed.indexOf(it), at = lay.tracks[j], v = it.speed || 1, name = label(it);
+          if (at.dropped) { report.push(name + ': left out — all of it is ' + ((it.start || 0) >= L ? 'after' : 'before') + ' the video'); return; }
+          if (excess === 'cut' && at.before > 0.005) report.push(name + ': ' + span(at.before) + ' before the video cut');
+          if (excess === 'cut' && at.after > 0.005) report.push(name + ': ' + span(at.after) + ' past the end of the video cut');
+          if (excess === 'keep' && ref && at.after > 0.005) report.push(name + ': runs on ' + span(at.after) + ' after the video');
+          var kind = s.type === 'subtitle' ? T.textKind(s.codec) : null;
+          if (kind) {
+            var changed = (it.start || 0) !== 0 || v !== 1 || lay.shift > 0 || (excess === 'cut' && (at.before > 0 || at.after > 0));
+            if (!changed) { tracks.push(Object.assign(base, { input: inputOf(it.file), stream: s.index, delay: 0 })); return; }
+            var ext = kind === 'vtt' ? 'vtt' : kind, out = 'text' + k + '.' + ext;
+            return run(T.textArgs(it.file.ffName, s.index, kind, out), it.file, out).then(function (b) {
+              var text = T.retime(new TextDecoder().decode(b), kind, { start: it.start || 0, speed: v, shift: lay.shift, length: L, excess: excess });
+              return made('subs' + k + '.' + ext, new TextEncoder().encode(text));
+            }).then(function (m) { tracks.push(Object.assign(base, { input: m.input, stream: 0, codec: m.info.streams[0].codec, delay: 0 })); });
+          }
+          if (!T.needsPiece(it, at)) { tracks.push(Object.assign(base, { input: inputOf(it.file), stream: s.index, delay: at.outStart })); return; }
+          var piece = 'piece' + k + (s.type === 'audio' ? '.mka' : '.mks');
+          var t = { name: it.file.ffName, stream: s.index, type: s.type, codec: s.codec, rate: s.rate, sampleFmt: s.sampleFmt, speed: v, keepPitch: !!it.keepPitch };
+          return run(T.pieceArgs(t, at, { container: o.container, out: piece }), it.file, piece).then(function (b) { return made(piece, b); }).then(function (m) {
+            var c = m.info.streams[0].codec;
+            if (v !== 1) report.push(name + ': played at ' + +(v * 100).toFixed(3) + ' %' + (s.type === 'audio' ? (it.keepPitch ? ', pitch kept' : '') + ', re-encoded as ' + (CODEC_NAMES[c] || c) : ''));
+            tracks.push(Object.assign(base, { input: m.input, stream: 0, codec: c, delay: at.outStart }));
+          });
+        });
+      }, Promise.resolve());
+    }).then(function () {
+      return { inputs: inputs, files: files, infos: infos, tracks: tracks, shift: lay ? lay.shift : 0, report: report, metadataFrom: metadataFrom,
+        chaptersFrom: o.chapters ? inputOf(o.chapters) : -1, chaptersDelay: lay ? lay.shift : 0 };
+    });
   };
 
   root.Timing = T;

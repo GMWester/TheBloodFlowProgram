@@ -5,11 +5,11 @@
  */
 (function (root) {
   'use strict';
-  var Md = root.Media, A = root.Archive, E = root.Engine, Src = root.Source, MK = root.Matroska, BM = root.BMMF, Mk = root.Make;
+  var Md = root.Media, A = root.Archive, E = root.Engine, Src = root.Source, MK = root.Matroska, BM = root.BMMF, Mk = root.Make, Tm = root.Timing;
   var VERSION = '1.0.0';
   var $ = function (id) { return document.getElementById(id); };
   var files = [], cur = null, seq = 0, busy = false, stopped = false, tray = [], chaptersFrom = -1;
-  var opts = { format: 'bmmf', chapters: 'ogm', tags: 'json' };
+  var opts = { format: 'bmmf', chapters: 'ogm', tags: 'json', excess: 'cut' };
   var ACCEPT = ['video/*', 'audio/*', 'application/zip', 'application/gzip', 'application/x-tar', '.mkv', '.mka', '.mks', '.webm', '.mp4', '.m4a', '.mov', '.avi', '.ts', '.m2ts', '.mts', '.flv', '.wmv', '.ogg', '.ogv', '.opus', '.flac', '.mp3', '.wav', '.bmmf',
     '.srt', '.ass', '.ssa', '.vtt', '.sup', '.ttf', '.otf', '.ttc', '.woff', '.woff2', '.zip', '.epub', '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp', '.apk', '.aab', '.jar', '.xpi', '.cbz', '.ipa', '.kmz', '.3mf', '.tar', '.tgz', '.gz', '.xz', '.txz', '.zim', '.mk3d', '.m4v'];
   var FONT = /\.(ttf|otf|ttc|woff2?)$/i;
@@ -492,7 +492,7 @@
   function addTrack(f, s, quiet) {
     if (tray.some(function (t) { return t.kind === 'track' && t.file === f && t.stream === s; })) { if (!quiet) toast('That part is in Put together already'); return; }
     var d = s.disposition || {};
-    addToTray({ kind: 'track', file: f, stream: s, title: s.title || '', language: s.language || '', delay: 0,
+    addToTray({ kind: 'track', file: f, stream: s, title: s.title || '', language: s.language || '', delay: 0, speed: 1, keepPitch: false,
       flags: { default: !!d.default, forced: !!d.forced, comment: !!d.comment, hearingImpaired: !!d.hearingImpaired, visualImpaired: !!d.visualImpaired, original: !!d.original, lyrics: !!d.lyrics } }, quiet);
   }
   function addToTray(item, quiet) {
@@ -511,12 +511,16 @@
     if (sel.value !== v) { sel.value = '-1'; chaptersFrom = -1; }
   }
   function trayButtons() { $('btn-merge').disabled = busy || !tray.some(function (t) { return t.kind === 'track'; }); }
+  /** The video the others are lined up against: the first video track (not a cover picture). */
+  function refVideo() { return tray.filter(function (t) { return t.kind === 'track' && t.stream.type === 'video' && !t.stream.cover; })[0] || null; }
   function drawTray() {
     var ol = $('tray-list');
     ol.textContent = '';
     $('tray-count').hidden = !tray.length;
     $('tray-count').textContent = String(tray.length);
     $('tray-hint').hidden = tray.length > 0;
+    var ref = refVideo();
+    $('t-excess-field').hidden = !ref;
     tray.forEach(function (t, i) {
       var li = el('li', 'titem'), top = el('div', 'top2');
       var name = t.kind === 'track' ? streamText(t.stream).title + ' — ' + t.file.name : (/font/.test(t.mime || '') || FONT.test(t.name) ? 'Font: ' : 'Attachment: ') + t.name;
@@ -549,10 +553,14 @@
           cb.onchange = function () { t.flags[x[0]] = cb.checked; };
           l.appendChild(cb); l.appendChild(document.createTextNode(x[1])); ch.appendChild(l);
         });
-        var dl = el('label'), dv = document.createElement('input');
-        dv.type = 'text'; dv.inputMode = 'decimal'; dv.value = t.delay ? String(t.delay) : ''; dv.placeholder = '0'; dv.style.width = '4rem';
-        dv.onchange = function () { var v = parseFloat(dv.value.replace(',', '.')); t.delay = isFinite(v) ? v : 0; };
-        dl.appendChild(document.createTextNode('Delay (s) ')); dl.appendChild(dv); ch.appendChild(dl);
+        // sound and subtitles start where they are lined up against the video; other videos keep a delay
+        var timed = t.stream.type === 'audio' || t.stream.type === 'subtitle';
+        if (timed || t !== ref) {
+          var dl = el('label'), dv = document.createElement('input');
+          dv.type = 'text'; dv.inputMode = 'decimal'; dv.className = timed ? 'start' : 'delay'; dv.value = t.delay ? String(t.delay) : ''; dv.placeholder = '0'; dv.style.width = '4.5rem';
+          dv.onchange = function () { var v = parseFloat(dv.value.replace(',', '.').replace(/\s/g, '')); t.delay = isFinite(v) ? v : 0; };
+          dl.appendChild(document.createTextNode(timed ? 'Start (s) ' : 'Delay (s) ')); dl.appendChild(dv); ch.appendChild(dl);
+        }
         if (asB && t.stream.type === 'audio') {
           var sl = el('label'), ss = document.createElement('select');
           [['', 'All of it'], ['vocals', 'Vocals'], ['instrumental', 'Instrumental'], ['drums', 'Drums'], ['bass', 'Bass'], ['other', 'Another part']].forEach(function (o) {
@@ -581,29 +589,34 @@
     if (busy) return;
     var tracks = tray.filter(function (t) { return t.kind === 'track'; });
     if (!tracks.length) { toast('Add at least one video, sound or subtitle track'); return; }
-    var format = $('t-format').value, inputs = [], ffFiles = {}, infos = [];
-    function inputOf(f) { var i = inputs.indexOf(f.ffName); if (i < 0) { inputs.push(f.ffName); ffFiles[f.ffName] = f.ffInput; infos.push(f.info); i = inputs.length - 1; } return i; }
-    var plan = { inputs: inputs, container: format === 'bmmf' ? 'mkv' : format, out: 'out.' + (format === 'bmmf' ? 'mkv' : format), title: $('t-title').value.trim() || undefined,
-      tracks: tracks.map(function (t) { return { input: inputOf(t.file), stream: t.stream.index, type: t.stream.type, codec: t.stream.codec, title: t.title, language: t.language, flags: t.flags, delay: t.delay, stem: t.stem || '' }; }),
-      attachments: [], chaptersFrom: chaptersFrom >= 0 && files[chaptersFrom] ? inputOf(files[chaptersFrom]) : -1, metadataFrom: inputOf(tracks[0].file) };
-    // players start with the default tracks: when none of a kind is marked, the first video and the first sound are
-    ['video', 'audio'].forEach(function (type) {
-      var list = plan.tracks.filter(function (t) { return t.type === type; });
-      if (list.length && !list.some(function (t) { return t.flags.default; })) list[0].flags = Object.assign({}, list[0].flags, { default: true });
-    });
+    var format = $('t-format').value, ffFiles = {}, infos = [], plan = null, prep = null;
+    var items = tracks.map(function (t) { return { file: t.file, stream: t.stream, title: t.title, language: t.language, flags: t.flags, stem: t.stem || '', start: t.delay || 0, speed: t.speed || 1, keepPitch: !!t.keepPitch }; });
     var res = $('t-result');
     res.className = 'result'; res.textContent = '';
     var prog = el('progress'); prog.max = 1; res.appendChild(prog);
     var line = el('div', 'muted', 'Getting the parts ready');
     res.appendChild(line);
-    setBusy(true); stopped = false;
+    setBusy(true); stopped = false; lastResult = null;
     var atts = tray.filter(function (t) { return t.kind === 'attachment'; });
-    atts.reduce(function (p, t, k) {
-      return p.then(function () {
-        var bytes = t.att ? attachmentBytes(t.file, t.att) : Src.bytes(t.file.src);
-        return bytes.then(function (d) { var n = 'att' + k + '.' + (extOf(t.name) || 'bin'); ffFiles[n] = d instanceof Uint8Array ? d : new Uint8Array(d); plan.attachments.push({ name: n, filename: t.name, mime: t.mime || 'application/octet-stream' }); });
+    // where every part goes, what is cut or kept, and the pieces that need it (js/timing.js)
+    Tm.prepare(E, items, { container: format, excess: refVideo() ? $('t-excess').value : 'keep', chapters: chaptersFrom >= 0 && files[chaptersFrom] ? files[chaptersFrom] : null }).then(function (p) {
+      prep = p; ffFiles = p.files; infos = p.infos;
+      plan = { inputs: p.inputs, container: format === 'bmmf' ? 'mkv' : format, out: 'out.' + (format === 'bmmf' ? 'mkv' : format), title: $('t-title').value.trim() || undefined,
+        tracks: p.tracks, attachments: [], chaptersFrom: p.chaptersFrom, chaptersDelay: p.chaptersDelay, metadataFrom: p.metadataFrom };
+      if (!plan.tracks.length) throw new Error('every part is outside the video');
+      // players start with the default tracks: when none of a kind is marked, the first video and the first sound are
+      ['video', 'audio'].forEach(function (type) {
+        var list = plan.tracks.filter(function (t) { return t.type === type; });
+        if (list.length && !list.some(function (t) { return t.flags.default; })) list[0].flags = Object.assign({}, list[0].flags, { default: true });
       });
-    }, Promise.resolve()).then(function () {
+    }).then(function () {
+      return atts.reduce(function (p, t, k) {
+        return p.then(function () {
+          var bytes = t.att ? attachmentBytes(t.file, t.att) : Src.bytes(t.file.src);
+          return bytes.then(function (d) { var n = 'att' + k + '.' + (extOf(t.name) || 'bin'); ffFiles[n] = d instanceof Uint8Array ? d : new Uint8Array(d); plan.attachments.push({ name: n, filename: t.name, mime: t.mime || 'application/octet-stream' }); });
+        });
+      }, Promise.resolve());
+    }).then(function () {
       var dur = Math.max.apply(null, tracks.map(function (t) { return t.file.info.duration || 0; }));
       var onProgress = function (x) { if (x >= 0) prog.value = x; else prog.removeAttribute('value'); };
       if (format === 'bmmf') {
@@ -615,7 +628,7 @@
           if (Object.keys(r).length) roles[k] = r;
         });
         return Mk.bmmf({ engine: E, inputs: ffFiles, plan: plan, infos: infos, roles: roles, duration: dur, onProgress: onProgress, onStage: function (t) { line.textContent = t; status(t); } }).then(function (r) {
-          return { blob: new Blob([r.bytes], { type: 'application/x-bmmf' }), name: (plan.title ? safe(plan.title) : baseName(tracks[0].file.name)) + '.bmmf', report: r.report };
+          return { blob: new Blob([r.bytes], { type: 'application/x-bmmf' }), name: (plan.title ? safe(plan.title) : baseName(tracks[0].file.name)) + '.bmmf', report: prep.report.concat(r.report) };
         });
       }
       var m = Md.merge(plan);
@@ -623,7 +636,7 @@
       return E.run(m.args, ffFiles, { read: [m.out], duration: dur, onProgress: onProgress }).then(function (r) {
         var b = r.files[m.out];
         if (r.code !== 0 || !b || !b.length) throw new Error(E.lastError(r.log) || 'FFmpeg could not put these parts together');
-        var report = [];
+        var report = prep.report.slice();
         if (atts.length && format !== 'mkv') report.push('Fonts and other attachments are left out: ' + format.toUpperCase() + ' cannot hold them');
         return { blob: new Blob([b]), name: (plan.title ? safe(plan.title) : baseName(tracks[0].file.name)) + ' (together).' + format, report: report };
       });
@@ -657,6 +670,8 @@
     $('t-format').value = opts.format;
     $('t-format').onchange = function () { opts.format = this.value; save(); drawTray(); };
     $('t-chapters').onchange = function () { chaptersFrom = +this.value; };
+    $('t-excess').value = opts.excess === 'keep' ? 'keep' : 'cut';
+    $('t-excess').onchange = function () { opts.excess = this.value; save(); };
     $('btn-merge').onclick = merge;
     var drop = $('drop');
     drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('drop'); });

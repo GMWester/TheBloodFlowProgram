@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { load, make, save, probe, moduleFFmpeg } from './harness.mjs';
 
-load('js/engine.js', 'js/media.js', 'js/timing.js');
-const { Timing, Media, Engine } = globalThis;
+load('lib/fflate.js', 'lib/ebml.js', 'lib/bmmf.js', 'js/engine.js', 'js/media.js', 'js/make.js', 'js/timing.js');
+const { Timing, Media, Engine, Make, BMMF } = globalThis;
 const engine = { run: (a, f, o) => moduleFFmpeg(a, f, o || {}), lastError: Engine.lastError };
 
 // 5 s of B-frame video (as real files have) and 8 s of sound
@@ -117,4 +117,44 @@ test('a preview clip of the video starts at the spot', async () => {
   const p = probe(clip, 'mp4');
   near(+p.format.duration, 2, 0.05, 'clip length');
   assert.deepEqual([p.streams.length, p.streams[0].codec_name, p.streams[0].profile], [1, 'h264', 'Constrained Baseline']);
+});
+
+// ------------------------------------------------------------------ Put together with the timing
+async function fileOf(name, bytes) { return { ffName: name, ffInput: bytes, info: Media.parse((await engine.run(['-hide_banner', '-i', name], { [name]: bytes })).log) }; }
+const item = (file, i, more) => Object.assign({ file, stream: file.info.streams[i], title: '', language: '', flags: {}, start: 0, speed: 1, keepPitch: false }, more || {});
+async function together(p, container, extra) {
+  const m = Media.merge(Object.assign({ inputs: p.inputs, container, out: 'o.' + container, tracks: p.tracks, attachments: [], chaptersFrom: p.chaptersFrom, chaptersDelay: p.chaptersDelay, metadataFrom: -1 }, extra || {}));
+  return ff(m.args, p.files, 'o.' + container);
+}
+
+test('cut: sound past the video ends with it', async () => {
+  const v = await fileOf('v.mp4', VIDEO), a = await fileOf('s.mka', SOUND);
+  const p = await Timing.prepare(engine, [item(v, 0), item(a, 0)], { container: 'mkv', excess: 'cut' });
+  const out = await together(p, 'mkv'), q = probe(out, 'mkv');
+  near(+q.format.duration, 5, 0.05, 'file length');
+  assert.deepEqual(frames(out, 'mkv', 'v:0'), frames(VIDEO, 'mp4', 'v:0'), 'every video frame');
+  assert.ok(p.report.some((t) => /3\.0 s past the end of the video cut/.test(t)), p.report.join('; '));
+});
+
+test('keep moves the video, its chapters with it', async () => {
+  const meta = save(new TextEncoder().encode(';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=1000\nEND=4000\ntitle=One\n'), 'txt');
+  const withChapters = make('mkv', ['-i', save(VIDEO, 'mp4'), '-i', meta, '-map', '0', '-map_chapters', '1', '-c', 'copy']);
+  const v = await fileOf('v.mkv', withChapters), a = await fileOf('s.mka', SOUND);
+  const p = await Timing.prepare(engine, [item(v, 0), item(a, 0, { start: -2 })], { container: 'mkv', excess: 'keep', chapters: v });
+  const out = await together(p, 'mkv');
+  const q = JSON.parse(spawnSync('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_chapters', save(out, 'mkv')], { encoding: 'utf8' }).stdout);
+  near(+q.streams[0].start_time, 2, 0.01, 'video start');
+  near(+q.streams[1].start_time, 0, 0.03, 'sound start');
+  near(+q.chapters[0].start_time, 3, 0.01, 'chapter start');
+  assert.deepEqual(frames(out, 'mkv', 'v:0'), frames(VIDEO, 'mp4', 'v:0'), 'every video frame');
+});
+
+test('.bmmf with a speed-changed track', async () => {
+  const v = await fileOf('v.mp4', VIDEO), a = await fileOf('s.mka', SOUND), speed = 25 / 24;
+  const p = await Timing.prepare(engine, [item(v, 0), item(a, 0, { speed })], { container: 'bmmf', excess: 'keep' });
+  const res = await Make.bmmf({ engine, inputs: p.files, plan: { inputs: p.inputs, tracks: p.tracks, attachments: [], chaptersFrom: -1, metadataFrom: -1 }, infos: p.infos, trialSeconds: 1 });
+  const rd = { size: res.bytes.length, read: (x, y) => Promise.resolve(res.bytes.subarray(x, y)), readSync: (x, y) => res.bytes.subarray(x, y) };
+  const view = await BMMF.matroskaView(rd), mkv = view.readSync(0, view.size), q = probe(mkv, 'mkv');
+  assert.equal(q.streams[1].codec_name, 'flac');
+  near(+q.format.duration, 8 / speed, 0.05, 'the sound lasts 8 / speed');
 });
