@@ -29,17 +29,22 @@ pub struct DocEntry {
     pub uri: Option<String>,
 }
 
+/// Files a window took, the page that took them, and when.
+type Taken = (Vec<DocInfo>, String, std::time::Instant);
+
 #[derive(Default)]
 pub struct DocStore {
     entries: Mutex<HashMap<String, DocEntry>>,
-    opened: Mutex<Vec<DocInfo>>,
+    /// Files opened from outside, per window label, until the window takes them.
+    opened: Mutex<HashMap<String, Vec<DocInfo>>>,
     /// Files handed over that no installed module opens (not copied): the UI offers to pass
     /// them on to another app.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     unhandled: Mutex<Vec<Unhandled>>,
-    /// The last files the window took, which page took them and when: a page that starts
-    /// right after (the window reloaded) gets them again instead of losing them.
-    recent: Mutex<Option<(Vec<DocInfo>, String, std::time::Instant)>>,
+    /// Per window: the last files it took, which page took them and when. A page of the same
+    /// window that starts right after (it reloaded) gets them again instead of losing them; another
+    /// window never does.
+    recent: Mutex<HashMap<String, Taken>>,
 }
 
 /// A file another app handed over that no installed module opens.
@@ -160,10 +165,29 @@ impl DocStore {
         self.get(token).map(|e| info_for(token, &e))
     }
 
-    fn queue_opened(&self, info: DocInfo) {
+    fn queue_opened(&self, window: &str, info: DocInfo) {
         if let Ok(mut q) = self.opened.lock() {
-            q.push(info);
+            q.entry(window.to_string()).or_default().push(info);
         }
+    }
+
+    /// The files waiting for a window (`page`: this page load of it).
+    pub fn take_opened(&self, window: &str, page: &str) -> Vec<DocInfo> {
+        let taken = self.opened.lock().map(|mut q| q.remove(window).unwrap_or_default()).unwrap_or_default();
+        let Ok(mut recent) = self.recent.lock() else { return taken };
+        if !taken.is_empty() {
+            recent.insert(window.to_string(), (taken.clone(), page.to_string(), std::time::Instant::now()));
+            return taken;
+        }
+        // a new page of this window shortly after another took files: it reloaded before it could
+        // open them, so hand them over again (once per page)
+        if let Some((docs, by, at)) = recent.get_mut(window) {
+            if !page.is_empty() && by != page && at.elapsed() < std::time::Duration::from_secs(30) {
+                *by = page.to_string();
+                return docs.clone();
+            }
+        }
+        Vec::new()
     }
 
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -662,25 +686,10 @@ pub fn doc_view_elsewhere<R: Runtime>(app: AppHandle<R>, uri: String, mime: Opti
     }
 }
 
-/// Files the operating system asked BloodFlow to open (cleared once read).
+/// Files the operating system asked BloodFlow to open, for the window that asks (cleared once read).
 #[tauri::command]
-pub fn doc_take_opened(store: State<'_, DocStore>, page: Option<String>) -> Vec<DocInfo> {
-    let page = page.unwrap_or_default();
-    let taken = store.opened.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
-    let Ok(mut recent) = store.recent.lock() else { return taken };
-    if !taken.is_empty() {
-        *recent = Some((taken.clone(), page, std::time::Instant::now()));
-        return taken;
-    }
-    // A new page shortly after another page took files: the window reloaded before it
-    // could open them, so hand them over again (once per page).
-    if let Some((docs, by, at)) = recent.as_mut() {
-        if !page.is_empty() && *by != page && at.elapsed() < std::time::Duration::from_secs(30) {
-            *by = page;
-            return docs.clone();
-        }
-    }
-    Vec::new()
+pub fn doc_take_opened<R: Runtime>(window: tauri::WebviewWindow<R>, store: State<'_, DocStore>, page: Option<String>) -> Vec<DocInfo> {
+    store.take_opened(window.label(), &page.unwrap_or_default())
 }
 
 fn list_dir(root: &Path, rel: &str, token: &str) -> Result<Vec<FolderItem>, String> {
@@ -962,17 +971,45 @@ pub fn open_from_os<R: Runtime>(app: &AppHandle<R>, items: Vec<OpenItem>) {
                 }
             };
             if let Some(e) = entry {
-                let info = store.insert(e);
-                store.queue_opened(info.clone());
-                infos.push(info);
+                infos.push(store.insert(e));
             }
         }
         if unhandled > 0 {
             let _ = app.emit("docs-unhandled", unhandled);
         }
         if !infos.is_empty() {
-            let _ = app.emit("docs-opened", infos);
-            if let Ok(w) = crate::ensure_main_window(&app) {
+            use crate::windows::Target;
+            // computers: a window of their own, unless one is idle or the user keeps one window
+            #[cfg(desktop)]
+            let target = crate::windows::target_for_files(&app);
+            #[cfg(mobile)]
+            let target = Target::Main;
+            let label = match &target {
+                Target::Main => "main".to_string(),
+                Target::Existing(l) => l.clone(),
+                Target::New => crate::windows::new_label(&app),
+            };
+            for info in &infos {
+                store.queue_opened(&label, info.clone());
+            }
+            if target == Target::New {
+                #[cfg(desktop)]
+                {
+                    let title = format!("{} — The BloodFlow Program", infos[0].name);
+                    if crate::windows::open_window(&app, &label, &title).is_err() {
+                        // no new window: the main one takes them
+                        let docs: Vec<DocInfo> = store.take_opened(&label, "");
+                        for d in docs {
+                            store.queue_opened("main", d);
+                        }
+                        let _ = app.emit_to("main", "docs-opened", &infos);
+                    }
+                }
+                return;
+            }
+            let _ = app.emit_to(label.as_str(), "docs-opened", &infos);
+            let window = if label == "main" { crate::ensure_main_window(&app).ok() } else { app.get_webview_window(&label) };
+            if let Some(w) = window {
                 #[cfg(desktop)]
                 {
                     let _ = w.unminimize();
@@ -1138,5 +1175,22 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("doc.bgsi")).unwrap(), b"abc");
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(clean_name("a/b:c?.png"), "a_b_c_.png");
+    }
+
+    fn opened(name: &str) -> DocInfo {
+        DocInfo { token: name.into(), name: name.into(), mime: String::new(), kind: String::new(), size: 0, modified: 0, folder: false,
+            writable: true, url: String::new(), stream: String::new(), path: None }
+    }
+    fn names(list: Vec<DocInfo>) -> Vec<String> { list.into_iter().map(|d| d.name).collect() }
+
+    #[test]
+    fn each_window_takes_only_its_own_files() {
+        let s = DocStore::default();
+        s.queue_opened("window-1", opened("a.txt"));
+        assert!(s.take_opened("main", "p1").is_empty());
+        assert_eq!(names(s.take_opened("window-1", "p2")), ["a.txt"]);
+        // a reload of the same window gets them again; another window never does
+        assert_eq!(names(s.take_opened("window-1", "p3")), ["a.txt"]);
+        assert!(s.take_opened("window-2", "p4").is_empty());
     }
 }
