@@ -148,3 +148,5 @@ dialog.cut::backdrop { background: rgba(0, 0, 0, .55); }
 .cut-row input[type=number] { width: 6.5rem; }
 .cut-text { font-weight: 600; min-height: 1.3em; margin: .2rem 0; }
 .cut-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: .3rem; }
+.cut-form .warn { color: var(--bf-warning, #d89000); margin: 0; }
+#saveto-now { overflow-wrap: anywhere; }

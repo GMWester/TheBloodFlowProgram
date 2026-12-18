@@ -39,10 +39,21 @@ not plain cuts and are not joined.
 **Cutting:** every file (also one BloodExtractor cannot take apart) can be **cut into parts**:
 choose the **number of parts** (2–999) or the **size of each part** (10 MB, 25 MB, 100 MB, 700 MB,
 4 GB, or your own in KB, MB or GB); a line shows what you get ("4 parts: 3 of 25 MB and 1 of 20.4
-MB"). The parts are named `name.ext.001`, `.002` … With BloodFlow 1.2.8 they are written into one
-folder you choose, 8 MB at a time, so even very big files never have to fit in memory (files that
-are already there are only replaced when you say so); with older apps each part gets its own save
-dialog.
+MB"). The parts are named `name.ext.001`, `.002` … With BloodFlow 1.2.8 they are written into a
+folder of their own, `name.ext parts`, inside the Save to folder (or one you choose), 8 MB at a
+time, so even very big files never have to fit in memory. When an earlier cut left parts there, the
+new ones go into `name.ext parts (2)`, so no old part is ever joined with new ones. With older apps
+each part gets its own save dialog.
+
+## Save to
+**Save to** (in the header) sets the folder BloodExtractor saves into: parts of cut files, joined
+files, what is taken out of files and files put together. With a folder set, saving asks nothing
+(only before replacing files that are already there). What comes out of one file goes into a
+folder of its own inside it: the parts of `x.bin` into `x.bin parts`, what is taken out of
+`movie.mkv` or `photos.zip` into `movie` or `photos` (as separate files, not one ZIP). On computers
+and Android the folder is kept for the next start; **Ask each time** lets it go. **Stop** stops
+saving between pieces. Saving into a folder needs BloodFlow 1.2.8 or later and is not offered on
+iPhone and iPad (no folders can be chosen there): there each file gets its own save dialog.
 
 ## Putting files together
 Add parts of any open files (and subtitle or font files as they are) to **Put together**, give each

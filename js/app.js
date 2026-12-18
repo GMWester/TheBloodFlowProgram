@@ -9,7 +9,9 @@
   var VERSION = '1.2.0';
   var $ = function (id) { return document.getElementById(id); };
   var files = [], cur = null, seq = 0, busy = false, stopped = false, tray = [], chaptersFrom = -1;
-  var opts = { format: 'bmmf', chapters: 'ogm', tags: 'json', excess: 'cut' };
+  var opts = { format: 'bmmf', chapters: 'ogm', tags: 'json', excess: 'cut', saveTo: null };
+  /** The folder set with Save to (a folder document, found again at start), or null: ask each time. */
+  var saveFolder = null, appInfo = {};
   // any file: archives and media are taken apart, part files joined, and anything can be cut
   var ACCEPT = ['*/*'];
   var FONT = /\.(ttf|otf|ttc|woff2?)$/i;
@@ -373,17 +375,26 @@
       return r.files[out];
     });
   }
-  function saveBlobs(list, zipName) {
+  function blobReader(b) { return { read: function (x, y) { return b.slice(x, y).arrayBuffer().then(function (a) { return new Uint8Array(a); }); } }; }
+  function bytesReader(d) { var u = d instanceof Uint8Array ? d : new Uint8Array(d); return { size: u.length, read: function (x, y) { return Promise.resolve(u.subarray(x, y)); } }; }
+  /** Files made here, saved: into the Save to folder (in `sub`, a folder of their own, when given),
+   * else one file through a save dialog, or several as one ZIP. */
+  function saveBlobs(list, zipName, sub) {
     if (!list.length) return Promise.resolve();
+    var folder = intoFolder();
+    if (folder) {
+      var dir = sub ? safe(sub) + '/' : '';
+      return Sv.many(list.map(function (o) { return { name: dir + o.name, size: o.blob.size, write: function (put) { return Sv.pieces(blobReader(o.blob), 0, o.blob.size, put); } }; }), saveOpts(null, { folder: folder }))
+        .then(function (r) { savedText(r, list.length === 1 ? list[0].name : list.length + ' files', sub); });
+    }
     var one = list.length === 1;
     var p = one ? Promise.resolve({ name: list[0].name, blob: list[0].blob }) : A.zip(list.map(function (x) { return { path: x.name, data: x.blob }; })).then(function (z) { return { name: zipName, blob: z }; });
     return p.then(function (o) { return saveable(o.blob).then(function (data) { return BloodFlow.files.saveAs(data, { name: o.name, types: [{ name: one ? 'File' : 'ZIP archive', extensions: [extOf(o.name) || 'bin'] }] }); }); })
       .then(function (d) { if (d) toast('Saved ' + d.name); status(d ? 'Saved ' + d.name : 'Not saved'); });
   }
   function saveable(blob) {
-    var v = '0';
-    try { v = (BloodFlow.app && BloodFlow.app().version) || '0'; } catch (e) { /* unknown */ }
-    var p = v.split('.').map(Number), old = BloodFlow.inApp && (p[0] < 1 || (p[0] === 1 && (p[1] < 2 || (p[1] === 2 && (p[2] || 0) < 1))));
+    // apps before 1.2.1 take bytes, not Blobs (an app not known yet counts as old)
+    var p = String(appInfo.version || '0').split('.').map(Number), old = BloodFlow.inApp && (p[0] < 1 || (p[0] === 1 && (p[1] < 2 || (p[1] === 2 && (p[2] || 0) < 1))));
     return old ? blob.arrayBuffer() : Promise.resolve(blob);
   }
   function takeOut(f, parts) {
@@ -397,13 +408,14 @@
         return partBlob(f, part).then(function (b) { out.push({ name: partName(f, part), blob: b }); });
       });
     }, Promise.resolve()).then(function () {
-      setBusy(false);
       if (stopped) { status('Stopped'); return; }
       var used = {};
       out.forEach(function (o) { var n = o.name, i = 2; while (used[n]) n = o.name.replace(/(\.[^.]+)$/, ' (' + i++ + ')$1'); used[n] = 1; o.name = n; });
-      return saveBlobs(out, baseName(f.name) + ' (parts).zip');
-    }).catch(function (e) { setBusy(false); toast(e.message || String(e), true); status(e.message || String(e)); });
+      return saveBlobs(out, baseName(f.name) + ' (parts).zip', outFolder(f));
+    }).catch(failed).then(function () { setBusy(false); });
   }
+  /** The folder of its own for what is taken out of a file: its name without the extension. */
+  function outFolder(f) { var b = baseName(f.name); return b === f.name ? f.name + ' files' : b; }
 
   // ------------------------------------------------------------------ parts: join and cut
   function partsBar(f, c) {
@@ -419,33 +431,48 @@
     if (f.kind === 'whole') box.appendChild(el('div', 'muted small', 'Joined, it is saved whole: what is inside a ' + f.wholeKind + ' archive cannot be opened in BloodFlow (the ' + f.wholeKind + ' unpacker\'s licence does not fit BloodFlow\'s GPL)'));
     c.appendChild(box);
   }
-  function saveOpts(title) {
-    return {
-      title: title,
-      confirm: function (names) { return Promise.resolve(root.confirm((names.length === 1 ? names[0] + ' is' : names.length + ' files (' + names.slice(0, 3).join(', ') + (names.length > 3 ? ' …' : '') + ') are') + ' already in that folder. Replace?')); },
+  function bare(n) { return String(n).split('/').pop(); }
+  /** The folders every name is in ('' when one of them is at the top). */
+  function commonDir(names) {
+    var dirs = names.map(function (n) { return String(n).split('/').slice(0, -1); }), out = [];
+    for (var i = 0; dirs.every(function (d) { return i < d.length && d[i] === dirs[0][i]; }); i++) out.push(dirs[0][i]);
+    return out.join('/');
+  }
+  function saveOpts(title, extra) {
+    return Object.assign({
+      title: title || 'Folder to save in',
+      confirm: function (names) {
+        var b = names.map(bare), top = commonDir(names);
+        return Promise.resolve(root.confirm((b.length === 1 ? b[0] + ' is' : b.length + ' files (' + b.slice(0, 3).join(', ') + (b.length > 3 ? ' …' : '') + ') are') + ' already in ' + (top ? '“' + top + '”' : 'that folder') + '. Replace?'));
+      },
       warn: function (t) { toast(t, true); },
       saveable: saveable,
       types: function (name) { return [{ name: 'File', extensions: [extOf(name) || 'bin'] }]; },
-      onFile: function (name, i, n) { status('Saving ' + name + (n > 1 ? ' (' + (i + 1) + ' of ' + n + ')' : '')); }
-    };
+      onFile: function (name, i, n) { status('Saving ' + name + (n > 1 ? ' (' + (i + 1).toLocaleString() + ' of ' + n.toLocaleString() + ')' : '')); },
+      stop: function () { return stopped; }
+    }, extra || {});
   }
-  function savedText(r, what) {
-    if (r.cancelled && !r.saved.length) { status('Not saved'); return; }
-    var t = 'Saved ' + what + (r.folder ? ' in ' + r.folder : '');
+  /** What became of a save, in the status line (and a toast): where it went, or why it stopped. */
+  function savedText(r, what, sub) {
+    var where = r.folder ? ' in ' + r.folder + (sub ? ' › ' + safe(sub) : '') : '', t;
+    if (r.stopped) t = 'Stopped' + (r.saved.length ? ' after saving ' + r.saved.length.toLocaleString() + where : '') + (r.partial ? '; ' + bare(r.partial) + ' is not finished' : '');
+    else if (r.failed) t = (r.saved.length ? 'Saved ' + r.saved.length.toLocaleString() + where + ', then ' : '') + bare(r.failed) + ' could not be saved: ' + r.error;
+    else if (r.cancelled && !r.saved.length) { status('Not saved'); return; }
+    else t = 'Saved ' + what + where;
     status(t);
-    toast(t);
+    toast(t, !!r.failed);
   }
   function failed(e) { toast(e.message || String(e), true); status(e.message || String(e)); }
   /** The parts saved joined as one file (ZIP volumes as one ordinary ZIP). */
   function join(f) {
     var set = f.set;
     if (busy || !set.complete) return;
-    setBusy(true);
+    setBusy(true); stopped = false;
     var rd = readerOf(f);
     var file = set.kind === 'zip' ? Pt.zipJoin(rd, f.disks).then(function (j) {
       return { name: set.name, size: j.copyTo - j.skip + j.tail.length, write: function (put) { return Sv.pieces(rd, j.skip, j.copyTo, put).then(function () { return put(j.tail); }); } };
     }) : Promise.resolve({ name: set.name, size: f.size, write: function (put) { return Sv.pieces(rd, 0, f.size, put); } });
-    file.then(function (x) { return Sv.many([x], saveOpts('Folder for ' + set.name)); })
+    file.then(function (x) { return Sv.many([x], saveOpts('Folder for ' + set.name, { folder: intoFolder() })); })
       .then(function (r) { savedText(r, set.name); }, failed)
       .then(function () { setBusy(false); if (cur) show(cur); });
   }
@@ -480,14 +507,24 @@
     try { plan = Pt.plan(f.size, cutChoice()); } catch (e) { toast(e.message, true); return; }
     if (plan.count < 2) return;
     $('cut').close();
-    var rd = readerOf(f);
-    var list = Pt.names(f.name, plan.count).map(function (n, k) {
-      var from = k * plan.partSize, to = Math.min(f.size, from + plan.partSize);
-      return { name: n, size: to - from, write: function (put) { return Sv.pieces(rd, from, to, put); } };
-    });
-    setBusy(true);
-    Sv.many(list, saveOpts('Folder for the parts of ' + f.name))
-      .then(function (r) { savedText(r, r.saved.length + ' part' + (r.saved.length === 1 ? '' : 's')); }, failed)
+    var rd = readerOf(f), names = Pt.names(f.name, plan.count);
+    var list = function (dir) {
+      return names.map(function (n, k) {
+        var from = k * plan.partSize, to = Math.min(f.size, from + plan.partSize);
+        return { name: dir + n, size: to - from, write: function (put) { return Sv.pieces(rd, from, to, put); } };
+      });
+    };
+    // in a folder the parts get a folder of their own, a fresh one when an earlier cut left parts
+    // there (an old name.003 beside two new parts would be joined with them)
+    var mine = new RegExp('^' + f.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\.\\d{3,4}$', 'i');
+    var holds = function (l) { return l.some(function (e) { return !e.folder && mine.test(e.name); }); };
+    var sub = null;
+    setBusy(true); stopped = false;
+    var go = Sv.canWrite() ? Sv.folder(saveOpts('Folder for the parts of ' + f.name, { folder: intoFolder() })).then(function (folder) {
+      if (!folder) return { saved: [], folder: null, cancelled: true };
+      return Sv.subfolder(folder, safe(f.name) + ' parts', holds).then(function (s) { sub = s; return Sv.many(list(s + '/'), saveOpts(null, { folder: folder })); });
+    }) : Sv.many(list(''), saveOpts(null));
+    go.then(function (r) { savedText(r, r.saved.length + ' part' + (r.saved.length === 1 ? '' : 's'), sub); }, failed)
       .then(function () { setBusy(false); if (cur) show(cur); });
   }
 
@@ -497,7 +534,8 @@
   function entryName(a, e) {
     var p = e.path;
     if (a.kind === 'zim' && e.mime && MIME_EXT[e.mime] && !new RegExp('\\.' + MIME_EXT[e.mime] + '$', 'i').test(p)) p += '.' + MIME_EXT[e.mime];
-    return p.split('/').map(safe).join('/');
+    // a path never climbs out of the folder it is saved into
+    return p.split('/').filter(function (x) { return x && x !== '.'; }).map(function (x) { return x === '..' ? '_' : safe(x); }).join('/') || 'entry';
   }
   function archiveView(f, c) {
     var a = f.archive, dl = el('dl', 'info'), add = function (k, v) { if (v) { dl.appendChild(el('dt', '', k)); dl.appendChild(el('dd', '', String(v))); } };
@@ -522,7 +560,7 @@
     c.appendChild(rows);
     var acts = el('div', 'actions');
     var outSel = el('button', 'bf-btn primary'); outSel.appendChild(icon('out')); outSel.appendChild(el('span', '', 'Take out the ticked entries')); outSel.setAttribute('data-busy', '1');
-    var outAll = el('button', 'bf-btn'); outAll.appendChild(icon('out')); outAll.appendChild(el('span', '', a.kind === 'zim' ? 'Take out everything shown' : 'Take out everything (.zip)')); outAll.setAttribute('data-busy', '1');
+    var outAll = el('button', 'bf-btn'); outAll.appendChild(icon('out')); outAll.appendChild(el('span', '', a.kind === 'zim' ? 'Take out everything shown' : intoFolder() ? 'Take out everything' : 'Take out everything (.zip)')); outAll.setAttribute('data-busy', '1');
     acts.appendChild(outSel); acts.appendChild(outAll);
     if (a.kind !== 'zim') {
       var re = el('button', 'bf-btn'); re.appendChild(icon('box')); re.appendChild(el('span', '', 'Pack again as TAR')); re.setAttribute('data-busy', '1');
@@ -605,10 +643,17 @@
   function extractEntries(f, idx) {
     if (busy) return;
     if (!idx.length) { toast('Tick the entries to take out'); return; }
-    var a = f.archive;
+    var a = f.archive, folder = intoFolder();
     setBusy(true); stopped = false;
     entriesAt(a, idx).then(function (list) {
       list = list.filter(function (e) { return e && !e.dir && !e.note && !(a.kind === 'zim' && e.redirect !== undefined && list.length > 1); });
+      if (folder) {
+        // straight into the Save to folder, one entry at a time (nothing is gathered in memory)
+        var dir = safe(outFolder(f)) + '/';
+        return Sv.many(list.map(function (e) {
+          return { name: dir + entryName(a, e), size: e.size || 0, write: function (put) { return a.read(e).then(function (d) { var r = bytesReader(d); return Sv.pieces(r, 0, r.size, put); }); } };
+        }), saveOpts(null, { folder: folder })).then(function (r) { savedText(r, r.saved.length.toLocaleString() + (r.saved.length === 1 ? ' entry' : ' entries'), outFolder(f)); });
+      }
       var out = [], k = 0;
       return list.reduce(function (p, e) {
         return p.then(function () {
@@ -617,12 +662,11 @@
           return a.read(e).then(function (d) { out.push({ name: entryName(a, e), blob: new Blob([d], { type: e.mime || '' }), time: e.time }); });
         });
       }, Promise.resolve()).then(function () {
-        setBusy(false);
         if (stopped) { status('Stopped'); return; }
         if (out.length === 1) out[0].name = out[0].name.split('/').pop();
         return saveBlobs(out, baseName(f.name) + ' (taken out).zip');
       });
-    }).catch(function (e) { setBusy(false); toast(e.message || String(e), true); status(e.message || String(e)); });
+    }).catch(failed).then(function () { setBusy(false); });
   }
   function packAll(f, kind) {
     if (busy) return;
@@ -634,9 +678,8 @@
     }, Promise.resolve()).then(function () {
       return kind === 'tar' ? A.tar(files0.filter(function (x) { return !x.dir || true; })) : A.zip(files0.filter(function (x) { return !x.dir; }));
     }).then(function (blob) {
-      setBusy(false);
       return saveBlobs([{ name: baseName(f.name).replace(/\.tar$/i, '') + '.' + kind, blob: blob }]);
-    }).catch(function (e) { setBusy(false); toast(e.message || String(e), true); });
+    }).catch(failed).then(function () { setBusy(false); });
   }
 
   // ------------------------------------------------------------------ putting together
@@ -812,7 +855,12 @@
       res.appendChild(el('div', '', '→ ' + o.name + ' · ' + kb(o.blob.size)));
       if (o.report.length) { var ul = el('ul'); o.report.forEach(function (t) { ul.appendChild(el('li', '', t)); }); res.appendChild(ul); }
       var sv = el('button', 'bf-btn'); sv.appendChild(icon('out')); sv.appendChild(el('span', '', 'Save'));
-      sv.onclick = function () { saveBlobs([{ name: o.name, blob: o.blob }]); };
+      sv.setAttribute('data-busy', '1');
+      sv.onclick = function () {
+        if (busy) return;
+        setBusy(true); stopped = false;
+        saveBlobs([{ name: o.name, blob: o.blob }]).catch(failed).then(function () { setBusy(false); });
+      };
       res.appendChild(sv);
       status('Ready: ' + o.name);
       lastResult = o;
@@ -824,6 +872,49 @@
   }
   var lastResult = null;
 
+  // ------------------------------------------------------------------ Save to
+  function folderOk() { return Sv.canWrite() && appInfo.platform !== 'ios'; }
+  function intoFolder() { return saveFolder && Sv.canWrite() ? saveFolder : null; }
+  function drawSaveTo() {
+    var ok = folderOk();
+    $('saveto-label').textContent = 'Save to: ' + (saveFolder ? saveFolder.name : 'ask each time');
+    $('btn-saveto').title = saveFolder ? 'Saving into ' + (saveFolder.path || saveFolder.name) : 'Where BloodExtractor saves';
+    $('saveto-now').textContent = saveFolder ? 'Into ' + (saveFolder.path || saveFolder.name) : 'Asks each time';
+    $('saveto-pick').disabled = !ok;
+    $('saveto-ask').disabled = !saveFolder;
+    $('saveto-why').hidden = ok;
+    $('saveto-why').textContent = appInfo.platform === 'ios' ? 'Folders cannot be chosen on iPhone and iPad: each file gets its own save dialog.'
+      : 'Saving into a folder needs BloodFlow 1.2.8 or later: here each file gets its own save dialog.';
+  }
+  /** Set (or with null clear) the Save to folder; the app keeps it for the next start. */
+  function setSaveTo(doc) {
+    var old = saveFolder;
+    saveFolder = doc;
+    opts.saveTo = doc ? { name: doc.name, path: doc.path || null } : null;
+    save();
+    drawSaveTo();
+    if (cur && !busy) show(cur);
+    var same = old && doc && old.path && old.path === doc.path;
+    return (old && !same ? BloodFlow.files.forget(old).catch(function () { /* already let go */ }) : Promise.resolve())
+      .then(function () { return doc ? BloodFlow.files.remember(doc).catch(function () { /* kept for this run only */ }) : null; });
+  }
+  function pickSaveTo() {
+    BloodFlow.files.pick({ folder: true, multiple: false, title: 'Folder BloodExtractor saves into' })
+      .then(function (list) { if (list && list[0]) return setSaveTo(list[0]); })
+      .catch(function (e) { toast(e.message || String(e), true); });
+  }
+  /** At start: the folder set last time, among the folders the app kept for BloodExtractor. */
+  function findSaveTo() {
+    var want = opts.saveTo;
+    if (!want || !folderOk() || !BloodFlow.files.remembered) return Promise.resolve();
+    return BloodFlow.files.remembered().then(function (list) {
+      var d = (list || []).filter(function (x) { return x.folder && (want.path ? x.path === want.path : x.name === want.name); })[0];
+      if (d) { saveFolder = d; drawSaveTo(); if (cur && !busy) show(cur); return; }
+      opts.saveTo = null; save(); drawSaveTo();
+      status('The folder set with Save to (' + want.name + ') is not there any more: BloodExtractor asks again');
+    }).catch(function () { /* asks each time */ });
+  }
+
   // ------------------------------------------------------------------ start
   function addDocs(docs) { return (docs || []).reduce(function (p, d) { return p.then(function () { return addSource(Src.ofDoc(d)); }); }, Promise.resolve()).then(gather); }
   function addFiles(list) { return Array.prototype.reduce.call(list || [], function (p, f) { return p.then(function () { return addSource(Src.ofFile(f)); }); }, Promise.resolve()).then(gather); }
@@ -834,6 +925,11 @@
     $('cut-go').onclick = cut;
     $('cut-cancel').onclick = function () { $('cut').close(); };
     $('btn-stop').onclick = function () { stopped = true; E.cancel(); status('Stopped'); };
+    $('btn-saveto').onclick = function () { drawSaveTo(); $('saveto').showModal(); };
+    $('saveto-pick').onclick = pickSaveTo;
+    $('saveto-ask').onclick = function () { setSaveTo(null); };
+    $('saveto-close').onclick = function () { $('saveto').close(); };
+    drawSaveTo();
     $('btn-tray').onclick = function () { var open = $('tray').hidden; $('tray').hidden = !open; $('btn-tray').setAttribute('aria-pressed', String(open)); };
     $('tray-close').onclick = function () { $('tray').hidden = true; $('btn-tray').setAttribute('aria-pressed', 'false'); };
     $('t-format').value = opts.format;
@@ -850,9 +946,12 @@
     drawTray(); formatNote();
   }
   root.__bloodextractor = { files: function () { return files; }, tray: function () { return tray; }, add: function (name, bytes) { return addSource(Src.ofBytes(name, bytes)); }, addFiles: addFiles,
-    select: function (i) { select(files[i]); }, takeOut: takeOut, merge: merge, busy: function () { return busy; }, result: function () { return lastResult; }, version: VERSION };
+    select: function (i) { select(files[i]); }, takeOut: takeOut, merge: merge, busy: function () { return busy; }, result: function () { return lastResult; }, saveFolder: function () { return saveFolder; }, version: VERSION };
 
   BloodFlow.ready().then(function () {
-    return Promise.resolve(BloodFlow.storage.get('options', null)).then(function (o) { if (o) Object.assign(opts, o); });
-  }).catch(function () { /* defaults */ }).then(setup);
+    return Promise.all([
+      Promise.resolve(BloodFlow.storage.get('options', null)).then(function (o) { if (o) Object.assign(opts, o); }),
+      Promise.resolve(BloodFlow.app ? BloodFlow.app() : null).then(function (a) { appInfo = a || {}; }, function () { /* unknown */ })
+    ]);
+  }).catch(function () { /* defaults */ }).then(function () { setup(); return findSaveTo(); });
 })(typeof self !== 'undefined' ? self : this);

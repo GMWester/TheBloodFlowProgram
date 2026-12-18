@@ -1,13 +1,25 @@
 /*!
- * BloodExtractor saving: one or many files (the parts of a cut file, a joined file) written into
- * one folder the user picks, piece by piece, where the app can (BloodFlow 1.2.8's
- * files.folder.write); elsewhere one save dialog per file. Licensed GPL-2.0-only.
+ * BloodExtractor saving: one or many files (the parts of a cut file, a joined file, what was taken
+ * out of a file) written into one folder, piece by piece, where the app can (BloodFlow 1.2.8's
+ * files.folder.write): the folder set with Save to, or one the user picks. Elsewhere one save
+ * dialog per file. Licensed GPL-2.0-only.
  *
- *   Save.many(files, opts) -> Promise<{ saved: [name], folder: name | null, cancelled }>
+ *   Save.many(files, opts) -> Promise<{ saved: [name], folder: name | null, cancelled, stopped,
+ *                                       partial, failed, error }>
  *     files = [{ name, size, write(put) -> Promise }]   put(bytes) -> Promise
- *     opts  = { title, confirm(existingNames) -> Promise<bool>, warn(text), saveable(blob) -> data,
- *               types(name) -> [{ name, extensions }], onFile(name, index, count) }
+ *             a name may start with subfolders ('x.bin parts/x.bin.001'): they are made in the
+ *             folder; a save dialog gets the bare name
+ *     opts  = { folder (a folder document: written into without asking), title,
+ *               confirm(existingNames) -> Promise<bool>, warn(text), saveable(blob) -> data,
+ *               types(name) -> [{ name, extensions }], onFile(bareName, index, count),
+ *               stop() -> true to stop (checked before every file and every piece) }
+ *     partial: the file left unfinished in the folder when it was stopped; failed, error: the file
+ *     that could not be written once others had been (the saving stops there)
  *   Save.pieces(reader, from, to, put) -> Promise   reader's bytes from..to, 8 MB at a time
+ *   Save.canWrite() -> bool   files can be written into a folder here
+ *   Save.folder(opts) -> Promise<doc | null>   opts.folder, or one picked now (null: cancelled)
+ *   Save.subfolder(folder, name, holds(list) -> bool) -> Promise<name>   name, or the first
+ *     "name (n)" whose listing holds nothing in the way (a folder not there yet holds nothing)
  */
 (function (root) {
   'use strict';
@@ -24,50 +36,88 @@
   };
 
   function canWrite() { var B = root.BloodFlow, f = B && B.files; return !!(B && B.inApp && f && f.folder && f.folder.write); }
+  S.canWrite = canWrite;
+
+  function bare(name) { return String(name).split('/').pop(); }
+  function dirOf(name) { var i = String(name).lastIndexOf('/'); return i < 0 ? '' : name.slice(0, i); }
+  var STOP = { stop: true };
 
   /** Each file through its own save dialog (the bytes gathered into a Blob, one file at a time). */
   function dialogs(files, opts, saved) {
     var BF = root.BloodFlow;
     return files.reduce(function (p, f, i) {
-      return p.then(function (stop) {
-        if (stop) return true;
-        if (opts.onFile) opts.onFile(f.name, i, files.length);
+      return p.then(function (end) {
+        if (end) return end;
+        if (opts.stop && opts.stop()) return 'stopped';
+        var name = bare(f.name);
+        if (opts.onFile) opts.onFile(name, i, files.length);
         var chunks = [];
         return f.write(function (bytes) { chunks.push(bytes); return Promise.resolve(); }).then(function () {
           var blob = new Blob(chunks);
           chunks = null;
           return Promise.resolve(opts.saveable ? opts.saveable(blob) : blob);
         }).then(function (data) {
-          return BF.files.saveAs(data, { name: f.name, types: opts.types ? opts.types(f.name) : [] });
+          return BF.files.saveAs(data, { name: name, types: opts.types ? opts.types(name) : [] });
         }).then(function (d) {
-          if (!d) return true;
-          saved.push(f.name);
-          return false;
+          if (!d) return 'cancelled';
+          saved.push(name);
+          return null;
         });
       });
-    }, Promise.resolve(false)).then(function (stopped) { return { saved: saved, folder: null, cancelled: !!stopped }; });
+    }, Promise.resolve(null)).then(function (end) { return { saved: saved, folder: null, cancelled: !!end, stopped: end === 'stopped' }; });
   }
+
+  /** The names among `files` already in the folder (each subfolder involved is listed once). */
+  function clashes(BF, folder, files) {
+    var dirs = [];
+    files.forEach(function (f) { var d = dirOf(f.name); if (dirs.indexOf(d) < 0) dirs.push(d); });
+    var there = {};
+    return Promise.all(dirs.map(function (d) {
+      return Promise.resolve(BF.files.folder.list(folder, d || undefined)).then(function (list) {
+        (list || []).forEach(function (e) { if (!e.folder) there[(d ? d + '/' : '') + e.name] = 1; });
+      }, function () { /* not there yet: nothing in it */ });
+    })).then(function () {
+      return files.filter(function (f) { return there[f.name]; }).map(function (f) { return f.name; });
+    });
+  }
+
+  /** The folder set (opts.folder), or one the user picks now; null when they cancel. */
+  S.folder = function (opts) {
+    opts = opts || {};
+    if (opts.folder) return Promise.resolve(opts.folder);
+    return root.BloodFlow.files.pick({ folder: true, multiple: false, title: opts.title || 'Folder to save in' }).then(function (list) { return (list && list[0]) || null; });
+  };
+
+  /** `name`, or the first of "name (2)", "name (3)" … whose listing `holds` nothing in the way. */
+  S.subfolder = function (folder, name, holds) {
+    var BF = root.BloodFlow;
+    function tryN(n) {
+      var sub = n < 2 ? name : name + ' (' + n + ')';
+      if (n > 99) return Promise.resolve(sub);
+      return Promise.resolve(BF.files.folder.list(folder, sub)).then(function (list) { return holds(list || []) ? tryN(n + 1) : sub; }, function () { return sub; });
+    }
+    return tryN(1);
+  };
 
   S.many = function (files, opts) {
     opts = opts || {};
     var BF = root.BloodFlow, saved = [];
     if (!canWrite()) return dialogs(files, opts, saved);
-    return BF.files.pick({ folder: true, multiple: false, title: opts.title || 'Folder to save in' }).then(function (picked) {
-      var folder = picked && picked[0];
+    return S.folder(opts).then(function (folder) {
       if (!folder) return { saved: [], folder: null, cancelled: true };
-      return Promise.resolve(BF.files.folder.list(folder)).then(function (list) {
-        var there = {};
-        (list || []).forEach(function (e) { if (!e.folder) there[e.name] = 1; });
-        var clash = files.filter(function (f) { return there[f.name]; }).map(function (f) { return f.name; });
+      return clashes(BF, folder, files).then(function (clash) {
         return clash.length ? Promise.resolve(opts.confirm ? opts.confirm(clash) : false) : true;
-      }, function () { return true; }).then(function (ok) {
+      }).then(function (ok) {
         if (!ok) return { saved: [], folder: folder.name, cancelled: true };
         var i = 0;
+        function done(extra) { return Object.assign({ saved: saved, folder: folder.name, cancelled: false }, extra || {}); }
         function next() {
-          if (i >= files.length) return Promise.resolve({ saved: saved, folder: folder.name, cancelled: false });
+          if (i >= files.length) return Promise.resolve(done());
+          if (opts.stop && opts.stop()) return Promise.resolve(done({ cancelled: true, stopped: true }));
           var f = files[i], first = true;
-          if (opts.onFile) opts.onFile(f.name, i, files.length);
+          if (opts.onFile) opts.onFile(bare(f.name), i, files.length);
           return f.write(function (bytes) {
+            if (opts.stop && opts.stop()) return Promise.reject(STOP);
             var append = !first;
             first = false;
             return BF.files.folder.write(folder, f.name, bytes, { append: append });
@@ -79,8 +129,13 @@
             i++;
             return next();
           }, function (e) {
+            if (e === STOP) return done({ cancelled: true, stopped: true, partial: first ? null : f.name });
+            var why = e && e.message || String(e);
+            // after files went in, the folder works: this one is in the way (a folder of its name, a
+            // name the system refuses, a full drive), and the saving stops there
+            if (saved.length) return done({ cancelled: true, failed: f.name, error: why });
             // the folder cannot be written: this file and the rest go through dialogs
-            if (opts.warn) opts.warn((e && e.message || String(e)) + ': saving each file with its own dialog instead');
+            if (opts.warn) opts.warn(why + ': saving each file with its own dialog instead');
             return dialogs(files.slice(i), opts, saved);
           });
         }

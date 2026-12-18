@@ -44,6 +44,7 @@
       <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
       <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
       <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></symbol>
       <symbol id="i-lineup" viewBox="0 0 24 24"><path d="M3 8h11M10 16h11"/><path d="M17 5l3 3-3 3M7 13l-3 3 3 3"/></symbol>
     </defs>
   </svg>
@@ -51,6 +52,7 @@
     <strong class="name">BloodExtractor</strong>
     <span class="grow"></span>
     <button class="bf-btn" id="btn-add"><svg class="ic"><use href="#i-plus"/></svg><span>Add files</span></button>
+    <button class="bf-btn" id="btn-saveto" title="Where BloodExtractor saves"><svg class="ic"><use href="#i-folder"/></svg><span id="saveto-label">Save to: ask each time</span></button>
     <button class="bf-btn" id="btn-stop" hidden><svg class="ic"><use href="#i-stop"/></svg><span>Stop</span></button>
     <button class="bf-btn" id="btn-tray" aria-pressed="false"><svg class="ic"><use href="#i-merge"/></svg><span>Put together</span><em class="badge" id="tray-count" hidden>0</em></button>
   </header>
@@ -108,8 +110,18 @@
       <label class="check"><input type="radio" name="cut-by" id="cut-by-count" value="count"> Number of parts</label>
       <div class="cut-row"><input type="number" id="cut-count" min="2" max="999" value="2" aria-label="Number of parts"></div>
       <p id="cut-text" class="cut-text"></p>
-      <p class="muted small">The parts are named name.001, name.002 … (as 7-Zip names them), and anything that joins parts puts them back together. With BloodFlow 1.2.8 they are saved into one folder you choose; before, each part gets its own save dialog.</p>
+      <p class="muted small">The parts are named name.001, name.002 … (as 7-Zip names them), and anything that joins parts puts them back together. With BloodFlow 1.2.8 they go into a folder of their own, “name parts”, inside the folder set with Save to (or one you choose); before, each part gets its own save dialog.</p>
       <div class="cut-actions"><button type="button" class="bf-btn" id="cut-cancel">Cancel</button><button type="button" class="bf-btn primary" id="cut-go">Cut</button></div>
+    </div>
+  </dialog>
+  <dialog id="saveto" class="cut" aria-label="Save to">
+    <div class="cut-form">
+      <h2>Save to</h2>
+      <p class="muted small">The folder BloodExtractor saves into: parts of cut files, joined files, what is taken out of files and files put together. With a folder set, saving asks nothing (only before replacing a file).</p>
+      <p id="saveto-now" class="cut-text"></p>
+      <p class="muted small">What comes out of one file goes into a folder of its own inside it: the parts of x.bin into “x.bin parts”, what is taken out of movie.mkv into “movie”.</p>
+      <p class="warn small" id="saveto-why" hidden></p>
+      <div class="cut-actions"><button type="button" class="bf-btn" id="saveto-ask">Ask each time</button><button type="button" class="bf-btn" id="saveto-pick">Choose a folder…</button><button type="button" class="bf-btn primary" id="saveto-close">Done</button></div>
     </div>
   </dialog>
 </body>
