@@ -198,3 +198,23 @@ test('a cut-off or damaged .bmmf is rebuilt from what is readable', async () => 
   const v2 = await BMMF.matroskaView(readerOf(r2.bytes));
   packetHashes(v2.readSync(0, v2.size), 'mkv'); // ffmpeg reads it without an error
 });
+
+test('LZMA-packed parts read with the XZ decoder where LZMA-JS is not loaded', async () => {
+  load('lib/lzma.js', 'lib/xz.js');
+  const { LZMA, XZ } = globalThis;
+  assert.ok(LZMA && XZ, 'both loaded');
+  // what LZMA-JS packs, the XZ decoder unpacks
+  const text = new TextEncoder().encode(JSON.stringify({ tracks: Array.from({ length: 40 }, (_, i) => ({ index: i, name: 'Track ' + i, codecId: 'A_FLAC' })) }));
+  const packed = LZMA.compress(text, 9), bytes = Uint8Array.from(packed, (x) => x & 255);
+  assert.deepEqual(XZ.lzma(bytes), text);
+  // a whole .bmmf whose head and attachments LZMA packed, read without LZMA-JS
+  const bm = await BMMF.fromMatroska(readerOf(rich), {});
+  assert.equal(String.fromCharCode(...bm.subarray(8, 12)), 'HEAD');
+  assert.equal(bm[13], 2, 'the head is LZMA-packed (smaller than zlib here)');
+  delete globalThis.LZMA;
+  try {
+    const f = await BMMF.read(readerOf(bm));
+    assert.equal(f.tracks.length, 5);
+    assert.deepEqual(await BMMF.attachment(readerOf(bm), f, 0), new Uint8Array(readFileSync(FONT)));
+  } finally { globalThis.LZMA = LZMA; }
+});
