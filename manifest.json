@@ -1,7 +1,7 @@
 {
   "id": "bloodreencoder",
   "name": "BloodReEncoder",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Converts and repairs pictures, animations, videos and sound, one or many at once. Repair makes broken files work again: videos that only some players play (MP4/MOV with a hidden or wrong table of contents, moved data, start codes, switched-off tracks), cut-off downloads and recordings, MKV/WebM/AVI/TS files with broken structure, missing length or index, damaged frames (re-encoded with the gaps patched), interrupted WAV/AIFF recordings, broken MP3 tags, cut-off JPEG/PNG/GIF/BMP/WebP pictures (whole rows kept exactly) and wrongly named files. Converts any picture (PNG, JPEG, GIF, WebP, AVIF, TIFF, PSD, EXR, HDR, JPEG XL, JPEG XR, JPEG 2000, DDS, .bgsi drawings; HEIC and camera RAW with the system's help) and any video (MP4, MKV, WebM, MOV, AVI, WMV, MPEG, 3GP, OGV) into 35 picture formats, animated GIF, APNG and WebP, 17 video formats or sound. Lossless results are checked pixel for pixel or frame for frame. Reads, writes and repairs Blood Media Multi Files (.bmmf).",
   "entry": "index.html",
   "icon": "icon.svg",

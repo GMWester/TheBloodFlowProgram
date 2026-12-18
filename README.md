@@ -16,6 +16,12 @@ Every result is read back to the end before it is offered.
   codec description, switched-off tracks, zero time scales, broken edit lists, tables that do not
   agree, broken information boxes. The file is rebuilt cleanly with its pictures and sound copied
   untouched.
+- **Videos hidden behind tiny pictures** (other players show a 1×1 picture): streaming sites put a
+  small PNG, JPEG or GIF in front of every piece of a video so the pieces pass for pictures, and
+  downloaders that join the pieces keep them. Every picture is taken out and the video kept
+  exactly (transport streams packet by packet, fragmented MP4 box by box).
+- **Transport streams named .mp4** (as browser downloaders save streamed videos): rebuilt as a real
+  MP4, nothing re-encoded (a .ts when an MP4 cannot hold its streams).
 - **Cut-off downloads and recordings**: everything up to the cut is kept (MP4 with its table of
   contents first, MKV, WebM, TS, AVI, fragmented MP4 …). Recordings cut off before their table of
   contents was written need a working file from the same camera; the repair says so.

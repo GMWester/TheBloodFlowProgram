@@ -10,8 +10,10 @@
  *              damaged streams), onStage(text), onProgress(0..1 | -1), readPicture(file) and
  *              writePicture(pixels, formatId) for pictures only the web view or FFmpeg can read }
  *
- * What it does, in order: a file saved as a list of numbers is turned back into bytes; the real
- * kind is found from the contents (a wrong name is put right); the structure is repaired (MP4/MOV
+ * What it does, in order: a file saved as a list of numbers is turned back into bytes; a video
+ * hidden behind tiny pictures (streaming sites do that) is taken out (js/repair-hidden.js); the real
+ * kind is found from the contents (a wrong name is put right; a transport stream named .mp4 becomes
+ * an MP4); the structure is repaired (MP4/MOV
  * by js/repair-mp4.js, pictures by js/repair-pictures.js, WAV/AIFF/MP3 headers by
  * js/repair-sound.js); FFmpeg rebuilds other containers without re-encoding when it finds
  * problems (MKV, WebM, AVI, TS, MPEG, FLV, WMV, Ogg, FLAC, MP3, fragmented MP4 …); decoding every
@@ -178,6 +180,8 @@
     var E = opts.engine || root.Engine, stage = opts.onStage || function () {}, progress = opts.onProgress || function () {};
     var fixed = [], lost = [], notes = [], name = file.name, ext0 = extOf(name), base = baseOf(name);
     var cur = null, curInput = file.input, info = null, kind = null, ext = ext0;
+    // a transport stream named .mp4/.m4v/.mov is rebuilt as that (MP4 plays on far more players)
+    var asMP4 = false;
 
     function done(status, extra) {
       var r = { status: status, fixed: fixed, lost: lost, notes: notes, ext: ext };
@@ -208,17 +212,24 @@
     /** Rebuilds the file around its pictures and sound with FFmpeg (nothing re-encoded). */
     function remux(why) {
       stage('Rebuilding the file');
-      var f = {}, out = 'out.' + ext, m = muxerOf(kind, ext);
+      var to = asMP4 ? 'mp4' : kind, f = {}, out = 'out.' + ext, m = muxerOf(to, ext);
       f[ffName()] = curInput;
       var args = ['-hide_banner', '-nostdin', '-nostats', '-progress', 'pipe:1', '-stats_period', '0.5', '-err_detect', 'ignore_err', '-fflags', '+genpts+discardcorrupt', '-i', ffName()]
-        .concat(maps(kind), ['-c', 'copy', '-ignore_unknown', '-max_muxing_queue_size', '4096'], muxOpts(kind, ext), ['-f', m, '-y', out]);
+        .concat(asMP4 ? ['-map', '0:v?', '-map', '0:a?'] : maps(kind), ['-c', 'copy', '-ignore_unknown', '-max_muxing_queue_size', '4096'], muxOpts(to, ext), ['-f', m, '-y', out]);
       return run(args, f, { read: [out], duration: info && info.duration, onProgress: progress }).then(function (r) {
         var bytes = r.files[out];
         if (r.code !== 0 || !bytes || !bytes.length) {
           if (kind === 'webm') { kind = 'mkv'; ext = 'mkv'; notes.push('saved as Matroska (.mkv): WebM cannot hold its codecs'); return remux(why); }
+          if (asMP4) {
+            asMP4 = false; ext = 'ts';
+            fixed.push('it is an MPEG transport stream but was named .' + ext0);
+            notes.push('kept as a transport stream (.ts): an MP4 cannot hold its streams');
+            return remux('the file was rebuilt around its pictures and sound (nothing re-encoded)');
+          }
           throw new Error((E.lastError && E.lastError(r.log)) || 'FFmpeg could not rebuild the file');
         }
         useBlob(asBlob(bytes));
+        if (asMP4) { asMP4 = false; kind = 'mp4'; why = 'it was an MPEG transport stream (the way streaming sites send videos) named .' + ext0 + '; it was rebuilt as a real ' + (ext === 'mov' ? 'MOV' : 'MP4') + ' (nothing re-encoded)'; }
         fixed.push(why);
       });
     }
@@ -299,6 +310,8 @@
     }
 
     function structure() {
+      var hid = root.RepairHidden && root.RepairHidden.find(head);
+      if (hid) return unhide(hid);
       kind = kindOf(head, name);
       if (!kind) return probeIt(file.input, ext0).then(function (i) {
         info = i;
@@ -307,6 +320,7 @@
         return media(true);
       }, function () { return fail('This is not a kind of file this repair knows (videos, sound and pictures)'); });
       var K = KINDS[kind];
+      if (kind === 'ts' && /^(mp4|m4v|mov)$/.test(ext0)) { asMP4 = true; ext = ext0; return media(true); }
       ext = kind === 'mp4' ? mp4Ext(head, ext0) : K.exts.indexOf(ext0) >= 0 ? ext0 : K.ext;
       if (K.exts.indexOf(ext0) < 0 && !(kind === 'mp4' && MP4_FAMILY.indexOf(ext0) >= 0)) fixed.push('it is ' + (/^[aeiou]/i.test(K.label) ? 'an ' : 'a ') + K.label + ' but was named .' + (ext0 || '(no extension)'));
       if (kind === 'bmmf') return bmmf();
@@ -314,6 +328,22 @@
       if (kind === 'mp4') return mp4();
       if (kind === 'wav' || kind === 'aiff' || kind === 'mp3') return sound();
       return media(false);
+    }
+
+    /** A video behind tiny pictures: the pictures are taken out, then the video is repaired as any other. */
+    function unhide(hid) {
+      stage('Taking the video out from behind the pictures');
+      return root.RepairHidden.clean({ size: file.size, read: file.read, slice: file.slice }, hid, { onProgress: progress }).then(function (c) {
+        progress(-1);
+        var sub = blobFile(c.blob, name);
+        return R.run(sub, opts).then(function (r) {
+          // the picture in front is not "junk" to the MP4 repair any more: it is said once, here
+          r.fixed = r.fixed.filter(function (t) { return !/bytes of junk before the start of the file were removed/.test(t); });
+          r.fixed.unshift(hiddenText(hid, c));
+          if (r.status === 'fine') { r.status = 'repaired'; r.blob = c.blob; r.name = baseOf(name) + ' (repaired).' + (r.ext || ext0); }
+          return r;
+        });
+      });
     }
 
     /**
@@ -504,6 +534,11 @@
       for (var i = 0; i < head.length; i++) if (head[i]) { nz = true; break; }
       if (!nz) { problems.push('it starts with nothing but zeros'); return out('damaged'); }
       if (/^\s*\[\s*\d{1,3}\s*,/.test(str(head, 0, 16))) { problems.push('it was saved as a text list of numbers (BloodFlow 1.2.1 on Android)'); return out('damaged'); }
+      var hid = root.RepairHidden && root.RepairHidden.find(head);
+      if (hid) {
+        problems.push('the video is hidden behind a tiny ' + hid.picture + ' picture' + (hid.width && hid.height ? ' (' + hid.width + '×' + hid.height + ')' : '') + ': players that go by the first bytes see only the picture');
+        return out('damaged', hid.media);
+      }
       var kind = kindOf(head, name), K = KINDS[kind];
       if (!K) return out('unknown');
       if (kind === 'bmmf' && root.BMMF) {
@@ -564,6 +599,16 @@
     return { name: name, size: bytes.length, read: function (a, b) { return Promise.resolve(bytes.subarray(a, b)); }, slice: function (a, b) { return blob.slice(a, b); }, input: { blob: blob } };
   }
   R.bytesFile = bytesFile;
+  function blobFile(blob, name) {
+    return { name: name, size: blob.size, read: function (a, b) { return blob.slice(a, b).arrayBuffer().then(function (ab) { return new Uint8Array(ab); }); }, slice: function (a, b) { return blob.slice(a, b); }, input: { blob: blob } };
+  }
+  /** What was found behind the pictures, in words. */
+  function hiddenText(hid, c) {
+    var many = c && c.pictures > 1, size = hid.width && hid.height ? ' (' + hid.width + '×' + hid.height + ')' : '';
+    var pic = many ? 'tiny ' + c.kinds.join(' and ') + ' pictures' + size + ', one in front of each of its ' + c.pictures + ' pieces' : 'a tiny ' + hid.picture + ' picture' + size;
+    return 'the video was hidden behind ' + pic + ', the way streaming sites disguise videos as pictures, so players that go by the first bytes saw only a picture; ' +
+      (many ? 'the pictures were' : 'it was') + ' taken out and the video kept exactly';
+  }
 
   root.Repair = R;
 })(typeof self !== 'undefined' ? self : this);

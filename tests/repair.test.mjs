@@ -5,8 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { load, make, save, playErrors, frameHashes, probe, concat, bytesOf, moduleFFmpeg } from './harness.mjs';
+import { children } from './mp4util.mjs';
 
-load('lib/fflate.js', 'lib/bfdoc.js', 'js/engine.js', 'js/repair-mp4.js', 'js/repair-pictures.js', 'js/repair-sound.js', 'js/repair.js');
+load('lib/fflate.js', 'lib/bfdoc.js', 'js/engine.js', 'js/repair-mp4.js', 'js/repair-pictures.js', 'js/repair-sound.js', 'js/repair-hidden.js', 'js/repair.js');
 const { Repair, Engine } = globalThis;
 
 /** The module's FFmpeg behind the Engine interface (Blobs read into memory here). */
@@ -154,4 +155,76 @@ test('a quick look says what is wrong without repairing anything', async () => {
   assert.equal(cut.verdict, 'damaged');
   const named = await Repair.look(fileOf(mkv, 'clip.mp4'), { engine });
   assert.ok(named.problems.some((t) => /named/.test(t)), named.problems.join('; '));
+});
+
+// Streaming sites hide the pieces of a video behind a tiny picture (often a 1x1 PNG), so they pass
+// for images; a downloader that joins the pieces keeps a picture in front of every one. Players
+// that go by the first bytes see a 1x1 picture; Windows Media Player looks past it.
+const PNG1 = new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
+const TS = make('ts', [...AV, '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '25', '-c:a', 'aac', '-b:a', '64k']);
+/** A picture in front of every piece of `packets` transport stream packets. */
+function behindPictures(ts, packets, pic = PNG1) {
+  const parts = [];
+  for (let at = 0; at < ts.length; at += packets * 188) parts.push(pic, ts.subarray(at, Math.min(ts.length, at + packets * 188)));
+  return concat(...parts);
+}
+
+test('a video in pieces behind tiny pictures is taken out (named .mp4: an MP4 again, nothing re-encoded)', async () => {
+  const file = behindPictures(TS, 200);
+  assert.equal(probe(file, 'mp4').streams[0].width, 1, 'what other players see: a 1x1 picture');
+  const r = repaired(await run(file, 'clip.mp4'));
+  assert.equal(r.name, 'clip (repaired).mp4');
+  assert.equal(playErrors(r.bytes, 'mp4'), '');
+  assert.equal(probe(r.bytes, 'mp4').format.format_name.split(',')[0], 'mov', 'an MP4');
+  assert.deepEqual(frameHashes(r.bytes, 'mp4'), frameHashes(TS, 'ts'), 'every picture of the video, the same ones');
+  assert.equal(frameHashes(r.bytes, 'mp4', 'a:0').length, frameHashes(TS, 'ts', 'a:0').length, 'all of the sound');
+  assert.ok(r.fixed.some((t) => /picture/.test(t)), r.fixed.join('; '));
+});
+
+test('an MP4 behind a tiny picture is taken out', async () => {
+  const mp4 = make('mp4', [...AV, '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '25', '-c:a', 'aac']);
+  const r = repaired(await run(concat(PNG1, mp4), 'clip.mp4'));
+  assert.equal(r.name, 'clip (repaired).mp4');
+  assert.equal(playErrors(r.bytes, 'mp4'), '');
+  assert.deepEqual(frameHashes(r.bytes, 'mp4'), frameHashes(mp4, 'mp4'));
+});
+
+test('a quick look sees the video behind the picture', async () => {
+  const look = await Repair.look(fileOf(behindPictures(TS, 200), 'clip.mp4'), { engine });
+  assert.equal(look.verdict, 'damaged');
+  assert.ok(look.problems.some((t) => /hidden behind/.test(t)), look.problems.join('; '));
+});
+
+test('behind other tiny pictures too: a GIF (it starts like a stream packet) and a JPEG', async () => {
+  const gif = make('gif', ['-f', 'lavfi', '-i', 'testsrc2=size=8x8', '-frames:v', '1']);
+  const jpg = make('jpg', ['-f', 'lavfi', '-i', 'testsrc2=size=16x16', '-frames:v', '1']);
+  for (const [pic, kind] of [[gif, 'GIF'], [jpg, 'JPEG']]) {
+    const r = repaired(await run(behindPictures(TS, 150, pic), 'clip.mp4'));
+    assert.equal(r.name, 'clip (repaired).mp4', kind);
+    assert.deepEqual(frameHashes(r.bytes, 'mp4'), frameHashes(TS, 'ts'), kind + ': every picture of the video');
+    assert.ok(r.fixed.some((t) => t.includes(kind)), r.fixed.join('; '));
+  }
+});
+
+test('a fragmented MP4 in pieces behind tiny pictures (the newer streaming format)', async () => {
+  const frag = make('mp4', [...AV, '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '25', '-c:a', 'aac', '-movflags', 'frag_keyframe+empty_moov+default_base_moof']);
+  const parts = [];
+  for (const bx of children(frag)) { if (bx.type === 'ftyp' || bx.type === 'moof') parts.push(PNG1); parts.push(frag.subarray(bx.start, bx.start + bx.size)); }
+  const r = repaired(await run(concat(...parts), 'clip.mp4'));
+  assert.equal(r.name, 'clip (repaired).mp4');
+  assert.equal(playErrors(r.bytes, 'mp4'), '');
+  assert.deepEqual(frameHashes(r.bytes, 'mp4'), frameHashes(frag, 'mp4'));
+});
+
+test('a transport stream named .mp4 (as browser downloaders save them) becomes an MP4', async () => {
+  const r = repaired(await run(TS, 'clip.mp4'));
+  assert.equal(r.name, 'clip (repaired).mp4');
+  assert.equal(probe(r.bytes, 'mp4').format.format_name.split(',')[0], 'mov');
+  assert.deepEqual(frameHashes(r.bytes, 'mp4'), frameHashes(TS, 'ts'));
+});
+
+test('a real picture with a little junk after it is still a picture', async () => {
+  const png = make('png', ['-f', 'lavfi', '-i', 'testsrc2=size=64x48', '-frames:v', '1']);
+  const r = await run(concat(png, bytesOf('x'.repeat(500))), 'pic.png');
+  assert.equal(r.ext, 'png', JSON.stringify({ status: r.status, fixed: r.fixed }));
 });
