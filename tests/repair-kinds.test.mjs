@@ -64,6 +64,11 @@ function sevenZip() {
 }
 function lengthAt(sig, at, total, le = true) { const b = new Uint8Array(total); b.set(u8(sig), 0); b.set(le ? le32(total) : be32(total), at); return b; }
 const WOFF = lengthAt('wOFF', 8, 3000, false);
+/** A Type 1 font (.pfb): segments of text and binary, each with its length, then the end segment. */
+const PFB = (() => {
+  const seg = (type, data) => u8([0x80, type], le32(data.length), data);
+  return u8(seg(1, bytesOf('%!PS-AdobeFont-1.0: Test 001.000\n' + '% text part\n'.repeat(80))), seg(2, new Uint8Array(3000).fill(0x5a)), seg(1, bytesOf('0'.repeat(512) + '\ncleartomark\n')), [0x80, 3]);
+})();
 const GLB = (() => { const b = lengthAt('glTF', 8, 2000); b.set(le32(2), 4); return b; })();
 const CAB = (() => { const b = lengthAt('MSCF\0\0\0\0', 8, 5000); return b; })();
 const DEX = (() => { const b = new Uint8Array(4000); b.set(u8('dex\n035\0'), 0); b.set(le32(4000), 32); return b; })();
@@ -178,6 +183,8 @@ const ROWS = [
   [pad(u8([0, 1, 0, 0], be16(12)), 256), 'a.ttf', 'ttf', 'ttf'],
   [pad(u8('OTTO', be16(10)), 256), 'a.otf', 'otf', 'otf'],
   [pad(u8('ttcf'), 64), 'a.ttc', 'ttc', 'ttc'],
+  [PFB, 'a.pfb', 'type1', 'pfb'],
+  [bytesOf('%!PS-AdobeFont-1.0: Courier 001.004\n/FontName /Courier def\n'), 'a.pfa', 'type1', 'pfa'],
   [WOFF, 'a.woff', 'woff', 'woff'],
   [lengthAt('wOF2', 8, 3000, false), 'a.woff2', 'woff2', 'woff2'],
   // databases
@@ -307,7 +314,7 @@ test('programs are marked dangerous', () => {
 test('the cheap checks find cut-off files', async () => {
   const cases = [
     ['a.sqlite', SQLITE], ['a.woff', WOFF], ['a.glb', GLB], ['a.cab', CAB], ['classes.dex', DEX], ['a.zim', ZIM], ['a.iso', ISO], ['a.7z', sevenZip()],
-    ['a.xz', XZ], ['a.bz2', BZ2], ['a.exe', pe(false)], ['true', ELF], ['a.tif', TIFF], ['a.psd', PSD], ['b.psd', PSD_RLE], ['a.doc', OLE_DOC], ['a.mid', MIDI], ['a.wasm', WASM],
+    ['a.xz', XZ], ['a.bz2', BZ2], ['a.exe', pe(false)], ['true', ELF], ['a.tif', TIFF], ['a.psd', PSD], ['b.psd', PSD_RLE], ['a.doc', OLE_DOC], ['a.mid', MIDI], ['a.wasm', WASM], ['a.pfb', PFB],
   ];
   if (TTF) cases.push(['a.ttf', TTF]);
   for (const [name, whole] of cases) {

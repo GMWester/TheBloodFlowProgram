@@ -65,7 +65,9 @@
     var ext = extOf(name), id = str(b, 0, 4);
     if (b[0] === 0x89 && str(b, 1, 4) === 'BMMF') return 'bmmf';
     var pic = root.RepairPictures && root.RepairPictures.sniff(b);
-    if (pic && (pic.at === 0 || !/^(mp4|mov|m4a|mkv|webm|avi)$/.test(ext))) return pic.kind;
+    // a picture after junk only when the name says picture (or there is none): files of other
+    // kinds hold pictures, and must not be "repaired" into them
+    if (pic && (pic.at === 0 || !ext || PICTURE_EXTS.indexOf(ext) >= 0)) return pic.kind;
     var snd = root.RepairSound && root.RepairSound.kind(b);
     if (snd && snd !== 'mp3') return snd;
     if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return /webm/.test(str(b, 0, 64)) ? 'webm' : 'mkv';
@@ -88,12 +90,53 @@
     if (snd === 'mp3' || str(b, 0, 3) === 'ID3') return 'mp3';
     if (b[0] === 0xff && (b[1] & 0xf6) === 0xf0) return 'aac';
     if (/^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE[^>]*>\s*)?<svg[\s>]/i.test(str(b, 0, 1024)) || /<svg[\s>]/i.test(str(b, 0, 4096))) return 'svg';
-    // junk in front of an MP4: look further for its first box
-    for (var i = 4; i + 4 < Math.min(b.length, 65536); i++) if (b[i] === 0x66 && str(b, i, 4) === 'ftyp') return 'mp4';
+    // junk in front of an MP4: look further for its first box (only when the name says MP4)
+    if (!ext || MP4_FAMILY.indexOf(ext) >= 0) for (var i = 4; i + 4 < Math.min(b.length, 65536); i++) if (b[i] === 0x66 && str(b, i, 4) === 'ftyp') return 'mp4';
     return null;
   }
+  var PICTURE_EXTS = [];
+  for (var pk in KINDS) if (KINDS[pk].group === 'picture') PICTURE_EXTS = PICTURE_EXTS.concat(KINDS[pk].exts);
+  if (root.RepairKinds) root.RepairKinds.addMediaKinds(KINDS);
   R.kindOf = kindOf;
   R.KINDS = KINDS;
+
+  /** What a file is, for the page: { kind, label, group, media } or null. */
+  R.identify = function (head, name) {
+    var k = root.RepairKinds && root.RepairKinds.identify(head, name);
+    if (k) return { kind: k.id, label: k.label, group: k.group, media: false, danger: !!k.danger };
+    var m = kindOf(head, name);
+    return m ? { kind: m, label: KINDS[m].label, group: KINDS[m].group, media: true } : null;
+  };
+
+  // ------------------------------------------------------------------ files that are not media
+  var UNKNOWN = 'What kind of file this is could not be recognised from its contents, so it was not changed';
+  function repairers() {
+    var A = root.RepairArchives;
+    return { zip: root.RepairZip, pdf: root.RepairPDF, gzip: A && A.gzip, tar: A && A.tar, text: root.RepairText };
+  }
+  function cap(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+  /** A list of numbers (BloodFlow 1.2.1 on Android) only when its first numbers are a known kind of file. */
+  function numberList(head) {
+    if (!/^\s*\[\s*\d{1,3}\s*,/.test(str(head, 0, 16))) return false;
+    var m = /^\s*\[([\d\s,]*)/.exec(str(head, 0, 512)), out = [];
+    (m ? m[1] : '').split(',').forEach(function (x) { x = x.trim(); if (/^\d{1,3}$/.test(x) && +x < 256 && out.length < 64) out.push(+x); });
+    if (out.length < 8) return false;
+    var b = new Uint8Array(out), k = root.RepairKinds && root.RepairKinds.identify(b, '');
+    return !!(k && k.group !== 'text') || !!kindOf(b, '');
+  }
+  /** Programs under another name, and pages or text saved instead of a download: what to say, or null. */
+  function warningOf(k, head, ext0) {
+    var K = root.RepairKinds, was = K.namedExt(ext0);
+    if (k.danger && k.wrongName) return 'This is ' + K.named(k) + (k.ext ? ' (.' + k.ext + ')' : '') + ', not ' + was + '. Programs named as documents are a common trick of harmful software: do not open it. It was not renamed or changed.';
+    if (k.group !== 'text' || !k.wrongName) return null;
+    var t = new TextDecoder().decode(head.subarray(0, 8192));
+    if (k.id === 'html') {
+      var title = /<title[^>]*>([^<]*)</i.exec(t), name = title ? title[1].replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+      return 'This is a web page (HTML), not ' + was + ', so there is nothing to repair: the download saved a page from the website (often an error or sign-in page) instead of the file. Download it again.' + (name ? ' The page is titled "' + name + '".' : '');
+    }
+    var line = (t.split(/\r?\n/).filter(function (l) { return l.trim(); })[0] || '').trim().slice(0, 80);
+    return 'This is text, not ' + was + ', so there is nothing to repair. It starts with "' + line + '". If it came from a download, the website sent this message instead of the file: download it again.';
+  }
 
   /** The best extension for an MP4-family file: its own when it is one, else from the brand. */
   function mp4Ext(b, ext) {
@@ -186,7 +229,7 @@
     function done(status, extra) {
       var r = { status: status, fixed: fixed, lost: lost, notes: notes, ext: ext };
       for (var k in extra) r[k] = extra[k];
-      if (status === 'repaired') r.name = base + ' (repaired).' + ext;
+      if (status === 'repaired') r.name = base + ' (repaired)' + (ext ? '.' + ext : '');
       return r;
     }
     function fail(msg) { return done('failed', { error: msg }); }
@@ -294,7 +337,7 @@
 
     function step() {
       // a file BloodFlow 1.2.1 on Android saved as a list of numbers
-      if (/^\s*\[\s*\d{1,3}\s*,/.test(str(head, 0, 16)) && root.BFDoc && root.BFDoc.unlist) {
+      if (numberList(head) && root.BFDoc && root.BFDoc.unlist) {
         return readAll().then(function (all) {
           var un = root.BFDoc.unlist(all);
           if (!un) return structure();
@@ -312,13 +355,18 @@
     function structure() {
       var hid = root.RepairHidden && root.RepairHidden.find(head);
       if (hid) return unhide(hid);
+      var other = root.RepairKinds && root.RepairKinds.identify(head, name);
+      if (other) return files(other);
       kind = kindOf(head, name);
-      if (!kind) return probeIt(file.input, ext0).then(function (i) {
-        info = i;
-        if (!i.video && !i.audio) return fail('This is not a kind of file this repair knows (videos, sound and pictures)');
-        kind = 'mkv'; ext = ext0 || 'mkv';
-        return media(true);
-      }, function () { return fail('This is not a kind of file this repair knows (videos, sound and pictures)'); });
+      if (!kind) {
+        if (!E) return fail(UNKNOWN);
+        return probeIt(file.input, ext0).then(function (i) {
+          info = i;
+          if (!i.video && !i.audio) return fail(UNKNOWN);
+          kind = 'mkv'; ext = ext0 || 'mkv';
+          return media(true);
+        }, function () { return fail(UNKNOWN); });
+      }
       var K = KINDS[kind];
       if (kind === 'ts' && /^(mp4|m4v|mov)$/.test(ext0)) { asMP4 = true; ext = ext0; return media(true); }
       ext = kind === 'mp4' ? mp4Ext(head, ext0) : K.exts.indexOf(ext0) >= 0 ? ext0 : K.ext;
@@ -343,6 +391,55 @@
           if (r.status === 'fine') { r.status = 'repaired'; r.blob = c.blob; r.name = baseOf(name) + ' (repaired).' + (r.ext || ext0); }
           return r;
         });
+      });
+    }
+
+    /**
+     * Every other kind of file: its own repair (ZIP and what is built on it, PDF, .gz, .tar,
+     * text), or only checked. Programs under another name and pages saved instead of a download
+     * are explained, not renamed.
+     */
+    function files(k) {
+      var K = root.RepairKinds, named = K.named(k), warn = warningOf(k, head, ext0);
+      if (warn) return Promise.resolve(fail(warn));
+      ext = k.ext;
+      var wrongText = 'it is ' + named + (ext0 ? ' but was named .' + ext0 : ' but had no extension');
+      var rep = repairers()[k.repair], sub = { name: name, size: file.size, read: file.read, slice: file.slice };
+      function same(check) {
+        // nothing to repair, only the name: the same bytes under the right one
+        return (file.slice ? Promise.resolve(file.slice(0, file.size)) : readAll().then(function (a) { return new Blob([a]); })).then(function (b) {
+          useBlob(b);
+          progress(-1);
+          return done('repaired', { blob: cur, check: check || '' });
+        });
+      }
+      if (rep) {
+        stage('Checking every part');
+        return rep.repair(sub, k, { onStage: stage, onProgress: progress }).then(function (r) {
+          r.fixed.forEach(function (t) { fixed.push(t); });
+          r.lost.forEach(function (t) { lost.push(t); });
+          r.notes.forEach(function (t) { notes.push(t); });
+          if (r.ext) ext = r.ext;
+          if (/^tar\./.test(ext)) base = base.replace(/\.tar$/i, '');
+          if (k.wrongName) fixed.unshift(wrongText);
+          if (r.status === 'failed') return fail(r.error);
+          if (r.status === 'repaired') { useBlob(new Blob(r.parts)); progress(-1); return done('repaired', { blob: cur, check: r.check || '' }); }
+          if (k.wrongName) return same(r.check);
+          progress(-1);
+          return done('fine', { check: r.check || '' });
+        });
+      }
+      stage('Checking its structure');
+      return K.check(sub, k).then(function (problems) {
+        if (k.wrongName) {
+          fixed.unshift(wrongText);
+          problems.forEach(function (t) { notes.push(t); });
+          notes.push('this kind of file can be checked here but not repaired');
+          return same('');
+        }
+        progress(-1);
+        if (problems.length) return fail('It looks damaged: ' + problems.join('; ') + '. ' + cap(named) + ' can be checked here but not repaired; it was not changed.');
+        return done('fine', { check: 'no damage found in its structure (this kind of file can be checked here, not repaired)' });
       });
     }
 
@@ -527,20 +624,22 @@
   R.look = function (file, opts) {
     opts = opts || {};
     var E = opts.engine || root.Engine, problems = [], name = file.name, ext0 = extOf(name);
-    function out(v, kind) { return { verdict: v, problems: problems, kind: kind || null }; }
+    function out(v, kind) { var K = KINDS[kind]; return { verdict: v, problems: problems, kind: kind || null, label: K ? K.label : null, group: K ? K.group : null, note: '' }; }
     return file.read(0, Math.min(file.size, 1 << 20)).then(function (head) {
       if (!file.size) { problems.push('the file is empty'); return out('damaged'); }
       var nz = false;
       for (var i = 0; i < head.length; i++) if (head[i]) { nz = true; break; }
       if (!nz) { problems.push('it starts with nothing but zeros'); return out('damaged'); }
-      if (/^\s*\[\s*\d{1,3}\s*,/.test(str(head, 0, 16))) { problems.push('it was saved as a text list of numbers (BloodFlow 1.2.1 on Android)'); return out('damaged'); }
+      if (numberList(head)) { problems.push('it was saved as a text list of numbers (BloodFlow 1.2.1 on Android)'); return out('damaged'); }
       var hid = root.RepairHidden && root.RepairHidden.find(head);
       if (hid) {
         problems.push('the video is hidden behind a tiny ' + hid.picture + ' picture' + (hid.width && hid.height ? ' (' + hid.width + '×' + hid.height + ')' : '') + ': players that go by the first bytes see only the picture');
         return out('damaged', hid.media);
       }
+      var other = root.RepairKinds && root.RepairKinds.identify(head, name);
+      if (other) return lookFileOf(file, other, head);
       var kind = kindOf(head, name), K = KINDS[kind];
-      if (!K) return out('unknown');
+      if (!K) { var u = out('unknown'); u.note = 'What kind of file this is could not be recognised'; return u; }
       if (kind === 'bmmf' && root.BMMF) {
         // every part's checksum, read piece by piece
         var rd = { size: file.size, read: file.read };
@@ -593,6 +692,21 @@
       }
     });
   };
+
+  /** The quick look at every other kind of file. */
+  function lookFileOf(file, k, head) {
+    var K = root.RepairKinds, ext0 = extOf(file.name), base = { kind: k.id, label: k.label, group: k.group };
+    function res(v, problems, note) { return { verdict: v, problems: problems, kind: base.kind, label: base.label, group: base.group, note: note || '' }; }
+    var warn = warningOf(k, head, ext0);
+    if (warn) return Promise.resolve(res('warning', [warn]));
+    var wrong = k.wrongName ? ['it is ' + K.named(k) + (ext0 ? ' named .' + ext0 : ' without an extension')] : [];
+    var rep = repairers()[k.repair], sub = { name: file.name, size: file.size, read: file.read, slice: file.slice };
+    var job = rep ? rep.look(sub, k) : K.check(sub, k).then(function (p) { return { problems: p, note: p.length ? '' : 'No damage found in its structure (this kind of file can be checked here, not repaired)' }; });
+    return job.then(function (l) {
+      var all = wrong.concat(l.problems);
+      return res(all.length ? 'damaged' : 'ok', all, all.length ? '' : l.note);
+    });
+  }
 
   function bytesFile(bytes, name) {
     var blob = new Blob([bytes]);

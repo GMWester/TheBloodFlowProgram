@@ -7,7 +7,8 @@ import { spawnSync } from 'node:child_process';
 import { load, make, save, playErrors, frameHashes, probe, concat, bytesOf, moduleFFmpeg } from './harness.mjs';
 import { children } from './mp4util.mjs';
 
-load('lib/fflate.js', 'lib/bfdoc.js', 'js/engine.js', 'js/repair-mp4.js', 'js/repair-pictures.js', 'js/repair-sound.js', 'js/repair-hidden.js', 'js/repair.js');
+load('lib/fflate.js', 'lib/bfdoc.js', 'js/engine.js', 'js/repair-mp4.js', 'js/repair-pictures.js', 'js/repair-sound.js', 'js/repair-hidden.js',
+  'js/flate.js', 'js/repair-kinds.js', 'js/repair-zip.js', 'js/repair-archives.js', 'js/repair-text.js', 'js/repair-pdf.js', 'js/repair.js');
 const { Repair, Engine } = globalThis;
 
 /** The module's FFmpeg behind the Engine interface (Blobs read into memory here). */

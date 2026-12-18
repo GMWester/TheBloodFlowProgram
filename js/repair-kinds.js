@@ -106,6 +106,9 @@
     row('msi', 'Windows installer', 'msi', 'msi msp msm', 'program', never, { danger: true, check: oleCheck }),
     row('ole', 'Office 97-2003 file', 'doc', 'doc dot xls xlt xla ppt pps pot msg oft msi msp vsd vss pub mpp one db cfb ole', 'document', never, { lenient: true, check: oleCheck })
   ];
+  // a Type 1 font (before PostScript: it starts like one)
+  var T1 = /^%!(PS-AdobeFont|FontType1)/;
+  row('type1', 'Type 1 font', 'pfb', 'pfb pfa t1', 'font', function (b) { return (b[0] === 0x80 && b[1] === 1 && T1.test(str(b, 6, 16))) || T1.test(str(b, 0, 16)); }, { check: pfbCheck });
   row('rtf', 'Rich Text document', 'rtf', 'rtf doc wri', 'document', sig('{\\rtf'), { check: rtfCheck });
   row('ps', 'PostScript document', 'ps', 'ps eps epsf epsi ai', 'document', function (b) { return str(b, 0, 4) === '%!PS' || bytes([0xc5, 0xd0, 0xd3, 0xc6])(b); });
   row('djvu', 'DjVu document', 'djvu', 'djvu djv', 'document', sig('AT&TFORM'));
@@ -596,6 +599,23 @@
         });
       });
     });
+  }
+  /** A .pfb: segments (0x80, type, length) one after another up to the end segment (0x80 0x03). */
+  function pfbCheck(file, b) {
+    if (b[0] !== 0x80) return Promise.resolve([]);
+    var pos = 0;
+    function next() {
+      if (pos + 2 > file.size) return Promise.resolve(['it is cut off: its end is missing']);
+      return read(file, pos, 6).then(function (h) {
+        if (h[0] !== 0x80) return ['it is damaged: a part of it does not start where it should'];
+        if (h[1] === 3) return [];
+        if (h.length < 6) return ['it is cut off: its end is missing'];
+        pos += 6 + u32le(h, 2);
+        if (pos > file.size) return cut(pos, file.size);
+        return next();
+      });
+    }
+    return next();
   }
   function midiCheck(file, b) {
     var tracks = u16be(b, 10), pos = 8 + u32be(b, 4), whole = 0;
