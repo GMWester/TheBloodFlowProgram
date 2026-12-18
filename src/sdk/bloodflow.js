@@ -64,6 +64,10 @@
  *                                     stream (1.2.1+), folder, size, modified, mime, kind }]
  *   BloodFlow.files.folder.open(doc, path) -> doc for a file in the folder (app 1.2.1+), to use
  *                                     with media.decodeImage, files.openWith or files.saveTo
+ *   BloodFlow.files.folder.write(doc, path, data, { append }) -> doc (app 1.2.8+): writes a file
+ *                                     into a picked folder (subfolders are made); append adds to
+ *                                     its end, so big files go piece by piece. Rejects where the
+ *                                     folder cannot be written (iOS, Android without access).
  *   BloodFlow.files.remember(doc) / .remembered() -> [doc] / .forget(doc)   (app 1.2.1+)
  *                                     keep a picked folder or file shared with this module after
  *                                     BloodFlow restarts (desktop; fresh documents each start)
@@ -428,7 +432,11 @@
       folder: {
         list: function (doc, path) { return call('files.folderList', { token: tokenOf(doc), path: path || null }); },
         scan: function (doc, kinds, limit) { return call('files.folderScan', { token: tokenOf(doc), kinds: kinds || [], limit: limit || null }, 300000); },
-        open: function (doc, path) { return call('files.folderOpen', { token: tokenOf(doc), path: path }); }
+        open: function (doc, path) { return call('files.folderOpen', { token: tokenOf(doc), path: path }); },
+        write: function (doc, path, data, opts) {
+          if (!inApp) return Promise.reject(new Error('Not running inside BloodFlow'));
+          return toPayload(data).then(function (bytes) { return call('files.folderWrite', { token: tokenOf(doc), path: path, data: bytes, append: !!(opts && opts.append) }, 600000); });
+        }
       },
       remember: function (doc) { return call('files.remember', { token: tokenOf(doc) }); },
       remembered: function () { return inApp ? call('files.remembered', {}) : Promise.resolve([]); },

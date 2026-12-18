@@ -488,7 +488,8 @@ pub async fn doc_pick<R: Runtime>(app: AppHandle<R>, options: PickOptions) -> Re
                 return Err("Choose a folder on the phone or its memory card. To see every file in it, allow BloodFlow \"All files\" access (BleedingGallery offers it).".into());
             };
             let name = r.get("name").and_then(|v| v.as_str()).unwrap_or("Folder").to_string();
-            return Ok(vec![store.insert(DocEntry { name, path, folder: true, writable: false, uri: None })]);
+            let writable = probe_writable(&path);
+            return Ok(vec![store.insert(DocEntry { name, path, folder: true, writable, uri: None })]);
         }
         let exts = mime::accept_extensions(&options.accept);
         let mut mimes: Vec<String> = exts.iter().map(|e| mime::for_ext(e).to_string()).collect();
@@ -1107,6 +1108,64 @@ pub fn doc_folder_open(store: State<'_, DocStore>, token: String, path: String) 
     Ok(store.insert(DocEntry { name: file_name_of(&file), path: file, folder: false, writable: entry.writable, uri: None }))
 }
 
+/// Writes a file into a picked folder (BloodFlow.files.folder.write): headers x-bf-token (the
+/// folder), x-bf-path (where in it; subfolders are made) and x-bf-append ("1" adds to the end, so
+/// big files are written piece by piece). The body holds the bytes, or arrives in parts on Android.
+#[tauri::command]
+pub async fn doc_folder_write<R: Runtime>(app: AppHandle<R>, request: tauri::ipc::Request<'_>) -> Result<DocInfo, String> {
+    let token = header(&request, "x-bf-token").ok_or("Missing folder")?;
+    let rel = header(&request, "x-bf-path").ok_or("Missing file name")?;
+    let append = header(&request, "x-bf-append").as_deref() == Some("1");
+    let store = app.state::<DocStore>();
+    let entry = store.get(&token).ok_or("This folder is no longer shared")?;
+    if !entry.folder {
+        return Err("Not a folder".into());
+    }
+    if !entry.writable {
+        return Err("BloodFlow cannot write into this folder".into());
+    }
+    let bytes = body_bytes(&app, &request)?;
+    let path = write_into(&entry.path, &rel, &bytes, append)?;
+    Ok(store.insert(DocEntry { name: file_name_of(&path), path, folder: false, writable: true, uri: None }))
+}
+
+/// Writes (or adds to) `rel` inside `root`, making its folders; never outside `root`, not even
+/// through a link, and never over a folder.
+pub fn write_into(root: &Path, rel: &str, data: &[u8], append: bool) -> Result<PathBuf, String> {
+    use std::io::Write;
+    let bad = || "This file name is not allowed".to_string();
+    let rel = modules::safe_relative(rel).ok_or_else(bad)?;
+    let path = root.join(&rel);
+    let parent = path.parent().ok_or_else(bad)?;
+    std::fs::create_dir_all(parent).map_err(|e| format!("Cannot make the folder {}: {e}", parent.display()))?;
+    let (croot, cparent) = (root.canonicalize().map_err(|e| e.to_string())?, parent.canonicalize().map_err(|e| e.to_string())?);
+    if !cparent.starts_with(&croot) {
+        return Err(bad());
+    }
+    if path.is_dir() {
+        return Err("A folder has that name".into());
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(append)
+        .truncate(!append)
+        .open(&path)
+        .map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
+    f.write_all(data).map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
+    Ok(path)
+}
+
+/// Whether the app may write into a folder (on Android only with "All files" access): a file is
+/// made and removed again.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn probe_writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".bloodflow-write-{}", new_token()));
+    let ok = std::fs::write(&probe, b"").is_ok();
+    let _ = std::fs::remove_file(&probe);
+    ok
+}
+
 pub fn resolve(store: &DocStore, rest: &str) -> Result<PathBuf, &'static str> {
     let (token, sub) = rest.split_once('/').unwrap_or((rest, ""));
     let entry = store.get(token).ok_or("unknown document")?;
@@ -1192,5 +1251,68 @@ mod tests {
         // a reload of the same window gets them again; another window never does
         assert_eq!(names(s.take_opened("window-1", "p3")), ["a.txt"]);
         assert!(s.take_opened("window-2", "p4").is_empty());
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("bf-{tag}-{}", new_token()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn write_into_makes_subfolders_and_replaces() {
+        let root = temp_dir("write");
+        let p = write_into(&root, "a/b/c.bin", &[1, 2, 3], false).unwrap();
+        assert_eq!(p, root.join("a/b/c.bin"));
+        assert_eq!(std::fs::read(&p).unwrap(), vec![1, 2, 3]);
+        write_into(&root, "a/b/c.bin", &[9], false).unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), vec![9]);
+    }
+
+    #[test]
+    fn write_into_appends() {
+        let root = temp_dir("append");
+        write_into(&root, "x.001", &[1, 2], false).unwrap();
+        write_into(&root, "x.001", &[3], true).unwrap();
+        assert_eq!(std::fs::read(root.join("x.001")).unwrap(), vec![1, 2, 3]);
+        // appending to a file that is not there yet makes it
+        write_into(&root, "new/y.bin", &[7], true).unwrap();
+        assert_eq!(std::fs::read(root.join("new/y.bin")).unwrap(), vec![7]);
+    }
+
+    #[test]
+    fn write_into_refuses_paths_out_of_the_folder() {
+        let root = temp_dir("escape");
+        let inner = root.join("inner");
+        std::fs::create_dir_all(&inner).unwrap();
+        for bad in ["../x", "/abs/x", "a/../../x", "", ".."] {
+            assert!(write_into(&inner, bad, &[1], false).is_err(), "{bad} must be refused");
+        }
+        assert!(!root.join("x").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_into_refuses_a_link_out() {
+        let root = temp_dir("link");
+        let other = temp_dir("elsewhere");
+        std::os::unix::fs::symlink(&other, root.join("out")).unwrap();
+        assert!(write_into(&root, "out/x", &[1], false).is_err());
+        assert!(!other.join("x").exists());
+    }
+
+    #[test]
+    fn write_into_refuses_a_folder_name() {
+        let root = temp_dir("dir");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        assert!(write_into(&root, "sub", &[1], false).is_err());
+    }
+
+    #[test]
+    fn probe_writable_says_yes_for_a_temp_dir_and_no_for_a_missing_one() {
+        let root = temp_dir("probe");
+        assert!(probe_writable(&root));
+        assert!(std::fs::read_dir(&root).unwrap().next().is_none(), "the probe leaves nothing behind");
+        assert!(!probe_writable(&root.join("missing")));
     }
 }
