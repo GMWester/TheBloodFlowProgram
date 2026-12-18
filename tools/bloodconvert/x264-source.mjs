@@ -1,12 +1,15 @@
-// x264 for BloodConvert's FFmpeg: the commit upstream pins, whatever bytes its archive has today.
+// x264 for BloodConvert's FFmpeg: the commit upstream pins, from wherever an archive of it can be had.
 //
-// Upstream (p2r3/convert) pins x264 as code.videolan.org's archive of one commit, with the hash of
-// the bytes the server gave then. GitLab makes such archives again from time to time (2026-12:
-// other bytes, the same commit), and the build stops on the hash. When the pinned hash no longer
-// matches, the archive is checked to be that commit (git writes the commit id into every archive it
-// makes) and handed to the build under its new hash: it is written to the build's download folder,
-// where the build takes it from before downloading, so the build uses exactly these bytes.
-// GitHub's mirror of x264 is tried when VideoLAN's server does not answer.
+// Upstream (p2r3/convert) pins x264 as code.videolan.org's archive of one commit, by the hash of its
+// bytes. On 2026-12-18 that server stopped handing the archive to automated downloads: the build's
+// own download got other bytes (and the build stopped on the hash), Node's fetch got 406. GitHub's
+// mirror of x264 gives the same archive byte for byte (both are git's archives of that commit). So
+// the archive is fetched here, from VideoLAN or else from the mirror, and handed to the build: it is
+// written to the build's download folder, which the build reads before downloading and checks
+// against the recipe's hash, so the build never downloads x264 itself. Bytes with another hash
+// (should a server make the archive again differently) are used only when they are an archive git
+// made of the pinned commit (git writes the commit id into every archive it makes); the recipe then
+// gets their hash and the URL they came from.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
