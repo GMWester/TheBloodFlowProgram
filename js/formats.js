@@ -65,6 +65,10 @@
     aif: 'audio', aiff: 'audio', ac3: 'audio', eac3: 'audio', dts: 'audio', amr: 'audio', ape: 'audio', wv: 'audio', mka: 'audio',
     mpc: 'audio', ra: 'audio', au: 'audio', caf: 'audio', tta: 'audio', w64: 'audio', ogg: 'video', mid: 'audio'
   };
+  /** Kinds this page reads (pictures, videos, sound): anything else is left to Repair. */
+  var KNOWN_KIND = {};
+  for (var ek in EXT_KIND) KNOWN_KIND[EXT_KIND[ek]] = 1;
+  F.known = function (kind) { return KNOWN_KIND[kind] === 1; };
   F.extOf = function (name) {
     var n = String(name || '').toLowerCase().replace(/\.(bgsi|bgmm|bmproj)\.png$/, '.$1');
     var m = /\.([a-z0-9]+)$/.exec(n);

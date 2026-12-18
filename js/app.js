@@ -5,7 +5,7 @@
  */
 (function (root) {
   'use strict';
-  var F = root.Formats, Md = root.Media, E = root.Engine, Src = root.Source, VERSION = '1.4.0';
+  var F = root.Formats, Md = root.Media, E = root.Engine, Src = root.Source, VERSION = '1.5.0';
   F.VERSION = VERSION;
   var $ = function (id) { return document.getElementById(id); };
   var items = [], seq = 0, busy = false, mobile = false, engineOk = null;
@@ -32,6 +32,7 @@
   // ------------------------------------------------------------------ what an item is
   /** Videos, sound and moving GIF/APNG/WebP go to FFmpeg whole; everything else as pixels. */
   function isMedia(it) {
+    if (it.other) return false;
     if (it.kind === 'video' || it.kind === 'audio') return true;
     return !!it.animated;
   }
@@ -109,7 +110,7 @@
     var f = fmt(), box = $('f-media'), mo = Md ? Md.commonValues(opts.mo) : {};
     box.textContent = '';
     if (!Md) return;
-    var anyVideo = items.some(isMedia), anyStill = items.some(function (it) { return !isMedia(it); });
+    var anyVideo = items.some(isMedia), anyStill = items.some(function (it) { return !it.other && !isMedia(it); });
     var sel = function (key, label) {
       var C = Md.COMMON[key], fl = el('label', 'field'), s = document.createElement('select');
       fl.appendChild(el('span', '', label || C.label));
@@ -237,7 +238,7 @@
 
   // ------------------------------------------------------------------ the list
   /** Still to do: no result for the current options (and, repairing, not found to be fine). */
-  function todo(it) { return !it.out && !(repairing() && it.fine === key()); }
+  function todo(it) { return !it.out && !(repairing() && it.fine === key()) && (repairing() || !it.other); }
   function buttons() {
     $('empty').hidden = items.length > 0;
     $('btn-go').disabled = busy || !items.some(todo);
@@ -249,6 +250,7 @@
     return baseName(it.name) + '.' + (f.id === 'bgsi' && mobile ? 'bgsi.png' : f.id === 'frames' ? 'frames.zip' : f.ext);
   }
   function metaOf(it) {
+    if (it.other) return [(it.look && it.look.label) || it.other.label, kb(it.size)].join(' · ');
     var i = it.info, parts = [(it.kind === 'unknown' ? (F.extOf(it.name) || '?') : it.animated ? it.kind + ' animation' : it.kind).toUpperCase()];
     if (i && i.video && !i.video.cover) parts.push(i.video.width + ' × ' + i.video.height);
     else if (it.dims) parts.push(it.dims);
@@ -262,16 +264,20 @@
     var li = it.li;
     li.textContent = '';
     var th = el('div', 'thumb');
-    if (it.thumb) th.appendChild(it.thumb); else th.appendChild(icon(it.kind === 'video' ? 'film' : it.kind === 'audio' ? 'sound' : 'pic'));
+    if (it.thumb) th.appendChild(it.thumb); else th.appendChild(icon(it.other ? 'file' : it.kind === 'video' ? 'film' : it.kind === 'audio' ? 'sound' : 'pic'));
     var info = el('div', 'info');
     info.appendChild(el('div', 'iname', it.name));
     info.appendChild(el('div', 'meta', metaOf(it)));
     if (it.progress !== undefined) { var p = el('progress'); p.max = 1; if (it.progress >= 0) p.value = it.progress; info.appendChild(p); }
     // a quick look at files that seem damaged (Repair mode, and in Convert mode when reading failed)
-    if (it.look && it.look.verdict === 'damaged' && !it.out && (repairing() || it.error || it.readError)) {
+    if (it.look && it.look.verdict === 'warning' && !it.out) {
+      info.appendChild(el('div', 'look', it.look.problems.join(' ')));
+    } else if (it.look && it.look.verdict === 'damaged' && !it.out && (repairing() || it.error || it.readError)) {
       info.appendChild(el('div', 'look', 'Looks damaged: ' + it.look.problems.join('; ')));
     } else if (it.look && it.look.verdict === 'ok' && repairing() && !it.out && !it.error && !it.state) {
-      info.appendChild(el('div', 'look ok', opts.repair.deep !== false ? 'Its structure is fine; Repair also checks every frame' : 'No damage found in its structure'));
+      info.appendChild(el('div', 'look ok', it.look.note || (opts.repair.deep !== false ? 'Its structure is fine; Repair also checks every frame' : 'No damage found in its structure')));
+    } else if (it.look && it.look.verdict === 'unknown' && repairing() && !it.out && !it.error && !it.state) {
+      info.appendChild(el('div', 'look', it.look.note || 'What kind of file this is could not be recognised'));
     }
     var unread = it.readError && !it.out && !it.error && !it.state && !(it.look && it.look.verdict === 'damaged');
     var res = el('div', 'result' + (it.error || unread ? ' bad' : it.out ? ' ok' : ''));
@@ -280,6 +286,7 @@
     else if (it.out && it.out.fmt === 'repair') res.textContent = '→ ' + it.out.name + ' · ' + kb(it.out.size) + (it.out.replaced ? ' · replaced the damaged file' : '') + (it.out.check ? ' · ' + it.out.check : '');
     else if (it.out) res.textContent = '→ ' + it.out.name + ' · ' + kb(it.out.size) + ' (' + Math.round(it.out.size / Math.max(1, it.size) * 100) + '% of the original)' + (it.out.check || '');
     else if (it.state) res.textContent = it.state;
+    else if (it.other && !repairing()) res.textContent = 'Only Repair works on this kind of file';
     info.appendChild(res);
     if (it.out && it.out.fmt === 'repair') {
       var det = el('ul', 'details');
@@ -337,6 +344,7 @@
     return it.layout.then(function (lay) { return i instanceof Uint8Array ? { bmmf: lay, blob: new Blob([i]) } : Object.assign({ bmmf: lay }, i); });
   }
   function makeThumb(it) {
+    if (it.other) return;
     thumbQueue = thumbQueue.then(function () {
       if (it.kind === 'video' || it.kind === 'audio' || it.animated) {
         if (!E) throw new Error('FFmpeg is missing');
@@ -375,6 +383,7 @@
     var it = { id: ++seq, name: src.name, src: src, size: src.size, doc: src.doc || null, li: el('li', 'item') };
     it.kind = F.kindOf(head, src.name);
     it.bmmf = !!(root.BMMF && root.BMMF.sniff(head));
+    it.other = it.bmmf ? null : otherOf(head, src.name, it.kind);
     it.animated = (it.kind === 'gif' || it.kind === 'png' || it.kind === 'webp') && F.animated(whole || head, it.kind);
     items.push(it);
     $('list').appendChild(it.li);
@@ -384,6 +393,27 @@
     showOptions();
     if (repairing()) lookAt(it);
     return it;
+  }
+  /**
+   * Files that are not pictures, videos or sound this page reads: documents, archives, programs,
+   * text … (only Repair works on them). Other pictures (TIFF, PSD …) stay pictures when they can
+   * be read here.
+   */
+  function otherOf(head, name, kind) {
+    var id = Rp && Rp.identify ? Rp.identify(head, name) : null;
+    if (id && !id.media && id.group !== 'picture') return id;
+    if (F.known(kind)) return null;
+    if (id && !id.media) return id;
+    var e = F.extOf(name);
+    return { kind: 'unknown', label: e ? '.' + e + ' file' : 'file', group: 'other', media: false };
+  }
+  /** Only files Convert cannot use in the list: Repair is the one thing to do with them. */
+  function maybeRepair() {
+    if (repairing() || !items.length || !items.every(function (it) { return it.other; })) return;
+    opts.task = 'repair';
+    saveOptions();
+    lookAll();
+    status('Switched to Repair: only pictures, videos and sound can be converted');
   }
   /** Bytes already in memory (tests, and files handed over whole). */
   function add(name, bytes, doc) {
@@ -401,12 +431,12 @@
   function addDocs(docs) {
     return (docs || []).reduce(function (p, d) {
       return p.then(function () { return addSource(Src.ofDoc(d)); }).catch(function (e) { toast('Could not read ' + d.name + ': ' + (e.message || e), true); });
-    }, Promise.resolve()).then(function () { status(items.length + ' file' + (items.length === 1 ? '' : 's')); });
+    }, Promise.resolve()).then(function () { status(items.length + ' file' + (items.length === 1 ? '' : 's')); maybeRepair(); });
   }
   function addFiles(list) {
     return Array.prototype.reduce.call(list || [], function (p, f) {
       return p.then(function () { return addSource(Src.ofFile(f)); }).catch(function (e) { toast('Could not read ' + f.name + ': ' + (e.message || e), true); });
-    }, Promise.resolve());
+    }, Promise.resolve()).then(maybeRepair);
   }
 
   // ------------------------------------------------------------------ converting
@@ -532,7 +562,12 @@
       draw(it);
       // a file that could not be read before shows what is in it now
       if (it.readError && E && engineOk !== false) refreshFrom(it, r);
-      if (opts.repair.where === 'replace' && it.doc && it.doc.writable && BloodFlow.files.saveTo && !/errors remain/.test(r.check || '')) {
+      // a repaired file of another kind is never written over the damaged one (its name would lie)
+      var sameKind = String(it.name).toLowerCase().slice(-(r.ext.length + 1)) === '.' + String(r.ext).toLowerCase();
+      if (opts.repair.where === 'replace' && !sameKind) {
+        it.out.notes = (it.out.notes || []).concat(['kept as a copy: its kind changed, so it was not written over the damaged file']);
+        draw(it);
+      } else if (opts.repair.where === 'replace' && it.doc && it.doc.writable && BloodFlow.files.saveTo && !/errors remain/.test(r.check || '')) {
         it.state = 'Replacing the damaged file'; draw(it);
         return saveable(r.blob).then(function (data) { return BloodFlow.files.saveTo(it.doc, data); }).then(function () {
           it.out.replaced = true; it.state = ''; draw(it);
@@ -641,7 +676,7 @@
     showOptions();
     buttons();
     $('btn-add').onclick = function () {
-      BloodFlow.files.pick({ accept: ACCEPT, multiple: true, title: repairing() ? 'Files to repair' : 'Pictures, videos and sound to convert' }).then(addDocs).catch(function (e) { toast(e.message || String(e), true); });
+      BloodFlow.files.pick({ accept: repairing() ? ['*/*'] : ACCEPT, multiple: true, title: repairing() ? 'Files to repair' : 'Pictures, videos and sound to convert' }).then(addDocs).catch(function (e) { toast(e.message || String(e), true); });
     };
     $('btn-go').onclick = convertAll;
     $('btn-stop').onclick = stop;

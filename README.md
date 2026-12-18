@@ -43,9 +43,38 @@ Every result is read back to the end before it is offered.
 - **Wrong names** (a WebM called .mp4 comes back as .webm) and files that BloodFlow 1.2.1 on
   Android saved as lists of numbers.
 
+### Repairing any file
+Repair takes every kind of file (in Repair mode the picker offers them all, and BloodFlow's
+*Open in…* offers BloodReEncoder for every file). What a file is comes from its contents, about 100
+kinds, so a wrong name is put right ("it is a PDF document but was named .docx"):
+- **ZIP and everything built on it** (Word, Excel, PowerPoint, OpenDocument, EPUB, APK, JAR, XPS,
+  3MF, comic books …): every entry that survived is kept byte for byte and checked against its
+  CRC-32 (also when its sizes come after its data, and in ZIP64 archives); entries that were
+  damaged or cut off are named; the table of contents is written again. Locked entries are kept as
+  they are, unchecked. When a document's main part is lost the repair says so.
+- **PDF**: a missing or wrong index of objects (a cross-reference table, or a stream for PDFs that
+  pack their objects) is rebuilt from the objects found; a cut-off PDF keeps every complete object
+  and gets a proper end; a lost catalog or page list is made again from the pages found. Damaged
+  compressed parts are named. A locked PDF stays locked.
+- **.gz and .tar** (also .tar.gz): everything up to the damage is kept as a proper file; a .tar
+  keeps its complete files byte for byte and gets its end marker, a .gz is packed again (a .tar in
+  it is ended properly too).
+- **Text** with zero bytes from a crash (at the end of a file that was being saved, or in the middle
+  of a log): the zeros are taken off; UTF-16 keeps the zeros of its characters.
+- **Every other kind** (7z, RAR, SQLite, programs, fonts, ISO images, Photoshop, camera RAW, MIDI …)
+  is identified and checked where a cheap check exists (cut off, header damaged), then left alone:
+  Repair says plainly that the kind can be checked but not repaired.
+
+Safety: a file's own kind is found before anything looks inside it for a picture or a video, so a
+PDF, ZIP or camera RAW with a picture inside is never "repaired" into that picture. A program named
+as something else (an .exe named .pdf) is not renamed: Repair warns that this is a common trick of
+harmful software. A web page or a short message saved instead of a download is explained as a
+failed download, with its title or first line.
+
 Repaired files are kept in the list to save one by one or all in one .zip, or, if you choose
-*Replace the damaged files*, written over the originals once they read back without errors.
-Protected (DRM) files are left alone.
+*Replace the damaged files*, written over the originals once they read back without errors (a
+repaired file of another kind is kept as a copy instead: its name would be wrong). Protected (DRM)
+files are left alone.
 
 ## What it reads
 Pictures: PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, ICNS, SVG, TIFF (also JPEG-compressed), TGA, PSD,
@@ -111,8 +140,15 @@ by this module itself. Everything runs in background workers, so the module keep
 BloodReEncoder was called BloodImageryConvert (1.2) and, before that, BloodConvert (1.0–1.1); the
 name BloodConvert now belongs to the universal converter based on p2r3/convert.
 
-Tests: `node --test 'tests/*.test.mjs'` (Node 20+, with `ffmpeg`, `ffprobe` and Python's Pillow
-installed; they damage files on purpose and check the repairs with them and the module's FFmpeg).
+Repairing any other file is done in plain scripts: `js/repair-kinds.js` (what a file is, and the
+cheap checks), `js/repair-zip.js`, `js/repair-pdf.js`, `js/repair-archives.js` (.gz, .tar),
+`js/repair-text.js`, and `js/flate.js` (a streaming inflate that says where a deflate stream ends,
+on top of fflate); `js/repair.js` sends each file to the right one.
+
+Tests: `node --test 'tests/*.test.mjs'` (Node 20+, with `ffmpeg`, `ffprobe`, Python (with Pillow),
+`zip`/`unzip`, `gzip`, `tar` and poppler's `pdfinfo`/`pdftotext` installed; LibreOffice is used
+when it is there; they damage files on purpose and check the repairs with them and the module's
+FFmpeg).
 
 Licensed under the GNU GPL v2.0 (see `LICENSE`). Third-party code and its notices are listed in
 `THIRD_PARTY.md`. Developer notes are in the Module catalog of `AI_GUIDE.md` on the `main` branch.

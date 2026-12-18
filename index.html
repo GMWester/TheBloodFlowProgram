@@ -26,6 +26,12 @@
   <script src="js/repair-pictures.js"></script>
   <script src="js/repair-sound.js"></script>
   <script src="js/repair-hidden.js"></script>
+  <script src="js/flate.js"></script>
+  <script src="js/repair-kinds.js"></script>
+  <script src="js/repair-zip.js"></script>
+  <script src="js/repair-archives.js"></script>
+  <script src="js/repair-text.js"></script>
+  <script src="js/repair-pdf.js"></script>
   <script src="js/repair.js"></script>
   <script src="js/app.js" defer></script>
 </head>
@@ -38,6 +44,7 @@
       <symbol id="i-zip" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M11 3v2h2v2h-2v2h2v2h-2v2"/><rect x="10" y="14" width="4" height="4" rx="1"/></symbol>
       <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
       <symbol id="i-pic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5"/><circle cx="9" cy="10" r="2"/><path d="M3 17l5-4 4 3 3-2 6 5"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
       <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M7 4v16M17 4v16M3 8h4M3 12h4M3 16h4M17 8h4M17 12h4M17 16h4"/></symbol>
       <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
@@ -57,8 +64,8 @@
     <section class="list-wrap" id="drop" aria-label="Files">
       <div class="empty" id="empty">
         <svg class="ic big"><use href="#i-pic"/></svg>
-        <p><strong id="empty-title">Add pictures, videos and sound to convert or repair</strong></p>
-        <p class="muted small">Any picture: PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, ICNS, SVG, TIFF, TGA, PSD, QOI, EXR, HDR, PCX, PNM, JPEG XL, JPEG XR, JPEG 2000, DDS, DPX, SGI, FITS and BloodGraphics drawings (.bgsi); HEIC and camera RAW with the system's help. Any video or animation: MP4, MKV, WebM, MOV, AVI, WMV, MPEG, TS, 3GP, OGV, animated GIF, APNG and WebP. Sound: MP3, M4A, FLAC, WAV, Ogg, Opus and more. Broken files of all these kinds can be repaired. Drop them here, open them with BloodReEncoder, or press Add files.</p>
+        <p><strong id="empty-title">Add pictures, videos and sound to convert, or any file to repair</strong></p>
+        <p class="muted small">Any picture: PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, ICNS, SVG, TIFF, TGA, PSD, QOI, EXR, HDR, PCX, PNM, JPEG XL, JPEG XR, JPEG 2000, DDS, DPX, SGI, FITS and BloodGraphics drawings (.bgsi); HEIC and camera RAW with the system's help. Any video or animation: MP4, MKV, WebM, MOV, AVI, WMV, MPEG, TS, 3GP, OGV, animated GIF, APNG and WebP. Sound: MP3, M4A, FLAC, WAV, Ogg, Opus and more. Broken files of all these kinds can be repaired. Repair also takes any other file: ZIP archives and the documents built on them (Word, Excel, PowerPoint, OpenDocument, EPUB …), PDF, .gz, .tar and text files are rebuilt; every other kind is identified and checked. Drop them here, open them with BloodReEncoder, or press Add files.</p>
       </div>
       <ul class="list" id="list"></ul>
     </section>
@@ -68,7 +75,7 @@
         <label><input type="radio" name="task" value="repair"><span>Repair</span></label>
       </div>
       <div id="repair-opts" class="extra" hidden>
-        <p class="muted small">Repair makes broken videos, sound and pictures work again. Each file keeps its format, and everything that survived stays exactly as it was; only damaged pictures or sound are re-encoded.</p>
+        <p class="muted small">Repair makes broken files work again: videos, sound and pictures, ZIP archives and the documents built on them, PDFs, .gz and .tar archives and text files. Each file keeps its format, and everything that survived stays exactly as it was; only damaged pictures or sound are re-encoded. Every other kind of file is identified and checked, never changed.</p>
         <label class="check"><input type="checkbox" id="r-deep" checked> Check every frame of videos and sound</label>
         <p class="muted small sub">Finds damage inside the pictures and sound. Slow for long videos.</p>
         <label class="check"><input type="checkbox" id="r-reencode" checked> Re-encode damaged pictures and sound</label>
