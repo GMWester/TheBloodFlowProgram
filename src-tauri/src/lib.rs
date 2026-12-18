@@ -441,6 +441,7 @@ pub fn run() {
             docs::doc_folder_list,
             docs::doc_folder_scan,
             docs::doc_folder_open,
+            docs::doc_folder_write,
             docs::doc_remember,
             docs::doc_remembered,
             docs::doc_forget,

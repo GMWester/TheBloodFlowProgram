@@ -1,11 +1,11 @@
 The BloodFlow Program: a small app hub. Install it, then add the modules you need from **Library** inside the app.
 
-## What's new in 1.2.7
+## What's new in 1.2.8
 
-- **A window for each file you open (Windows, macOS, Linux):** a file you open from the file manager while BloodFlow is open now gets a BloodFlow window of its own, so what you were doing stays open. A window that shows only BloodFlow's own pages (Home, Library, Settings) is used instead of a new one. Settings › Files › **Open files from other apps in a new window** switches it off. Phones and tablets are unchanged.
+- **Modules can save many files into one folder:** a module that writes several files (the parts of a split file, an unpacked archive) asks once for a folder instead of showing a save dialog for every file, and writes big files piece by piece, so they never have to fit in memory (Windows, macOS, Linux, and Android with "All files" access).
 - **Module updates (in Library):**
-  - **BloodExtractor 1.1:** **Line up** sound and subtitles from other files against a video (a live preview, start and speed, keep the pitch), and choose whether the parts that run past the video are cut or kept. Videos that streaming sites hid behind tiny pictures open with their real tracks.
-  - **BloodReEncoder 1.4.1:** **Repair** takes videos out from behind the tiny pictures streaming sites put in front of them (other players showed only a 1×1 picture), and turns transport streams named .mp4 into real MP4s.
+  - **BloodReEncoder 1.5:** **Repair** takes any file: Word, Excel, PowerPoint, OpenDocument and other ZIP-based files, PDFs, .gz and .tar archives and text files are rebuilt from what survived, and about 70 other kinds are recognised and checked. A program named as a document is warned about, and a web page saved instead of a download is explained.
+  - **BloodExtractor 1.2:** joins split parts (.001, .002 … and ZIP volumes) and opens what is inside them at once, and cuts any file into parts by number or by size.
 
 ## Which file do I download?
 

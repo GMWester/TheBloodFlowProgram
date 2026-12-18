@@ -141,6 +141,7 @@ const handlers = {
   'files.folderList': (m, p) => invoke('doc_folder_list', { token: String(p.token), path: p.path || null }),
   'files.folderScan': (m, p) => invoke('doc_folder_scan', { token: String(p.token), kinds: p.kinds || [], limit: p.limit || null }),
   'files.folderOpen': (m, p) => invoke('doc_folder_open', { token: String(p.token), path: String(p.path || '') }),
+  'files.folderWrite': (m, p) => sendBytes('doc_folder_write', p.data, { 'x-bf-token': String(p.token), 'x-bf-path': encodeURIComponent(String(p.path || '')), 'x-bf-append': p.append ? '1' : '0' }),
   'files.remember': (m, p) => invoke('doc_remember', { id: m.id, token: String(p.token) }),
   'files.remembered': (m) => invoke('doc_remembered', { id: m.id }),
   'files.forget': (m, p) => invoke('doc_forget', { id: m.id, token: String(p.token) }),
