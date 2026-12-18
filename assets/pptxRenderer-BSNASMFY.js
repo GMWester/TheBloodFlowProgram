@@ -1,4 +1,4 @@
-import{a as e,r as t}from"./rolldown-runtime-B4ChEc_i.js";import{t as n}from"./jszip.min-4QrshGKK.js";import{t as r}from"./typeof-B5XbjTb1.js";import{a as i}from"./browser-CpihgoBO.js";import{n as a}from"./Formats-BZ3n_K8e.js";import{t as o}from"./common-C24tXrBg.js";import{n as s}from"./Settings-Cd9omTUz.js";
+import{a as e,r as t}from"./rolldown-runtime-B4ChEc_i.js";import{t as n}from"./jszip.min-4QrshGKK.js";import{t as r}from"./typeof-B5XbjTb1.js";import{o as i}from"./browser-DOvZqKjs.js";import{n as a}from"./Formats-BZ3n_K8e.js";import{t as o}from"./common-C24tXrBg.js";import{n as s}from"./Settings-Cd9omTUz.js";
 /*! *****************************************************************************
 Copyright (c) Microsoft Corporation.
 

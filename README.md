@@ -17,7 +17,7 @@ running inside BloodFlow.
 every day. When it changed, the job builds it, wraps it for BloodFlow and publishes a new BloodConvert
 version, so the Library offers the update (or installs it, with automatic module updates).
 
-This build: version 2.0.2, from p2r3/convert commit [`e74a00f`](https://github.com/p2r3/convert/commit/e74a00f3a3a1f698f70d28d13e78f8e37eb635fd) (2026-12-14).
+This build: version 2.0.3, from p2r3/convert commit [`ba51ee9`](https://github.com/p2r3/convert/commit/ba51ee92515916834b564b3cf3c6f14dc450fdf9) (2026-12-17).
 
 ## Differences from convert.to.it
 
@@ -31,6 +31,15 @@ WebAssembly threads only run in isolated pages, so:
   x265 (HEVC encoding; it cannot run without threads) and opencore-amr and vo-amrwbenc (AMR encoding;
   their Apache licence would make FFmpeg GPL-3.0). HEVC and AMR files can still be read.
 - **clang** (C/C++ to programs, 137 MB) is not included.
+
+Added for BloodFlow:
+
+- **Several videos or sounds at once** become one file each (upstream joins them into one).
+- **Blood Media Multi Files (.bmmf)**, BloodFlow's own format for videos and sound (made by
+  BloodExtractor, BloodMedia and BloodReEncoder), convert to and from every video and sound format:
+  a handler turns a .bmmf into the Matroska stream it holds and Matroska into a .bmmf, without
+  decoding anything (`src/handlers/bmmf.ts`, with BloodExtractor's GPL-2.0-only `ebml.js`, `xz.js`
+  and `bmmf.js`).
 
 Everything else is the upstream converter, unchanged except for the bridge (`bloodflow-bridge.js`,
 `bloodflow-theme.css`) that saves results, takes opened files and uses BloodFlow's colours. The scripts
