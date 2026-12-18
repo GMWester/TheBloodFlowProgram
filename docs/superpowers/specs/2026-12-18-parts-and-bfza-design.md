@@ -115,6 +115,21 @@ uses the same naming. ZIP-style volumes (`.z01`) only work for ZIPs; they are jo
     those names are listed, and the user is asked before they are replaced.
   - **Older apps:** one save dialog per part, one part in memory at a time.
 
+### Amendment (the user, during step 1): where parts and joined files go
+
+- **A setting:** **Save to**, in BloodExtractor's header, sets one folder for parts and joined
+  files.
+  - On computers it is remembered between runs with `files.remember`, and found again with
+    `files.remembered` by its path.
+  - With a folder set, saving asks nothing (apart from replacing files that are already there).
+  - **Ask each time** clears it.
+  - Where the app cannot write into folders (older apps, iOS), the setting explains why, and
+    saving keeps one dialog per file.
+- **Cut files:** when parts are written into a folder (the setting's, or one picked for this cut),
+  they go into a subfolder named after the file: `<name> parts/<name>.001 …`. Existing files in
+  that subfolder are asked about before they are replaced.
+- **Joined files** go straight into the folder.
+
 ## Step 2: .bfza and BloodZip
 
 ### The format, version 1
