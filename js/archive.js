@@ -63,25 +63,34 @@
   // ------------------------------------------------------------------ ZIP
   var ZIP_METHODS = { 0: 'stored', 8: 'deflate', 9: 'deflate64', 12: 'bzip2', 14: 'LZMA', 93: 'zstd', 95: 'xz', 98: 'PPMd', 99: 'AES' };
   function zip(rd, opts) {
+    // ZIP volumes (.z01 … .zip read as one): every offset counts from the start of its volume
+    var disks = opts.disks || null, cdDisk = 0;
+    function at(disk, off) {
+      if (!disks) return off;
+      if (disks[disk] === undefined) throw new Error('Volume ' + (disk + 1) + ' of this ZIP is missing');
+      return disks[disk] + off;
+    }
     var tailLen = Math.min(rd.size, 65557 + 20);
     return rd.read(rd.size - tailLen, rd.size).then(function (t) {
       var e = -1;
       for (var i = t.length - 22; i >= 0; i--) if (t[i] === 0x50 && t[i + 1] === 0x4b && t[i + 2] === 5 && t[i + 3] === 6) { e = i; break; }
       if (e < 0) throw new Error('The end of this ZIP is missing (cut off?)');
       var count = le16(t, e + 10), cdSize = le32(t, e + 12), cdOff = le32(t, e + 16), base = rd.size - tailLen;
+      cdDisk = le16(t, e + 6);
       // ZIP64: the locator in front of the end record points to the real numbers
       var loc = e - 20;
       var z64 = loc >= 0 && t[loc] === 0x50 && t[loc + 1] === 0x4b && t[loc + 2] === 6 && t[loc + 3] === 7 ? le64(t, loc + 8) : -1;
-      return (z64 >= 0 ? rd.read(z64, z64 + 56).then(function (r) { count = le64(r, 32); cdSize = le64(r, 40); cdOff = le64(r, 48); }) : Promise.resolve()).then(function () {
+      var z64At = z64 >= 0 ? at(le32(t, loc + 4), z64) : -1;
+      return (z64At >= 0 ? rd.read(z64At, z64At + 56).then(function (r) { count = le64(r, 32); cdSize = le64(r, 40); cdOff = le64(r, 48); cdDisk = le32(r, 20); }) : Promise.resolve()).then(function () {
         // data in front of the ZIP (self-extracting archives) moves every offset
-        var shift = (z64 >= 0 ? 0 : base + e - cdSize - cdOff);
+        var shift = disks ? at(cdDisk, 0) : (z64 >= 0 ? 0 : base + e - cdSize - cdOff);
         if (shift < 0) shift = 0;
         return rd.read(cdOff + shift, cdOff + shift + cdSize).then(function (cd) {
           var list = [], p = 0;
           for (var k = 0; k < count && p + 46 <= cd.length; k++) {
             if (le32(cd, p) !== 0x02014b50) break;
             var flags = le16(cd, p + 8), method = le16(cd, p + 10), dt = le16(cd, p + 12), dd = le16(cd, p + 14);
-            var packedSize = le32(cd, p + 20), size = le32(cd, p + 24), nl = le16(cd, p + 28), xl = le16(cd, p + 30), cl = le16(cd, p + 32), local = le32(cd, p + 42);
+            var packedSize = le32(cd, p + 20), size = le32(cd, p + 24), nl = le16(cd, p + 28), xl = le16(cd, p + 30), cl = le16(cd, p + 32), local = le32(cd, p + 42), disk = le16(cd, p + 34);
             var nameB = cd.subarray(p + 46, p + 46 + nl), x = cd.subarray(p + 46 + nl, p + 46 + nl + xl);
             var path = flags & 0x800 ? utf8(nameB) : (/^[\x00-\x7f]*$/.test(latin(nameB)) ? latin(nameB) : utf8(nameB));
             // ZIP64 extra field: the sizes and offset that did not fit
@@ -91,11 +100,12 @@
                 if (size === 0xffffffff) { size = le64(x, r); r += 8; }
                 if (packedSize === 0xffffffff) { packedSize = le64(x, r); r += 8; }
                 if (local === 0xffffffff) { local = le64(x, r); r += 8; }
+                if (disk === 0xffff) { disk = le32(x, r); r += 4; }
               } else if (id === 0x7075 && x[r] === 1) path = utf8(x.subarray(r + 5, q + 4 + ln));
               q += 4 + ln;
             }
             var time = new Date(1980 + (dd >> 9), ((dd >> 5) & 15) - 1, dd & 31, dt >> 11, (dt >> 5) & 63, (dt & 31) * 2).getTime();
-            var en = { path: path, size: size, packed: packedSize, method: method, time: time, dir: /\/$/.test(path), local: local + shift, flags: flags };
+            var en = { path: path, size: size, packed: packedSize, method: method, time: time, dir: /\/$/.test(path), local: disks ? at(disk, local) : local + shift, flags: flags };
             if (flags & 1) en.note = 'protected by a password';
             else if (!/^(0|8|14|93|95)$/.test(String(method))) en.note = (ZIP_METHODS[method] || 'method ' + method) + ' compression cannot be read here';
             list.push(en);

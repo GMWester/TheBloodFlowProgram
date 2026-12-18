@@ -52,9 +52,14 @@ async function sources(files) {
   for (const [name, f] of Object.entries(files || {})) {
     if (f instanceof Uint8Array) out[name] = f;
     else if (f && f.bmmf) {
-      const src = await sources({ s: f.blob ? { blob: f.blob } : { url: f.url, size: f.size } });
+      const src = await sources({ s: f.parts ? { parts: f.parts } : f.blob ? { blob: f.blob } : { url: f.url, size: f.size } });
       const view = self.BMMF.view(f.bmmf, (a, b) => src.s.read(a, b));
       out[name] = { size: view.size, read: (a, b) => view.readSync(a, b) };
+    }
+    else if (f && f.parts) {
+      // a file cut into parts: each part as a source, read in order as one
+      const each = await sources(Object.fromEntries(f.parts.map((p, i) => ['p' + i, p])));
+      out[name] = LazyFile.partsSource(f.parts.map((p, i) => each['p' + i]));
     }
     else if (f && f.blob) out[name] = LazyFile.blobSource(f.blob);
     else if (f && f.url) {
