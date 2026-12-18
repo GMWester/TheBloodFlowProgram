@@ -29,6 +29,11 @@ export function isRunning(id) {
   return current?.id === id;
 }
 
+/** The module on screen in this window, or null. */
+export function runningId() {
+  return current?.id || null;
+}
+
 export function openModule(root, id, { palette }) {
   const m = installedById(id);
   if (!m) {

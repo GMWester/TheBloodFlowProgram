@@ -53,8 +53,9 @@
  *                                     -> doc, or null when the user cancelled
  *   BloodFlow.files.saveTo(doc, data) overwrite a document opened or saved before
  *   BloodFlow.files.onOpen(fn)        fn([doc]) for files opened with BloodFlow (double-click,
- *                                     Open with, Share) or sent by another module. Files that
- *                                     arrived before the module started are delivered too.
+ *                                     Open with, Share), sent by another module, or dropped on
+ *                                     the module from the file manager (computers, app 1.2.8+).
+ *                                     Files that arrived before the module started are delivered too.
  *   BloodFlow.files.openWith(doc, { module, role: 'viewer'|'editor' }) hand a document to
  *                                     another module (or the best one for its type)
  *   BloodFlow.files.handlers(doc)     -> [{ id, name, role }] modules that open it
