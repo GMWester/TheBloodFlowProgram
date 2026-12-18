@@ -15,7 +15,7 @@ export const DEFAULT_SETTINGS = {
   appIcon: 'dark',
   // files.register: tell Windows/Linux which files BloodFlow opens (null = default: yes,
   // except portable copies); files.defaults: extension -> module id that opens it
-  files: { register: null, defaults: {} },
+  files: { register: null, defaults: {}, newWindow: true },
 };
 
 function merge(base, over) {
@@ -58,11 +58,36 @@ export async function loadSettings() {
   return state.settings;
 }
 
-let saveTimer = null;
+let saveTimer = null, sent = null;
+/** JSON with every object's keys sorted: the backend sends settings back with its own key order. */
+function canon(v) {
+  if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
 export function saveSettings() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => invoke('settings_save', { settings: state.settings }).catch(console.error), 150);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    sent = canon(state.settings);
+    invoke('settings_save', { settings: state.settings }).catch(console.error);
+  }, 150);
   notify('settings');
+}
+/**
+ * Settings another window saved (computers can have several BloodFlow windows): taken over, not
+ * saved again, so no window writes back an older copy. The same object is kept (open views hold
+ * it). Returns whether anything changed here.
+ */
+export function adoptSettings(saved) {
+  if (!saved || typeof saved !== 'object' || saveTimer) return false;
+  const json = canon(saved);
+  if (json === sent || json === canon(state.settings)) return false;
+  const next = merge(structuredClone(DEFAULT_SETTINGS), saved);
+  for (const k of Object.keys(state.settings)) if (!(k in next)) delete state.settings[k];
+  Object.assign(state.settings, next);
+  notify('settings');
+  return true;
 }
 
 export async function refreshInstalled() {

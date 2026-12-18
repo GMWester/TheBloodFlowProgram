@@ -165,6 +165,11 @@ function filesSection() {
   const draw = async () => {
     const st = await invoke('filetypes_status').catch(() => null);
     const rows = [];
+    if (!state.info.mobile) {
+      rows.push(toggle('Open files from other apps in a new window',
+        'A file you open from the file manager while BloodFlow is open gets a window of its own (a window showing only BloodFlow\'s own pages is used instead). Off: it opens in the main window.',
+        s.files?.newWindow !== false, (v) => { s.files.newWindow = v; saveSettings(); }));
+    }
     if (st?.supported) {
       const on = s.files?.register ?? !state.info.portable;
       rows.push(toggle('Let BloodFlow open files from the file manager',

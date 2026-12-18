@@ -2,7 +2,7 @@ import { remote } from 'webdriverio';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 // End-to-end test of BloodFlow's windows on Linux (WebKitGTK) through tauri-driver: files opened
 // from outside while BloodFlow runs get a window of their own (an idle window is used instead),
 // the setting keeps them in the same window, and windows follow each other's settings.
@@ -30,8 +30,6 @@ async function openOutside(...names) {
   await new Promise((r) => { p.on('exit', r); setTimeout(r, 8000); });
   await sleep(2500);
 }
-/** The windows' native titles (X11). */
-const titles = () => { try { return execFileSync('xwininfo', ['-root', '-tree'], { encoding: 'utf8', env: process.env }); } catch { return ''; } };
 
 const b = await remote({
   hostname: '127.0.0.1', port: 4444, logLevel: 'error',
@@ -79,7 +77,9 @@ try {
   const w2 = (await b.getWindowHandles()).find((h) => h !== main);
   if (w2) {
     check('the new window shows b.bftest', await shows(w2, 'b.bftest'));
-    check('the new window is titled after the file', titles().includes('b.bftest — The BloodFlow Program'));
+    await b.switchToWindow(w2);
+    const title = await b.executeAsync((done) => window.__TAURI__.window.getCurrentWindow().title().then(done, (e) => done('error: ' + e)));
+    check('the new window is titled after the file', title === 'b.bftest — The BloodFlow Program', title);
     check('main still shows only a.bftest', await shows(main, 'a.bftest') && !(await got()).includes('b.bftest'));
 
     // window 2 back on Home (idle): the next file goes there, no new window
@@ -131,6 +131,9 @@ try {
   // the main window closed: BloodFlow keeps running and files still open
   await b.switchToWindow(main);
   await b.execute(() => { location.hash = '#/run/bloodtestfiles'; });
+  // WebDriver's close only closes the page (the app still lists the window, which a real close
+  // destroys): let the window's report that it runs a module arrive first
+  await sleep(1500);
   await b.closeWindow();
   await sleep(1500);
   const left = await b.getWindowHandles();
@@ -140,7 +143,9 @@ try {
     await openOutside('g.bftest');
     let found = false;
     for (const h of await b.getWindowHandles()) if (!found && await shows(h, 'g.bftest')) found = true;
-    check('with the main window closed, a file still opens', found);
+    const seen = [];
+    if (!found) for (const h of await b.getWindowHandles()) { await b.switchToWindow(h); seen.push((await b.execute(() => location.hash)) + ' ' + JSON.stringify(await got())); }
+    check('with the main window closed, a file still opens', found, seen.join(' | '));
   }
 } catch (e) {
   results.push('ERROR ' + (e && e.message || e));

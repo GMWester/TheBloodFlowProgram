@@ -1,6 +1,6 @@
 // The BloodFlow Program — UI entry point.
 import { invoke, listen, inTauri } from './api.js';
-import { state, subscribe, loadSettings, refreshInstalled, refreshRegistry, refreshShortcuts, updatesAvailable, navMode, paletteOf } from './state.js';
+import { state, subscribe, loadSettings, adoptSettings, refreshInstalled, refreshRegistry, refreshShortcuts, updatesAvailable, navMode, paletteOf } from './state.js';
 import { applyPalette, onSystemSchemeChange } from './theme.js';
 import { refreshThemes, setLayout } from './bridge.js';
 import { renderModules, releaseBoard, restyleBoard } from './views/modules.js';
@@ -117,6 +117,13 @@ async function boot() {
   window.addEventListener('hashchange', render);
   drawChrome();
   render();
+  // Computers: files from outside go to an idle window or a new one (src-tauri/src/windows.rs), so
+  // every window says whether it runs a module; and it follows what the other windows change.
+  const reportBusy = () => invoke('window_busy', { busy: route().name === 'run' }).catch(() => {});
+  reportBusy();
+  window.addEventListener('hashchange', reportBusy);
+  window.addEventListener('focus', () => { refreshInstalled().catch(() => {}); });
+  await listen('settings-changed', (s) => { if (adoptSettings(s)) { applyTheme(); applyNav(); drawChrome(); } });
 
   await listen('module-progress', (p) => {
     if (state.progress[p.id]) { state.progress[p.id] = p; if (route().name === 'library') render(); }
