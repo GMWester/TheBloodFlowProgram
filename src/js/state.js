@@ -90,6 +90,19 @@ export function adoptSettings(saved) {
   return true;
 }
 
+/**
+ * The installed modules again (another window may have installed, updated or removed one), telling
+ * the views only when the list changed: redrawing a page loses what is being typed in it.
+ */
+export async function refreshInstalledIfChanged() {
+  const list = await invoke('modules_installed');
+  const key = (l) => JSON.stringify((l || []).map((m) => [m.id, m.version]));
+  if (key(list) === key(state.installed)) return false;
+  state.installed = list;
+  notify('installed');
+  return true;
+}
+
 export async function refreshInstalled() {
   state.installed = await invoke('modules_installed');
   notify('installed');
