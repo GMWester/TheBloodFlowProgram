@@ -77,6 +77,7 @@
       if (e < 0) throw new Error('The end of this ZIP is missing (cut off?)');
       var count = le16(t, e + 10), cdSize = le32(t, e + 12), cdOff = le32(t, e + 16), base = rd.size - tailLen;
       cdDisk = le16(t, e + 6);
+      if (!disks && le16(t, e + 4) > 0) throw new Error('This is the last volume of a split ZIP (.z01 … .zip): add the other volumes');
       // ZIP64: the locator in front of the end record points to the real numbers
       var loc = e - 20;
       var z64 = loc >= 0 && t[loc] === 0x50 && t[loc + 1] === 0x4b && t[loc + 2] === 6 && t[loc + 3] === 7 ? le64(t, loc + 8) : -1;

@@ -65,7 +65,14 @@
       list = list.filter(function (e) { if (seen[e.n]) return false; seen[e.n] = 1; return true; });
       var max = list.length ? list[list.length - 1].n : 0;
       if (numbered[key]) {
-        for (var n = 1; n < max; n++) if (!seen[n]) missing.push('part ' + n);
+        // gaps as ranges, however long ("parts 1–2023", "part 5")
+        for (var n = 1; n < max; n++) {
+          if (seen[n]) continue;
+          var e = n;
+          while (e + 1 < max && !seen[e + 1]) e++;
+          missing.push(e > n ? 'parts ' + n + '–' + e : 'part ' + n);
+          n = e;
+        }
         if (list.length === 1 && list[0].n === 1) missing.push('the other parts');
         sets.push(flags({ name: g.base, kind: 'numbered', parts: list.map(function (e) { return e.item; }), missing: missing, complete: !missing.length }));
         return;

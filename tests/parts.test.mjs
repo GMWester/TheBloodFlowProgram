@@ -56,6 +56,11 @@ test('group recognises ZIP volumes', () => {
   assert.equal(P.group([it('plain.zip', 10)]).sets.length, 0);
 });
 
+test('gaps are said as ranges, however long', () => {
+  assert.deepEqual(P.group([it('photo.2024', 5)]).sets[0].missing, ['parts 1–2023']);
+  assert.deepEqual(P.group([it('s.001', 5), it('s.004', 5), it('s.006', 1)]).sets[0].missing, ['parts 2–3', 'part 5']);
+});
+
 test('uneven parts and a last part as big as the others are flagged', () => {
   assert.equal(P.group([it('u.001', 10), it('u.002', 9), it('u.003', 4)]).sets[0].uneven, true);
   assert.equal(P.group([it('f.001', 10), it('f.002', 10), it('f.003', 10)]).sets[0].lastFull, true);

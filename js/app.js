@@ -155,7 +155,7 @@
   function kindOnly(f) {
     if (f.kind === 'parts') {
       var m = f.set.missing;
-      return 'Part' + (f.set.parts.length > 1 ? 's ' : ' ') + 'of ' + f.name + ' · ' + m.join(', ') + (m.length === 1 && !/^the other/.test(m[0]) ? ' is missing' : ' are missing');
+      return 'Part' + (f.set.parts.length > 1 ? 's ' : ' ') + 'of ' + f.name + ' · ' + m.join(', ') + (m.length === 1 && !/^(the other|parts )/.test(m[0]) ? ' is missing' : ' are missing');
     }
     if (f.kind === 'whole') return f.wholeKind + ' · ' + kb(f.size);
     if (f.kind === 'plain') return (extOf(f.name).toUpperCase() || 'File') + ' · ' + kb(f.size);
@@ -461,7 +461,9 @@
     $('cut-count').disabled = !byCount;
     $('cut-size').disabled = byCount;
     $('cut-own-row').hidden = byCount || $('cut-size').value !== 'own';
-    try { var p = Pt.plan(cutFile.size, cutChoice()); t = p.text; ok = p.count > 1; } catch (e) { t = e.message; }
+    var n = +$('cut-count').value;
+    if (byCount && !(n >= 2 && n <= 999 && n === Math.floor(n))) t = 'Choose between 2 and 999 parts';
+    else try { var p = Pt.plan(cutFile.size, cutChoice()); t = p.text; ok = p.count > 1; } catch (e) { t = e.message; }
     $('cut-text').textContent = t;
     $('cut-go').disabled = !ok;
   }
@@ -474,6 +476,7 @@
   /** The file saved as parts name.001, .002 … (each read and written 8 MB at a time). */
   function cut() {
     var f = cutFile, plan;
+    if ($('cut-go').disabled) return;
     try { plan = Pt.plan(f.size, cutChoice()); } catch (e) { toast(e.message, true); return; }
     if (plan.count < 2) return;
     $('cut').close();

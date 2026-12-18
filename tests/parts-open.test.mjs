@@ -45,6 +45,14 @@ test('ZIP volumes open with their volumes as disks', async () => {
   for (const e of a.entries) assert.deepEqual(await a.read(e), want[e.path], e.path);
 });
 
+test('the last volume of a split ZIP opened alone asks for the others', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bx-last-'));
+  writeFileSync(join(dir, 'a.bin'), noise(200000, 3));
+  execFileSync('zip', ['-q', '-s', '64k', 'v.zip', 'a.bin'], { cwd: dir });
+  const last = S.ofBytes('v.zip', new Uint8Array(readFileSync(join(dir, 'v.zip'))));
+  await assert.rejects(A.open(readerOf(last), { name: 'v.zip' }), /the last volume of a split ZIP \(\.z01 … \.zip\): add the other volumes/);
+});
+
 test('a TAR in parts opens', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bx-tar-'));
   writeFileSync(join(dir, 'x.bin'), noise(70000, 5));
