@@ -73,6 +73,7 @@ src-tauri/                  Rust backend
   src/modules.rs            manifest, registry, download/install/update/remove, module storage
   src/protocol.rs           bfmod:// protocol that serves module files and the SDK
   src/widgets.rs            desktop widget windows, Android widget bridge, navigation helpers
+  src/windows.rs            computers: which window files from outside open in (an idle one or a new window-<n>)
   src/shortcuts.rs          desktop / start-menu / home-screen shortcuts per platform
   src/update.rs             app self-update (Tauri updater) and GitHub-release checks
   src/paths.rs              data folders and portable mode
@@ -192,6 +193,20 @@ defaults (HKCU) where Windows has no protected UserChoice, then the Default Apps
 (`ms-settings:defaultapps?registeredAppUser=BloodFlow`) for the protected ones; macOS with Launch Services
 (`LSSetDefaultRoleHandlerForContentType`, all roles, for the type of each extension). Android has no such API: **Check
 all** reads the current default per kind (`default_app`) and opens the settings page of the app that has it.
+*App 1.2.7:* **a window for each file from outside (computers).** Files opened from outside while BloodFlow runs (a
+second launch with paths, through single-instance; macOS `RunEvent::Opened`) go through `docs::open_from_os` →
+`windows::target_for_files`: the main window when no BloodFlow window is open or Settings › Files › "Open files from
+other apps in a new window" (`files.newWindow`, on by default) is off; else the window in front if it is idle, or another
+idle one (windows report `window_busy` on every route change: busy = a module runs), else a new `window-<n>`
+(`windows::open_window`: the main window's `window_builder`, 32 px below and right of the window in front, titled
+"<file> — The BloodFlow Program"). Opened files are queued per window label (`DocStore::take_opened(label, page)`: a
+reloaded page of the same window gets them again for 30 s, another window never) and `docs-opened` goes to that window
+only. "Open in…" between modules stays in its window. Module launches (`--module`, shortcuts) and desktop widget routes go
+to the main window only (`launch::for_window`). Windows take over settings another window saved (`adoptSettings` on
+`settings-changed`: compared with sorted keys, since serde_json sends them back sorted; the same object is kept, open views
+hold it) and refresh the installed modules on focus. Capability `default.json` covers `window-*`. Tests: `cargo test`
+(`windows::tests`, `docs::tests::each_window_takes_only_its_own_files`, `launch::tests::only_the_main_window_takes_a_launch`)
+and `tests/e2e/windows-e2e.mjs` (13 checks on the real app; `BLOODFLOW_E2E=windows bash tests/e2e/run-linux.sh`).
 
 Unknown fields are kept and ignored, so you may add your own metadata.
 
