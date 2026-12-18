@@ -6,7 +6,7 @@
 (function (root) {
   'use strict';
   var Md = root.Media, A = root.Archive, E = root.Engine, Src = root.Source, MK = root.Matroska, BM = root.BMMF, Mk = root.Make, Tm = root.Timing;
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
   var $ = function (id) { return document.getElementById(id); };
   var files = [], cur = null, seq = 0, busy = false, stopped = false, tray = [], chaptersFrom = -1;
   var opts = { format: 'bmmf', chapters: 'ogm', tags: 'json', excess: 'cut' };

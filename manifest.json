@@ -1,7 +1,7 @@
 {
   "id": "bloodextractor",
   "name": "BloodExtractor",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Takes files apart and puts them together. Videos and sound (MKV, MP4, WebM, MOV, AVI, TS, MP3, FLAC, .bmmf …): every video, sound and subtitle track, fonts and other attachments, cover art, chapters and tags, each in the format you choose. Archives: ZIP and everything built on it (EPUB, Office files, APK, JAR …), TAR, .gz, .xz and ZIM libraries (offline Wikipedia and other Kiwix downloads). Puts parts of any files together into MKV, MP4, WebM, MOV or a Blood Media Multi File (.bmmf): BloodFlow's own lossless format for videos and sound with several sound and subtitle tracks, lyrics, fonts and chapters, packed as small as possible without losing anything.",
   "entry": "index.html",
   "icon": "icon.svg",
