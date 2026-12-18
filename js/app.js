@@ -561,6 +561,19 @@
           dv.onchange = function () { var v = parseFloat(dv.value.replace(',', '.').replace(/\s/g, '')); t.delay = isFinite(v) ? v : 0; };
           dl.appendChild(document.createTextNode(timed ? 'Start (s) ' : 'Delay (s) ')); dl.appendChild(dv); ch.appendChild(dl);
         }
+        // moved and sped up or slowed down while watching and listening (js/lineup.js)
+        if (timed && ref) {
+          var lb = el('button', 'bf-btn lineup'); lb.type = 'button'; lb.setAttribute('data-busy', ''); lb.disabled = busy;
+          lb.appendChild(icon('lineup')); lb.appendChild(el('span', '', 'Line up'));
+          lb.onclick = function () {
+            root.LineUp.open({ engine: E, dialog: $('lineup'),
+              video: { file: ref.file, stream: ref.stream, title: streamText(ref.stream).title + ' — ' + ref.file.name },
+              track: { file: t.file, stream: t.stream, title: (t.title || streamText(t.stream).title) + ' — ' + t.file.name, start: t.delay || 0, speed: t.speed || 1, keepPitch: !!t.keepPitch } })
+              .then(function (r) { if (r) { t.delay = r.start; t.speed = r.speed; t.keepPitch = r.keepPitch; drawTray(); } });
+          };
+          ch.appendChild(lb);
+          if ((t.speed || 1) !== 1) ch.appendChild(el('span', 'muted small', 'Speed ' + +((t.speed || 1) * 100).toFixed(3) + ' %' + (t.keepPitch && t.stream.type === 'audio' ? ', pitch kept' : '')));
+        }
         if (asB && t.stream.type === 'audio') {
           var sl = el('label'), ss = document.createElement('select');
           [['', 'All of it'], ['vocals', 'Vocals'], ['instrumental', 'Instrumental'], ['drums', 'Drums'], ['bass', 'Bass'], ['other', 'Another part']].forEach(function (o) {

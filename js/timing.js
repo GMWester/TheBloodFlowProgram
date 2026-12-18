@@ -20,11 +20,12 @@
  *   Timing.textKind(codec) -> 'ass' | 'vtt' | 'srt' | null (picture subtitles)
  *   Timing.textArgs(name, stream, kind, out) -> FFmpeg arguments writing the subtitles as text
  *   Timing.retime(text, kind, { start, speed, shift, length, excess }) -> text
+ *   Timing.cues(text, kind) -> [{ a, b, text }]   the lines and their times, as plain text (for the preview)
  *   Timing.lengthArgs(name, stream, out), Timing.lengthOf(framecrc, fileStart) -> seconds
  *   Timing.measure(engine, { ffName, ffInput, info }, stream) -> Promise<seconds>
  *   Timing.previewArgs(track, { from, to }, out) -> FFmpeg arguments: the window decoded at the new speed (WAV)
  *   Timing.bufferTime(t, { start, speed, from }) -> where output time t is in that window
- *   Timing.clipArgs(name, stream, at, seconds, out) -> FFmpeg arguments: a small H.264 clip of the video
+ *   Timing.clipArgs(name, stream, at, seconds, out, codec) -> FFmpeg arguments: a small clip of the video (H.264 MP4, or VP8 WebM)
  *   Timing.prepare(engine, items, { container, excess, chapters }) -> Promise<{ inputs, files, infos,
  *       tracks, shift, chaptersFrom, chaptersDelay, metadataFrom, report }>   what Media.merge and Make.bmmf take
  *     items: Put together's tracks in order, { file: { ffName, ffInput, info }, stream (Media.parse's),
@@ -163,6 +164,25 @@
     return out.join('\n\n') + '\n';
   };
 
+  T.cues = function (text, kind) {
+    var src = String(text).replace(/\r\n?/g, '\n'), out = [];
+    if (kind === 'ass') {
+      src.split('\n').forEach(function (l) {
+        var m = /^Dialogue:\s*[^,]*,([^,]*),([^,]*),(?:[^,]*,){6}(.*)$/.exec(l);
+        if (m) out.push({ a: seconds(m[1]), b: seconds(m[2]), text: m[3].replace(/\{[^}]*\}/g, '').replace(/\\[Nn]/g, '\n') });
+      });
+      return out;
+    }
+    var TIME = /^((?:\d+:)?\d{1,2}:\d{1,2}[.,]\d+)\s*-->\s*((?:\d+:)?\d{1,2}:\d{1,2}[.,]\d+)/;
+    src.split(/\n{2,}/).forEach(function (b) {
+      var lines = b.split('\n'), i = lines.findIndex(function (l) { return TIME.test(l); });
+      if (i < 0) return;
+      var m = TIME.exec(lines[i]);
+      out.push({ a: seconds(m[1]), b: seconds(m[2]), text: lines.slice(i + 1).join('\n').replace(/<[^>]+>/g, '').trim() });
+    });
+    return out;
+  };
+
   // ------------------------------------------------------------------ how long a stream is
   T.lengthArgs = function (name, stream, out) {
     // only the last seconds are read: the last packet's time and length, as the stream has them
@@ -190,10 +210,11 @@
       '-af', (f ? f + ',' : '') + 'aresample=48000', '-ac', '2', '-c:a', 'pcm_s16le', '-f', 'wav', '-y', out];
   };
   T.bufferTime = function (t, o) { return t - o.start - o.from / (o.speed || 1); };
-  T.clipArgs = function (name, stream, at, secs, out) {
-    return ['-hide_banner', '-nostdin', '-ss', num(at), '-t', num(secs), '-i', name, '-map', '0:' + stream, '-an', '-sn', '-dn',
-      '-vf', "scale=-2:'min(360,ih)'", '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'fastdecode', '-profile:v', 'baseline', '-pix_fmt', 'yuv420p', '-crf', '28',
-      '-movflags', '+faststart', '-f', 'mp4', '-y', out];
+  T.clipArgs = function (name, stream, at, secs, out, codec) {
+    var head = ['-hide_banner', '-nostdin', '-ss', num(at), '-t', num(secs), '-i', name, '-map', '0:' + stream, '-an', '-sn', '-dn', '-vf', "scale=-2:'min(360,ih)'", '-pix_fmt', 'yuv420p'];
+    // VP8 for web views that play no H.264 (WebKitGTK without its plugin)
+    if (codec === 'vp8') return head.concat(['-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '1M', '-f', 'webm', '-y', out]);
+    return head.concat(['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'fastdecode', '-profile:v', 'baseline', '-crf', '28', '-movflags', '+faststart', '-f', 'mp4', '-y', out]);
   };
 
   // ------------------------------------------------------------------ putting together

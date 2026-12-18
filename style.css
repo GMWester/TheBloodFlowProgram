@@ -101,3 +101,36 @@ progress { width: 100%; height: 6px; accent-color: var(--bf-accent); }
   .row { grid-template-columns: 28px 1fr auto; }
   .row .m { display: none; }
 }
+
+/* Line up (js/lineup.js): sound and subtitles against the video */
+.bf-btn.lineup { padding: .15rem .5rem; font-size: .8rem; }
+.bf-btn.lineup .ic { width: 15px; height: 15px; }
+dialog.lineup { width: min(760px, 96vw); max-height: 96vh; padding: 0; border: 1px solid var(--bf-border); border-radius: 10px; background: var(--bf-surface); color: var(--bf-text); overflow: auto; }
+dialog.lineup::backdrop { background: rgba(0, 0, 0, .55); }
+.lu { display: flex; flex-direction: column; gap: .55rem; padding: .8rem; }
+.lu-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem .6rem; }
+.lu-head strong { overflow-wrap: anywhere; }
+.lu-stage { position: relative; background: #000; border-radius: 6px; overflow: hidden; aspect-ratio: 16 / 9; }
+.lu-stage video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.lu-subs { position: absolute; left: 5%; right: 5%; bottom: 6%; text-align: center; color: #fff; font-size: 1.05rem; line-height: 1.3; text-shadow: 0 0 3px #000, 0 0 6px #000; white-space: pre-line; pointer-events: none; }
+.lu-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 1rem; text-align: center; background: rgba(0, 0, 0, .6); color: #fff; }
+.lu-wait[hidden] { display: none; }
+.lu-transport { display: flex; align-items: center; gap: .5rem; }
+.lu-transport input[type=range] { flex: 1; min-width: 0; accent-color: var(--bf-accent); }
+.lu-time { font-variant-numeric: tabular-nums; min-width: 4.5rem; text-align: right; }
+.lu-row { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+.lu-label { width: 3.6rem; font-weight: 600; }
+.lu-row .bf-btn { padding: .2rem .45rem; min-width: 2.7rem; font-variant-numeric: tabular-nums; }
+#lu-start { width: 6rem; text-align: right; font-variant-numeric: tabular-nums; }
+.lu-start-text { margin-left: .3rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lu-own input { width: 5.5rem; }
+.lu-own[hidden] { display: none; }
+.lu-pitch { margin-left: .4rem; }
+.lu-bar { display: flex; flex-direction: column; gap: 3px; }
+.lu-bar .lane { position: relative; height: 12px; border-radius: 3px; background: var(--bf-surface-2); }
+.lu-bar .lane span { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.lu-bar .lane.video span { background: var(--bf-muted); }
+.lu-bar .lane.track .in { background: var(--bf-accent); }
+.lu-bar .lane.track .out { background: repeating-linear-gradient(45deg, var(--bf-danger, #e33) 0 4px, transparent 4px 8px); }
+.lu-foot { display: flex; justify-content: flex-end; gap: .5rem; }
+@media (max-width: 560px) { .lu-label { width: 100%; } .lu-stage { aspect-ratio: 4 / 3; } }

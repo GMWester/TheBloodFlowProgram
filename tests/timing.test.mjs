@@ -117,6 +117,10 @@ test('a preview clip of the video starts at the spot', async () => {
   const p = probe(clip, 'mp4');
   near(+p.format.duration, 2, 0.05, 'clip length');
   assert.deepEqual([p.streams.length, p.streams[0].codec_name, p.streams[0].profile], [1, 'h264', 'Constrained Baseline']);
+  const webm = await ff(Timing.clipArgs('v.mp4', 0, 1, 2, 'c.webm', 'vp8'), { 'v.mp4': VIDEO }, 'c.webm');
+  const q = probe(webm, 'webm');
+  near(+q.format.duration, 2, 0.05, 'VP8 clip length');
+  assert.equal(q.streams[0].codec_name, 'vp8');
 });
 
 // ------------------------------------------------------------------ Put together with the timing
@@ -157,4 +161,11 @@ test('.bmmf with a speed-changed track', async () => {
   const view = await BMMF.matroskaView(rd), mkv = view.readSync(0, view.size), q = probe(mkv, 'mkv');
   assert.equal(q.streams[1].codec_name, 'flac');
   near(+q.format.duration, 8 / speed, 0.05, 'the sound lasts 8 / speed');
+});
+
+test('cues for the preview, from SRT, ASS and WebVTT', () => {
+  assert.deepEqual(Timing.cues(SRT, 'srt'), [{ a: 1, b: 2, text: 'Hello' }, { a: 4, b: 5, text: 'World' }]);
+  const ass = '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.50,0:00:02.00,Default,,0,0,0,,{\\i1}Hi{\\i0}, you\\Nthere\n';
+  assert.deepEqual(Timing.cues(ass, 'ass'), [{ a: 1.5, b: 2, text: 'Hi, you\nthere' }]);
+  assert.deepEqual(Timing.cues('WEBVTT\n\n00:01.000 --> 00:02.000 align:start\n<b>Hey</b>\n', 'vtt'), [{ a: 1, b: 2, text: 'Hey' }]);
 });
