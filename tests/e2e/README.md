@@ -13,6 +13,14 @@ cargo install tauri-driver --locked
 npm ci && npm i --no-save webdriverio@9
 bash tests/e2e/run-linux.sh
 ```
+`BLOODFLOW_E2E=main` runs only `linux-e2e.mjs`, `BLOODFLOW_E2E=windows` only `windows-e2e.mjs` (default: both, in that order).
+
+## Windows test (computers: a window for each file opened from outside)
+`windows-e2e.mjs` sets the module library to `tests/e2e/fixtures/registry.json` and installs BloodTestFiles (it opens
+`.bftest` files and lists them). Second launches with files check: a file goes to an idle window, a busy one makes a new
+window (titled after the file), files opened together share one, the setting keeps them in the main window, windows follow
+each other's settings, and the app keeps running when the main window closes (13 checks). WebDriver's close only closes the
+page, so the test waits for the window's report before closing it.
 
 To test a module that is not published yet, set the library address before running:
 1. In `settings.json`, set `"modules": { "registryUrl": "/path/to/registry.json" }`.
