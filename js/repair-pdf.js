@@ -414,19 +414,19 @@
     var entries = {}, size = maxNum + 1, useStream = false, big = false;
     nums.forEach(function (n) { var en = latest[n]; entries[n] = en.type === 1 ? { type: 1, off: en.o.start - hdr, gen: en.gen } : { type: 2, stm: en.stm, idx: en.idx }; if (en.type === 2) useStream = true; });
     for (var x in extra) entries[x] = extra[x];
-    var free = [];
-    for (var f = 1; f < size; f++) if (!entries[f]) free.push(f);
     var trailerKeys = '';
     if (trd.Info && latest[trd.Info.ref]) trailerKeys += ' /Info ' + trd.Info.ref + ' ' + trd.Info.gen + ' R';
     ['ID', 'Encrypt'].forEach(function (k) { if (trd.$raw && trd.$raw[k]) trailerKeys += ' /' + k + ' ' + latin(tr.src, trd.$raw[k][0], trd.$raw[k][1]); });
     var rootText = ' /Root ' + rootNum + ' ' + (entries[rootNum] && entries[rootNum].gen || 0) + ' R';
     if (!useStream) {
       var xoff = base + tlen, rows = ['xref\n0 ' + size + '\n'];
-      var nextFree = function (n) { for (var i = 0; i < free.length; i++) if (free[i] > n) return free[i]; return 0; };
+      // the free list: each free number points to the next one (worked out once, from the top)
+      var nextFree = new Array(size), upcoming = 0;
+      for (var q = size - 1; q >= 0; q--) { nextFree[q] = upcoming; if (q && (!entries[q] || entries[q].type !== 1)) upcoming = q; }
       for (var n = 0; n < size; n++) {
         var en = entries[n];
-        if (n === 0) rows.push(String(nextFree(0)).padStart(10, '0') + ' 65535 f\r\n');
-        else if (!en || en.type !== 1) rows.push(String(nextFree(n)).padStart(10, '0') + ' 00000 f\r\n');
+        if (n === 0) rows.push(String(nextFree[0]).padStart(10, '0') + ' 65535 f\r\n');
+        else if (!en || en.type !== 1) rows.push(String(nextFree[n]).padStart(10, '0') + ' 00000 f\r\n');
         else rows.push(String(en.off).padStart(10, '0') + ' ' + String(en.gen).padStart(5, '0') + ' n\r\n');
       }
       put(rows.join('') + 'trailer\n<< /Size ' + size + rootText + trailerKeys + ' >>\nstartxref\n' + xoff + '\n%%EOF\n');

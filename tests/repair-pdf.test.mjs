@@ -196,6 +196,17 @@ test('a damaged compressed part is said, and the file is not changed when its in
   assert.match(r.error, /1 compressed part is damaged and cannot be unpacked/);
 });
 
+test('a PDF numbered sparsely (many free numbers) is rebuilt quickly', { timeout: 20000 }, async () => {
+  // its objects renumbered far apart: the new index lists 200,000 numbers, nearly all free
+  const far = latin(text(A).replace(/(^|\n)9 0 obj/, '$1199999 0 obj').replace('/Root 9 0 R', '/Root 199999 0 R'));
+  const cut = far.slice(0, find(far, 'xref'));
+  const t0 = Date.now();
+  const r = repaired(await run(cut));
+  assert.ok(Date.now() - t0 < 2000, 'took ' + (Date.now() - t0) + ' ms');
+  assert.equal(info(r.bytes).errors, '');
+  assert.equal(words(r.bytes), PAGES);
+});
+
 test('look names the problems', async () => {
   const cut = A.slice(0, find(A, 'xref'));
   const l = await P.look(fileOf(cut, 'a.pdf'), K.identify(cut, 'a.pdf'));
