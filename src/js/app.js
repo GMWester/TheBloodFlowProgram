@@ -1,6 +1,6 @@
 // The BloodFlow Program — UI entry point.
 import { invoke, listen, inTauri } from './api.js';
-import { state, subscribe, loadSettings, adoptSettings, refreshInstalled, refreshRegistry, refreshShortcuts, updatesAvailable, navMode, paletteOf } from './state.js';
+import { state, subscribe, loadSettings, adoptSettings, refreshInstalled, refreshInstalledIfChanged, refreshRegistry, refreshShortcuts, updatesAvailable, navMode, paletteOf } from './state.js';
 import { applyPalette, onSystemSchemeChange } from './theme.js';
 import { refreshThemes, setLayout } from './bridge.js';
 import { renderModules, releaseBoard, restyleBoard } from './views/modules.js';
@@ -122,7 +122,7 @@ async function boot() {
   const reportBusy = () => invoke('window_busy', { busy: route().name === 'run' }).catch(() => {});
   reportBusy();
   window.addEventListener('hashchange', reportBusy);
-  window.addEventListener('focus', () => { refreshInstalled().catch(() => {}); });
+  window.addEventListener('focus', () => { refreshInstalledIfChanged().catch(() => {}); });
   await listen('settings-changed', (s) => { if (adoptSettings(s)) { applyTheme(); applyNav(); drawChrome(); } });
 
   await listen('module-progress', (p) => {

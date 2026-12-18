@@ -96,6 +96,20 @@ try {
     check('files opened together share one new window', three && !!w3 && await shows(w3, 'd.bftest') && (await got()).includes('e.bftest'), `${await count()} windows`);
   }
 
+  // getting focus again does not redraw a page (it would lose what is being typed)
+  await b.switchToWindow(main);
+  await b.execute(() => { location.hash = '#/settings'; });
+  await sleep(1500);
+  const typed = await b.execute(async () => {
+    const box = [...document.querySelectorAll('input[type=text], input[type=url], input:not([type])')].find((i) => i.offsetParent);
+    if (!box) return 'no text field';
+    box.value = 'typed, not saved';
+    window.dispatchEvent(new Event('focus'));
+    await new Promise((r) => setTimeout(r, 800));
+    return box.isConnected && box.value === 'typed, not saved' ? 'kept' : 'lost';
+  });
+  check('focus does not redraw the page', typed === 'kept', typed);
+
   // the setting: files stay in the same (main) window
   await b.switchToWindow(main);
   await b.execute(() => { location.hash = '#/settings'; });
