@@ -1,0 +1,120 @@
+// Lining up sound and subtitles (js/timing.js) with the module's own FFmpeg: pieces cut exactly,
+// speed changes, subtitles re-timed, lengths measured; checked with the system's ffprobe/ffmpeg.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { load, make, save, probe, moduleFFmpeg } from './harness.mjs';
+
+load('js/engine.js', 'js/media.js', 'js/timing.js');
+const { Timing, Media, Engine } = globalThis;
+const engine = { run: (a, f, o) => moduleFFmpeg(a, f, o || {}), lastError: Engine.lastError };
+
+// 5 s of B-frame video (as real files have) and 8 s of sound
+const VIDEO = make('mp4', ['-f', 'lavfi', '-i', 'testsrc2=size=160x120:rate=25:duration=5', '-c:v', 'libx264', '-preset', 'medium', '-bf', '3', '-g', '50']);
+const SOUND = make('mka', ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=8:sample_rate=48000', '-c:a', 'aac']);
+const near = (a, b, d, what) => assert.ok(Math.abs(a - b) <= d, `${what}: ${a} is not ${b} ± ${d}`);
+function frames(bytes, ext, spec) {
+  const r = spawnSync('ffmpeg', ['-hide_banner', '-v', 'error', '-i', save(bytes, ext), '-map', '0:' + spec, '-f', 'framemd5', '-'], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  return r.stdout.split('\n').filter((l) => l && l[0] !== '#').map((l) => l.split(',').pop().trim());
+}
+async function ff(args, files, out) {
+  const r = await engine.run(args, files, { read: [out] });
+  assert.equal(r.code, 0, r.log.slice(-600));
+  return r.files[out];
+}
+const sound = { name: 's.mka', stream: 0, type: 'audio', codec: 'aac', rate: 48000, sampleFmt: 'fltp' };
+
+test('layout: keep and cut', () => {
+  const keep = Timing.layout({ length: 5, excess: 'keep', tracks: [{ start: -2, speed: 1, length: 8 }] });
+  assert.equal(keep.shift, 2);
+  assert.deepEqual([keep.tracks[0].outStart, keep.tracks[0].from, keep.tracks[0].take], [0, 0, null]);
+  const cut = Timing.layout({ length: 5, excess: 'cut', tracks: [{ start: -2, speed: 1, length: 8 }] });
+  assert.equal(cut.shift, 0);
+  const t = cut.tracks[0];
+  assert.deepEqual([t.outStart, t.from, t.take, t.before, t.after, t.dropped], [0, 2, 5, 2, 1, false]);
+  const inside = Timing.layout({ length: 5, excess: 'cut', tracks: [{ start: 1, speed: 1, length: 3 }] }).tracks[0];
+  assert.deepEqual([inside.from, inside.take], [0, null], 'nothing to cut: no piece needed');
+  assert.equal(Timing.needsPiece({ speed: 1 }, inside), false);
+});
+
+test('a track outside the video is left out', () => {
+  const l = Timing.layout({ length: 5, excess: 'cut', tracks: [{ start: 6, speed: 1, length: 8 }, { start: -9, speed: 1, length: 8 }] });
+  assert.deepEqual(l.tracks.map((t) => t.dropped), [true, true]);
+});
+
+test('a copied piece is exact and the video keeps every frame', async () => {
+  const t = Timing.layout({ length: 5, excess: 'cut', tracks: [{ start: -2, speed: 1, length: 8 }] }).tracks[0];
+  const piece = await ff(Timing.pieceArgs(sound, t, { container: 'mkv', out: 'p.mka' }), { 's.mka': SOUND }, 'p.mka');
+  near(+probe(piece, 'mka').format.duration, 5, 0.03, 'piece length');
+  const m = Media.merge({ inputs: ['v.mp4', 'p.mka'], container: 'mkv', out: 'o.mkv', chaptersFrom: -1, metadataFrom: -1, attachments: [],
+    tracks: [{ input: 0, stream: 0, type: 'video', codec: 'h264', flags: {} }, { input: 1, stream: 0, type: 'audio', codec: 'aac', flags: {}, delay: t.outStart }] });
+  const out = await ff(m.args, { 'v.mp4': VIDEO, 'p.mka': piece }, 'o.mkv');
+  assert.deepEqual(frames(out, 'mkv', 'v:0'), frames(VIDEO, 'mp4', 'v:0'), 'every video frame (125)');
+  near(+probe(out, 'mkv').format.duration, 5, 0.05, 'file length');
+});
+
+test('a speed change lasts length / speed and starts where it should', async () => {
+  const v = Timing.SPEEDS.find((s) => s.id === 'pal-film').v;
+  near(v, 23.976 / 25, 0.0001, '25 -> 23.976');
+  for (const keepPitch of [false, true]) {
+    const t = Timing.layout({ length: 5, excess: 'keep', tracks: [{ start: 1.5, speed: v, length: 8 }] }).tracks[0];
+    const piece = await ff(Timing.pieceArgs(Object.assign({}, sound, { speed: v, keepPitch }), t, { container: 'mkv', out: 'p.mka' }), { 's.mka': SOUND }, 'p.mka');
+    const m = Media.merge({ inputs: ['v.mp4', 'p.mka'], container: 'mkv', out: 'o.mkv', chaptersFrom: -1, metadataFrom: -1, attachments: [],
+      tracks: [{ input: 0, stream: 0, type: 'video', codec: 'h264', flags: {} }, { input: 1, stream: 0, type: 'audio', codec: 'flac', flags: {}, delay: t.outStart }] });
+    const p = probe(await ff(m.args, { 'v.mp4': VIDEO, 'p.mka': piece }, 'o.mkv'), 'mkv'), a = p.streams[1];
+    near(+a.start_time, 1.5, 0.01, 'start, keep pitch ' + keepPitch);
+    near(+p.format.duration - 1.5, 8 / v, 0.03, 'length, keep pitch ' + keepPitch);
+    assert.equal(a.codec_name, 'flac');
+  }
+});
+
+test('speed changes for every container, also 5.1', async () => {
+  const six = make('mka', ['-f', 'lavfi', '-i', 'sine=frequency=330:duration=2:sample_rate=48000', '-af', 'pan=5.1|c0=c0|c1=c0|c2=c0|c3=c0|c4=c0|c5=c0', '-c:a', 'aac']);
+  const want = { bmmf: 'flac', mkv: 'flac', mp4: 'aac', mov: 'alac', webm: 'opus' };
+  for (const container of Object.keys(want)) {
+    const p = await ff(Timing.pieceArgs(Object.assign({}, sound, { speed: 25 / 24 }), { from: 0, take: null }, { container, out: 'p.mka' }), { 's.mka': six }, 'p.mka');
+    const s = probe(p, 'mka').streams[0];
+    assert.deepEqual([s.codec_name, s.channels], [want[container], 6], container);
+  }
+});
+
+const SRT = '1\n00:00:01,000 --> 00:00:02,000\nHello\n\n2\n00:00:04,000 --> 00:00:05,000\nWorld\n';
+test('subtitles re-timed: start, speed, cut and keep', () => {
+  const o = { start: -2, speed: 0.5, shift: 0, length: 5 };
+  assert.equal(Timing.retime(SRT, 'srt', Object.assign({ excess: 'cut' }, o)).trim(), '1\n00:00:00,000 --> 00:00:02,000\nHello');
+  assert.equal(Timing.retime(SRT, 'srt', Object.assign({ excess: 'keep' }, o)).trim(), '1\n00:00:00,000 --> 00:00:02,000\nHello\n\n2\n00:00:06,000 --> 00:00:08,000\nWorld');
+  const ass = '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hello, you\nDialogue: 0,0:00:04.00,0:00:05.00,Default,,0,0,0,,World\n';
+  const a = Timing.retime(ass, 'ass', Object.assign({ excess: 'cut' }, o));
+  assert.match(a, /^Dialogue: 0,0:00:00\.00,0:00:02\.00,Default,,0,0,0,,Hello, you$/m);
+  assert.doesNotMatch(a, /World/);
+  const vtt = 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000 align:start\nHello\n\n00:00:04.000 --> 00:00:05.000\nWorld\n';
+  const w = Timing.retime(vtt, 'vtt', Object.assign({ excess: 'cut' }, o));
+  assert.match(w, /^00:00:00\.000 --> 00:00:02\.000 align:start$/m);
+  assert.doesNotMatch(w, /World/);
+  assert.equal(Timing.textKind('subrip'), 'srt');
+  assert.equal(Timing.textKind('ass'), 'ass');
+  assert.equal(Timing.textKind('webvtt'), 'vtt');
+  assert.equal(Timing.textKind('hdmv_pgs_subtitle'), null);
+});
+
+test('the length of a video in a file that starts late', async () => {
+  const ts = make('ts', ['-f', 'lavfi', '-i', 'testsrc2=size=160x120:rate=25:duration=3', '-f', 'lavfi', '-i', 'sine=duration=4', '-c:v', 'libx264', '-preset', 'medium', '-c:a', 'aac']);
+  const info = Media.parse((await engine.run(['-hide_banner', '-i', 'v.ts'], { 'v.ts': ts })).log);
+  assert.ok(info.start > 1, 'a transport stream starts late: ' + info.start);
+  near(await Timing.measure(engine, { ffName: 'v.ts', ffInput: ts, info }, 0), 3, 0.05, 'video length');
+});
+
+test('preview window maps to output time', async () => {
+  assert.equal(Timing.bufferTime(10, { start: 2, speed: 0.5, from: 4 }), 0);
+  const wav = await ff(Timing.previewArgs(Object.assign({}, sound, { speed: 0.5 }), { from: 1, to: 3 }, 'w.wav'), { 's.mka': SOUND }, 'w.wav');
+  const s = probe(wav, 'wav').streams[0];
+  near(+s.duration, 4, 0.02, 'two seconds at half speed');
+  assert.deepEqual([s.codec_name, +s.sample_rate, s.channels], ['pcm_s16le', 48000, 2]);
+});
+
+test('a preview clip of the video starts at the spot', async () => {
+  const clip = await ff(Timing.clipArgs('v.mp4', 0, 1, 2, 'c.mp4'), { 'v.mp4': VIDEO }, 'c.mp4');
+  const p = probe(clip, 'mp4');
+  near(+p.format.duration, 2, 0.05, 'clip length');
+  assert.deepEqual([p.streams.length, p.streams[0].codec_name, p.streams[0].profile], [1, 'h264', 'Constrained Baseline']);
+});
