@@ -117,18 +117,33 @@ uses the same naming. ZIP-style volumes (`.z01`) only work for ZIPs; they are jo
 
 ### Amendment (the user, during step 1): where parts and joined files go
 
-- **A setting:** **Save to**, in BloodExtractor's header, sets one folder for parts and joined
-  files.
-  - On computers it is remembered between runs with `files.remember`, and found again with
-    `files.remembered` by its path.
+The user asked for "a setting to choose the location for separated or merged files", with the
+files from separating a file put "in subfolders in that folder".
+
+- **A setting:** **Save to**, in BloodExtractor's header, sets one folder for everything
+  BloodExtractor saves.
+  - Scope (my call: the module's own words for separating and merging cover all of these): parts
+    of cut files, joined files, what is taken out of files (tracks, attachments, archive
+    entries), and files put together.
+  - On computers and Android it is remembered between runs with `files.remember`, and found again
+    with `files.remembered`: by its path on computers, by its name on phones (where documents
+    carry no path).
   - With a folder set, saving asks nothing (apart from replacing files that are already there).
-  - **Ask each time** clears it.
+  - **Ask each time** clears it (and lets the remembered folder go).
   - Where the app cannot write into folders (older apps, iOS), the setting explains why, and
     saving keeps one dialog per file.
 - **Cut files:** when parts are written into a folder (the setting's, or one picked for this cut),
-  they go into a subfolder named after the file: `<name> parts/<name>.001 …`. Existing files in
-  that subfolder are asked about before they are replaced.
-- **Joined files** go straight into the folder.
+  they go into a subfolder named after the file: `<name> parts/<name>.001 …`.
+  - When that subfolder already holds parts of the file (an earlier cut), the new parts go into
+    `<name> parts (2)`, `(3)` …, so an old `<name>.003` is never joined with two new parts.
+- **What is taken out of a file** goes into a subfolder named after the file without its
+  extension (`movie`, `photos`), as separate files instead of one ZIP. Archive entries are
+  written one at a time (nothing is gathered in memory). Existing files are asked about before
+  they are replaced.
+- **Joined files and files put together** go straight into the folder.
+- **Stop** stops saving between pieces and names a file left unfinished. A file that cannot be
+  written after others were (a folder of its name, a full drive) stops the saving with the
+  reason. A folder that cannot be written at all sends the files through dialogs, as before.
 
 ## Step 2: .bfza and BloodZip
 
