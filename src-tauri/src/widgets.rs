@@ -417,7 +417,7 @@ pub fn navigate_main<R: Runtime>(app: AppHandle<R>, route: String) -> Result<(),
         }
     }
     let window = crate::ensure_main_window(&app).map_err(|e| e.to_string())?;
-    let _ = app.emit("navigate", route);
+    let _ = app.emit_to("main", "navigate", route);
     #[cfg(desktop)]
     {
         let _ = window.unminimize();
@@ -429,6 +429,6 @@ pub fn navigate_main<R: Runtime>(app: AppHandle<R>, route: String) -> Result<(),
 
 /// A page another window asked the main window to show (cleared once read).
 #[tauri::command]
-pub fn take_pending_route(state: State<'_, AppState>) -> Option<String> {
-    state.pending_route.lock().ok().and_then(|mut s| s.take())
+pub fn take_pending_route<R: Runtime>(window: tauri::WebviewWindow<R>, state: State<'_, AppState>) -> Option<String> {
+    crate::launch::for_window(window.label(), &state.pending_route)
 }

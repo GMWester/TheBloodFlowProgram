@@ -39,7 +39,7 @@ pub fn request_open<R: Runtime>(app: &AppHandle<R>, id: String) {
             *slot = Some(id.clone());
         }
     }
-    let _ = app.emit("launch-module", id);
+    let _ = app.emit_to("main", "launch-module", id);
     if let Ok(window) = crate::ensure_main_window(app) {
         #[cfg(desktop)]
         {
@@ -50,10 +50,22 @@ pub fn request_open<R: Runtime>(app: &AppHandle<R>, id: String) {
     }
 }
 
-/// The module the app was asked to open, if any. Cleared once read.
+/// A launch or route the backend set aside for the main window (it brings that window forward):
+/// other windows get nothing, so they do not all jump to it.
+pub fn for_window(label: &str, slot: &std::sync::Mutex<Option<String>>) -> Option<String> {
+    if label != "main" {
+        return None;
+    }
+    slot.lock().ok().and_then(|mut s| s.take())
+}
+
+/// The module the app was asked to open, if any, for the main window. Cleared once read.
 #[tauri::command]
-pub fn take_launch_module<R: Runtime>(app: AppHandle<R>, state: State<'_, AppState>) -> Option<String> {
-    if let Some(id) = state.launch.lock().ok().and_then(|mut s| s.take()) {
+pub fn take_launch_module<R: Runtime>(app: AppHandle<R>, window: tauri::WebviewWindow<R>, state: State<'_, AppState>) -> Option<String> {
+    if window.label() != "main" {
+        return None;
+    }
+    if let Some(id) = for_window(window.label(), &state.launch) {
         return Some(id);
     }
     #[cfg(target_os = "android")]
@@ -71,6 +83,7 @@ pub fn take_launch_module<R: Runtime>(app: AppHandle<R>, state: State<'_, AppSta
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
 
     #[test]
     fn parses_args() {
@@ -79,5 +92,14 @@ mod tests {
         assert_eq!(module_from_args(["app", "bloodflow://module/bloodclock/"]), Some("bloodclock".into()));
         assert_eq!(module_from_args(["app", "--module", "../etc"]), None);
         assert_eq!(module_from_args(["app"]), None);
+    }
+
+    #[test]
+    fn only_the_main_window_takes_a_launch() {
+        let slot = Mutex::new(Some("bloodclock".to_string()));
+        assert_eq!(for_window("window-2", &slot), None);
+        assert_eq!(*slot.lock().unwrap(), Some("bloodclock".to_string()), "left for the main window");
+        assert_eq!(for_window("main", &slot), Some("bloodclock".to_string()));
+        assert_eq!(*slot.lock().unwrap(), None);
     }
 }
