@@ -29,6 +29,7 @@
   "opens": {
     "role": "editor",
     "mime": [
+      "*/*",
       "video/*",
       "audio/*",
       "application/zip",
