@@ -44,6 +44,9 @@
     return Src.head(f.src, 65536).then(function (head) {
       f.ext = extOf(f.name);
       if (BM.sniff(head)) return openBmmf(f);
+      // a video hidden behind tiny pictures (streaming sites do that): opened without them
+      var hid = root.RepairHidden && root.RepairHidden.find(head);
+      if (hid) return unhide(f, hid).then(function () { return Src.head(f.src, 65536); }).then(function (h) { return openMedia(f, h); });
       var ak = A.sniff(head, f.name);
       if (ak) {
         f.kind = 'archive';
@@ -52,6 +55,25 @@
       if (FONT.test(f.name)) { f.kind = 'font'; return null; }
       return openMedia(f, head);
     });
+  }
+  /** The video without the pictures in front of its pieces, as the file's new source (kept exactly). */
+  function unhide(f, hid) {
+    status('Taking ' + f.name + ' out from behind its pictures');
+    var rd = readerOf(f), src = f.src;
+    if (src.file) rd.slice = function (a, b) { return src.file.slice(a, b); };
+    else if (src.bytes) rd.slice = function (a, b) { return new Blob([src.bytes.subarray(a, b)]); };
+    return root.RepairHidden.clean(rd, hid).then(function (c) {
+      f.hidden = { picture: hid.picture, width: hid.width, height: hid.height, pictures: c.pictures };
+      f.src = Src.ofFile(new File([c.blob], f.name));
+      f.size = c.blob.size;
+      f.ext = { ts: 'ts', mp4: 'mp4', mkv: 'mkv', flv: 'flv' }[hid.media] || f.ext;
+      status('Ready');
+    });
+  }
+  function hiddenText(h) {
+    var size = h.width && h.height ? ' (' + h.width + '×' + h.height + ')' : '';
+    return (h.pictures > 1 ? 'Hidden behind tiny ' + h.picture + ' pictures' + size + ', one in front of each of its ' + h.pictures + ' pieces' : 'Hidden behind a tiny ' + h.picture + ' picture' + size) +
+      ' (streaming sites do that; other players see only a picture): BloodExtractor looked past ' + (h.pictures > 1 ? 'them' : 'it');
   }
   function ffName(f, ext) { return 'in' + f.id + '.' + (ext || f.ext || 'bin'); }
   function probe(f) {
@@ -199,6 +221,7 @@
     add('Title', (b && b.title) || info.metadata.title);
     add('Kind', b ? 'Blood Media Multi File (' + b.kind + '), version ' + b.version + (b.complete ? '' : ' — not finished (a recording that stopped): everything up to there is readable') : containerName(info.container, f.ext));
     add('Length', fmtTime(info.duration));
+    if (f.hidden) add('Note', hiddenText(f.hidden));
     Object.keys(info.metadata).forEach(function (k) { if (!/^(title|encoder|major_brand|minor_version|compatible_brands|creation_time|ENCODER)$/i.test(k)) add(k, info.metadata[k]); });
     if (dl.children.length) c.appendChild(dl);
     var parts = f.parts = [];
