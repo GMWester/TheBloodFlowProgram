@@ -32,6 +32,15 @@ WebAssembly threads only run in isolated pages, so:
   their Apache licence would make FFmpeg GPL-3.0). HEVC and AMR files can still be read.
 - **clang** (C/C++ to programs, 137 MB) is not included.
 
+Added for BloodFlow:
+
+- **Several videos or sounds at once** become one file each (upstream joins them into one).
+- **Blood Media Multi Files (.bmmf)**, BloodFlow's own format for videos and sound (made by
+  BloodExtractor, BloodMedia and BloodReEncoder), convert to and from every video and sound format:
+  a handler turns a .bmmf into the Matroska stream it holds and Matroska into a .bmmf, without
+  decoding anything (`src/handlers/bmmf.ts`, with BloodExtractor's GPL-2.0-only `ebml.js`, `xz.js`
+  and `bmmf.js`).
+
 Everything else is the upstream converter, unchanged except for the bridge (`bloodflow-bridge.js`,
 `bloodflow-theme.css`) that saves results, takes opened files and uses BloodFlow's colours. The scripts
 that make this module are in the BloodFlow repository under `tools/bloodconvert/`.

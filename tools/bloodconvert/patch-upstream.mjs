@@ -153,6 +153,44 @@ edit('src/handlers/FFmpeg.ts', (s) => {
   return s;
 });
 
+// ====== several files: one conversion each ======
+// Upstream's FFmpeg handler joins every file it is given into one output (made for turning a
+// sequence of pictures into a video). Several videos or sounds then came out as one joined file,
+// and every input sat in one FFmpeg's memory at once, which crashed BloodConvert with big files.
+// Each file is converted on its own instead, unless still pictures become a video or animation.
+
+edit('src/handlers/FFmpeg.ts', (s) => must(s,
+  /(async doConvert\([^)]*\)\s*:\s*Promise<FileData\[\]>\s*\{\n)([ \t]*)return this\.doConvertWithArgs\(inputFiles, inputFormat, outputFormat, undefined, ctx\);/,
+  (all, head, indent) => `${head}${indent}// BloodFlow: one conversion per file, unless still pictures become frames of a video or an animation
+${indent}const stills = inputFormat.mime === "image/png" || inputFormat.mime === "image/jpeg";
+${indent}const outCategories = Array.isArray(outputFormat.category) ? outputFormat.category : [outputFormat.category];
+${indent}const moving = outCategories.includes(Category.VIDEO) || ["image/gif", "image/apng", "image/webp"].includes(outputFormat.mime);
+${indent}if (inputFiles.length > 1 && !(stills && moving)) {
+${indent}  const out: FileData[] = [];
+${indent}  for (const [i, file] of inputFiles.entries()) {
+${indent}    ctx?.log(\`File \${i + 1} of \${inputFiles.length}: \${file.name}\`);
+${indent}    out.push(...(await this.doConvertWithArgs([file], inputFormat, outputFormat, undefined, ctx)));
+${indent}  }
+${indent}  return out;
+${indent}}
+${indent}return this.doConvertWithArgs(inputFiles, inputFormat, outputFormat, undefined, ctx);`,
+  'src/handlers/FFmpeg.ts: one conversion per file'));
+
+// ====== Blood Media Multi Files ======
+// BloodFlow's own format (BloodExtractor): a handler between .bmmf and Matroska, so .bmmf converts
+// to and from everything the converter does with Matroska. The scripts in bmmf/lib are copies of
+// BloodExtractor's lib/ebml.js, lib/bmmf.js and lib/xz.js (keep them the same).
+
+{
+  const dir = path.join(root, 'src/handlers/bmmf');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of ['ebml.js', 'xz.js', 'bmmf.js']) fs.copyFileSync(path.join(here, 'bmmf', 'lib', f), path.join(dir, f));
+  fs.copyFileSync(path.join(here, 'bmmf', 'fflate.ts'), path.join(dir, 'fflate.ts'));
+  fs.copyFileSync(path.join(here, 'bmmf', 'handler.ts'), path.join(root, 'src/handlers/bmmf.ts'));
+  done.push('src/handlers/bmmf.ts (new)');
+}
+edit('src/handlers/index.ts', (s) => must(s, /\n(\} as const;)/, '\n  bmmf: {},\n$1', 'src/handlers/index.ts: the .bmmf handler'));
+
 const warning = 'src/ui/components/BrowserWarningButton/index.tsx';
 if (fs.existsSync(path.join(root, warning))) {
   edit(warning, (s) => may(s, /\n[ \t]*if \(!globalThis\.crossOriginIsolated\)\s*warnings\.push\(\{[^}]*\}\);/, '', 'browser warning about multithreading'));

@@ -40,6 +40,23 @@
       },
       {
         "ext": [
+          "bmmf"
+        ],
+        "name": "Blood Media Multi File",
+        "description": "BloodFlow video and sound with every track, subtitles, fonts and chapters",
+        "role": "Editor",
+        "rank": "Owner",
+        "mimeType": "application/x-bmmf",
+        "exportedType": {
+          "identifier": "com.gmwester.bloodflow.bmmf",
+          "conformsTo": [
+            "public.audiovisual-content",
+            "public.data"
+          ]
+        }
+      },
+      {
+        "ext": [
           "bmproj"
         ],
         "name": "BloodMedia Project",

@@ -27,7 +27,7 @@
             android:name=".MainActivity"
             android:resizeableActivity="true"
             android:exported="true">
-            <!-- bloodflow-open-files 1.2.5: documents and media other apps hand to BloodFlow -->
+            <!-- bloodflow-open-files 1.2.6: documents and media other apps hand to BloodFlow -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -56,6 +56,13 @@
                 <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.bmproj" />
                 <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.bmproj" />
                 <data android:pathSuffix=".bmproj" />
+                <data android:pathPattern=".*\\.bmmf" />
+                <data android:pathPattern=".*\\..*\\.bmmf" />
+                <data android:pathPattern=".*\\..*\\..*\\.bmmf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.bmmf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.bmmf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.bmmf" />
+                <data android:pathSuffix=".bmmf" />
                 <data android:pathPattern=".*\\.glb" />
                 <data android:pathPattern=".*\\..*\\.glb" />
                 <data android:pathPattern=".*\\..*\\..*\\.glb" />
@@ -689,6 +696,13 @@
                 <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.bmproj" />
                 <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.bmproj" />
                 <data android:pathSuffix=".bmproj" />
+                <data android:pathPattern=".*\\.bmmf" />
+                <data android:pathPattern=".*\\..*\\.bmmf" />
+                <data android:pathPattern=".*\\..*\\..*\\.bmmf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.bmmf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.bmmf" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.bmmf" />
+                <data android:pathSuffix=".bmmf" />
                 <data android:pathPattern=".*\\.glb" />
                 <data android:pathPattern=".*\\..*\\.glb" />
                 <data android:pathPattern=".*\\..*\\..*\\.glb" />
