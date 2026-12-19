@@ -57,6 +57,23 @@
       },
       {
         "ext": [
+          "bfza"
+        ],
+        "name": "Blood Flow Zip Archive",
+        "description": "BloodZip archive: files and folders packed with zstd",
+        "role": "Editor",
+        "rank": "Owner",
+        "mimeType": "application/x-bfza",
+        "exportedType": {
+          "identifier": "com.gmwester.bloodflow.bfza",
+          "conformsTo": [
+            "public.archive",
+            "public.data"
+          ]
+        }
+      },
+      {
+        "ext": [
           "bmproj"
         ],
         "name": "BloodMedia Project",

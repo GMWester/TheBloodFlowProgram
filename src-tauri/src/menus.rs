@@ -552,6 +552,129 @@ pub fn apply_thunar(config: &Path, system: &[PathBuf], ours: &[(String, String)]
     Ok(true)
 }
 
+// ---------------------------------------------------------------- macOS
+
+const BUNDLE_ID: &str = "com.gmwester.bloodflow";
+/// Endings the app bundle declares (tauri.macos.conf.json): Finder can only offer an entry for
+/// files of a type it knows.
+pub const MAC_TYPES: &[(&str, &str)] = &[
+    ("bgsi", "com.gmwester.bloodflow.bgsi"),
+    ("bgmm", "com.gmwester.bloodflow.bgmm"),
+    ("bmproj", "com.gmwester.bloodflow.bmproj"),
+    ("bmmf", "com.gmwester.bloodflow.bmmf"),
+    ("bfza", "com.gmwester.bloodflow.bfza"),
+];
+
+/// The kinds of items a Quick Action is offered for, or None when macOS cannot describe them (an
+/// ending the app does not declare; two-part endings never are).
+pub fn mac_send_types(spec: &MenuSpec) -> Option<Vec<String>> {
+    let (files, folders) = (on(spec, "files"), on(spec, "folders"));
+    let types: Vec<String> = if !spec.extensions.is_empty() {
+        spec.extensions.iter().filter_map(|x| MAC_TYPES.iter().find(|(e, _)| e == x).map(|(_, u)| u.to_string())).collect()
+    } else if files && folders {
+        vec!["public.item".into()]
+    } else if folders {
+        vec!["public.folder".into()]
+    } else {
+        vec!["public.data".into()]
+    };
+    (!types.is_empty()).then_some(types)
+}
+
+fn plist_value(s: &str) -> String {
+    xml(&clean(s))
+}
+
+/// A Finder Quick Action for an entry: (Contents/Info.plist, Contents/document.wflow). It runs
+/// `open -n -b <app> --args --menu …` with the selected items (a second launch hands them to the
+/// running BloodFlow), and removes itself when BloodFlow is gone.
+pub fn mac_workflow(module_id: &str, module_name: &str, spec: &MenuSpec, types: &[String]) -> (String, String) {
+    const HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n";
+    let title = plist_value(&format!("{}: {}", module_name, spec.title));
+    let send: String = types.iter().map(|t| format!("\t\t\t\t<string>{}</string>\n", xml(t))).collect();
+    let info = format!(
+        "{HEAD}<dict>\n\t<key>NSServices</key>\n\t<array>\n\t\t<dict>\n\t\t\t<key>NSBackgroundColorName</key>\n\t\t\t<string>background</string>\n\t\t\t<key>NSIconName</key>\n\t\t\t<string>NSActionTemplate</string>\n\t\t\t<key>NSMenuItem</key>\n\t\t\t<dict>\n\t\t\t\t<key>default</key>\n\t\t\t\t<string>{title}</string>\n\t\t\t</dict>\n\t\t\t<key>NSMessage</key>\n\t\t\t<string>runWorkflowAsService</string>\n\t\t\t<key>NSRequiredContext</key>\n\t\t\t<dict>\n\t\t\t\t<key>NSApplicationIdentifier</key>\n\t\t\t\t<string>com.apple.finder</string>\n\t\t\t</dict>\n\t\t\t<key>NSSendFileTypes</key>\n\t\t\t<array>\n{send}\t\t\t</array>\n\t\t</dict>\n\t</array>\n</dict>\n</plist>\n"
+    );
+    let cmd = xml(&format!(
+        r#"open -n -b {BUNDLE_ID} --args --menu {module_id}:{} -- "$@" || rm -rf "$HOME/Library/Services/BloodFlow {module_id} {}.workflow""#,
+        spec.id, spec.id
+    ));
+    let arg = |n: u32, default: &str, name: &str| {
+        format!("\t\t\t\t\t<key>{n}</key>\n\t\t\t\t\t<dict>\n\t\t\t\t\t\t<key>default value</key>\n\t\t\t\t\t\t{default}\n\t\t\t\t\t\t<key>name</key>\n\t\t\t\t\t\t<string>{name}</string>\n\t\t\t\t\t\t<key>required</key>\n\t\t\t\t\t\t<string>0</string>\n\t\t\t\t\t\t<key>type</key>\n\t\t\t\t\t\t<string>0</string>\n\t\t\t\t\t\t<key>uuid</key>\n\t\t\t\t\t\t<string>{n}</string>\n\t\t\t\t\t</dict>\n")
+    };
+    let args = [
+        arg(0, "<integer>0</integer>", "inputMethod"),
+        arg(1, "<false/>", "CheckedForUserDefaultShell"),
+        arg(2, "<string></string>", "source"),
+        arg(3, "<string></string>", "COMMAND_STRING"),
+        arg(4, "<string>/bin/sh</string>", "shell"),
+    ]
+    .concat();
+    let list = |items: &[&str], tabs: &str| items.iter().map(|i| format!("{tabs}<string>{i}</string>\n")).collect::<String>();
+    let wflow = format!(
+        "{HEAD}<dict>\n\t<key>AMApplicationBuild</key>\n\t<string>523</string>\n\t<key>AMApplicationVersion</key>\n\t<string>2.10</string>\n\t<key>AMDocumentVersion</key>\n\t<string>2</string>\n\t<key>actions</key>\n\t<array>\n\t\t<dict>\n\t\t\t<key>action</key>\n\t\t\t<dict>\n\
+\t\t\t\t<key>AMAccepts</key>\n\t\t\t\t<dict>\n\t\t\t\t\t<key>Container</key>\n\t\t\t\t\t<string>List</string>\n\t\t\t\t\t<key>Optional</key>\n\t\t\t\t\t<true/>\n\t\t\t\t\t<key>Types</key>\n\t\t\t\t\t<array>\n\t\t\t\t\t\t<string>com.apple.cocoa.string</string>\n\t\t\t\t\t</array>\n\t\t\t\t</dict>\n\
+\t\t\t\t<key>AMActionVersion</key>\n\t\t\t\t<string>2.0.3</string>\n\t\t\t\t<key>AMApplication</key>\n\t\t\t\t<array>\n\t\t\t\t\t<string>Automator</string>\n\t\t\t\t</array>\n\
+\t\t\t\t<key>AMParameterProperties</key>\n\t\t\t\t<dict>\n\t\t\t\t\t<key>COMMAND_STRING</key>\n\t\t\t\t\t<dict/>\n\t\t\t\t\t<key>CheckedForUserDefaultShell</key>\n\t\t\t\t\t<dict/>\n\t\t\t\t\t<key>inputMethod</key>\n\t\t\t\t\t<dict/>\n\t\t\t\t\t<key>shell</key>\n\t\t\t\t\t<dict/>\n\t\t\t\t\t<key>source</key>\n\t\t\t\t\t<dict/>\n\t\t\t\t</dict>\n\
+\t\t\t\t<key>AMProvides</key>\n\t\t\t\t<dict>\n\t\t\t\t\t<key>Container</key>\n\t\t\t\t\t<string>List</string>\n\t\t\t\t\t<key>Types</key>\n\t\t\t\t\t<array>\n\t\t\t\t\t\t<string>com.apple.cocoa.string</string>\n\t\t\t\t\t</array>\n\t\t\t\t</dict>\n\
+\t\t\t\t<key>ActionBundlePath</key>\n\t\t\t\t<string>/System/Library/Automator/Run Shell Script.action</string>\n\t\t\t\t<key>ActionName</key>\n\t\t\t\t<string>Run Shell Script</string>\n\
+\t\t\t\t<key>ActionParameters</key>\n\t\t\t\t<dict>\n\t\t\t\t\t<key>COMMAND_STRING</key>\n\t\t\t\t\t<string>{cmd}</string>\n\t\t\t\t\t<key>CheckedForUserDefaultShell</key>\n\t\t\t\t\t<true/>\n\t\t\t\t\t<key>inputMethod</key>\n\t\t\t\t\t<integer>1</integer>\n\t\t\t\t\t<key>shell</key>\n\t\t\t\t\t<string>/bin/sh</string>\n\t\t\t\t\t<key>source</key>\n\t\t\t\t\t<string></string>\n\t\t\t\t</dict>\n\
+\t\t\t\t<key>BundleIdentifier</key>\n\t\t\t\t<string>com.apple.RunShellScript</string>\n\t\t\t\t<key>CFBundleVersion</key>\n\t\t\t\t<string>2.0.3</string>\n\t\t\t\t<key>CanShowSelectedItemsWhenRun</key>\n\t\t\t\t<false/>\n\t\t\t\t<key>CanShowWhenRun</key>\n\t\t\t\t<true/>\n\
+\t\t\t\t<key>Category</key>\n\t\t\t\t<array>\n\t\t\t\t\t<string>AMCategoryUtilities</string>\n\t\t\t\t</array>\n\t\t\t\t<key>Class Name</key>\n\t\t\t\t<string>RunShellScriptAction</string>\n\
+\t\t\t\t<key>InputUUID</key>\n\t\t\t\t<string>5B1F2E7A-3C64-4C1E-9B0D-7A2F6C8E1D01</string>\n\t\t\t\t<key>Keywords</key>\n\t\t\t\t<array>\n{keywords}\t\t\t\t</array>\n\
+\t\t\t\t<key>OutputUUID</key>\n\t\t\t\t<string>5B1F2E7A-3C64-4C1E-9B0D-7A2F6C8E1D02</string>\n\t\t\t\t<key>UUID</key>\n\t\t\t\t<string>5B1F2E7A-3C64-4C1E-9B0D-7A2F6C8E1D03</string>\n\
+\t\t\t\t<key>UnlocalizedApplications</key>\n\t\t\t\t<array>\n\t\t\t\t\t<string>Automator</string>\n\t\t\t\t</array>\n\t\t\t\t<key>arguments</key>\n\t\t\t\t<dict>\n{args}\t\t\t\t</dict>\n\
+\t\t\t\t<key>isViewVisible</key>\n\t\t\t\t<integer>1</integer>\n\t\t\t\t<key>location</key>\n\t\t\t\t<string>309.000000:253.000000</string>\n\t\t\t\t<key>nibPath</key>\n\t\t\t\t<string>/System/Library/Automator/Run Shell Script.action/Contents/Resources/Base.lproj/main.nib</string>\n\
+\t\t\t</dict>\n\t\t\t<key>isViewVisible</key>\n\t\t\t<integer>1</integer>\n\t\t</dict>\n\t</array>\n\t<key>connectors</key>\n\t<dict/>\n\t<key>workflowMetaData</key>\n\t<dict>\n\
+\t\t<key>applicationBundleIDsByPath</key>\n\t\t<dict/>\n\t\t<key>applicationPaths</key>\n\t\t<array/>\n\t\t<key>inputTypeIdentifier</key>\n\t\t<string>com.apple.Automator.fileSystemObject</string>\n\t\t<key>outputTypeIdentifier</key>\n\t\t<string>com.apple.Automator.nothing</string>\n\
+\t\t<key>presentationMode</key>\n\t\t<integer>15</integer>\n\t\t<key>processesInput</key>\n\t\t<integer>0</integer>\n\t\t<key>serviceApplicationBundleID</key>\n\t\t<string>com.apple.finder</string>\n\t\t<key>serviceApplicationPath</key>\n\t\t<string>/System/Library/CoreServices/Finder.app</string>\n\
+\t\t<key>serviceInputTypeIdentifier</key>\n\t\t<string>com.apple.Automator.fileSystemObject</string>\n\t\t<key>serviceOutputTypeIdentifier</key>\n\t\t<string>com.apple.Automator.nothing</string>\n\t\t<key>serviceProcessesInput</key>\n\t\t<integer>0</integer>\n\
+\t\t<key>systemImageName</key>\n\t\t<string>NSActionTemplate</string>\n\t\t<key>useAutomaticInputType</key>\n\t\t<integer>0</integer>\n\t\t<key>workflowTypeIdentifier</key>\n\t\t<string>com.apple.Automator.servicesMenu</string>\n\t</dict>\n</dict>\n</plist>\n",
+        keywords = list(&["Shell", "Script", "Command", "Run", "Unix"], "\t\t\t\t\t")
+    );
+    (info, wflow)
+}
+
+/// The Quick Actions for the installed modules' entries: (bundle path, Info.plist, document.wflow).
+pub fn mac_plan(menus: &[ModuleMenu], services: &Path) -> Vec<(PathBuf, String, String)> {
+    let mut out = Vec::new();
+    for m in menus {
+        for e in &m.entries {
+            if let Some(types) = mac_send_types(e) {
+                let (info, wflow) = mac_workflow(&m.module, &m.name, e, &types);
+                out.push((services.join(format!("BloodFlow {} {}.workflow", m.module, e.id)), info, wflow));
+            }
+        }
+    }
+    out
+}
+
+/// Writes the Quick Actions into ~/Library/Services, removes BloodFlow's earlier ones the plan no
+/// longer has, and tells macOS to read its services again. Returns the bundles written. (Built for
+/// tests too: it needs nothing of macOS but `pbs`, which is skipped when missing.)
+#[cfg(any(target_os = "macos", test))]
+pub fn apply_mac(old: &[PathBuf], plan: Vec<(PathBuf, String, String)>) -> Result<Vec<PathBuf>, String> {
+    let mut written = Vec::new();
+    for (bundle, info, wflow) in &plan {
+        let contents = bundle.join("Contents");
+        std::fs::create_dir_all(&contents).map_err(|e| format!("{}: {e}", contents.display()))?;
+        crate::paths::write_atomic(&contents.join("Info.plist"), info.as_bytes())?;
+        crate::paths::write_atomic(&contents.join("document.wflow"), wflow.as_bytes())?;
+        written.push(bundle.clone());
+    }
+    for p in old.iter().filter(|p| !written.contains(p)) {
+        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if name.starts_with("BloodFlow ") && name.ends_with(".workflow") {
+            let _ = std::fs::remove_dir_all(p);
+        }
+    }
+    let pbs = Path::new("/System/Library/CoreServices/pbs");
+    if pbs.exists() {
+        let _ = std::process::Command::new(pbs).arg("-update").status();
+    }
+    Ok(written)
+}
+
 /// The app's gatherer, and whether its timer runs (managed from the start, before the app is set up:
 /// a second launch can hand over a call that early).
 #[derive(Default)]
@@ -819,6 +942,56 @@ mod tests {
         assert!(!data.join("nautilus/scripts/BloodZip").exists() && !config.join("caja/scripts/BloodZip").exists());
         assert!(mine.exists(), "the user's own script stays");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mac_types() {
+        let m = bloodzip();
+        let with = |on: &[&str], ext: &[&str]| MenuSpec { on: on.iter().map(|s| s.to_string()).collect(), extensions: ext.iter().map(|s| s.to_string()).collect(), ..m.entries[0].clone() };
+        assert_eq!(mac_send_types(&m.entries[0]), Some(vec!["public.item".to_string()]), "files and folders");
+        assert_eq!(mac_send_types(&with(&["folders"], &[])), Some(vec!["public.folder".to_string()]));
+        assert_eq!(mac_send_types(&with(&["files"], &[])), Some(vec!["public.data".to_string()]));
+        assert_eq!(mac_send_types(&m.entries[3]), Some(vec!["com.gmwester.bloodflow.bfza".to_string()]), "bfza.001 has no type of its own");
+        assert_eq!(mac_send_types(&with(&["files"], &["bfza.001"])), None);
+        assert_eq!(mac_send_types(&with(&["files"], &["xyz"])), None, "an ending the app does not declare");
+    }
+
+    #[test]
+    fn mac_workflow_text() {
+        let m = bloodzip();
+        let e = MenuSpec { title: "Extract to “name” (it's quick)".into(), ..m.entries[3].clone() };
+        let (info, wflow) = mac_workflow("bloodzip", "Blood & Zip", &e, &["com.gmwester.bloodflow.bfza".to_string()]);
+        assert!(info.contains("<string>Blood &amp; Zip: Extract to “name” (it's quick)</string>"), "{info}");
+        for want in ["<string>runWorkflowAsService</string>", "<string>com.apple.finder</string>", "<string>com.gmwester.bloodflow.bfza</string>"] {
+            assert!(info.contains(want), "{want}");
+        }
+        let cmd = r#"open -n -b com.gmwester.bloodflow --args --menu bloodzip:extract-here -- "$@" || rm -rf "$HOME/Library/Services/BloodFlow bloodzip extract-here.workflow""#;
+        assert!(wflow.contains(&format!("<string>{cmd}</string>")), "{wflow}");
+        for want in ["/System/Library/Automator/Run Shell Script.action", "com.apple.RunShellScript", "RunShellScriptAction", "com.apple.Automator.servicesMenu", "com.apple.Automator.fileSystemObject", "<key>inputMethod</key>\n\t\t\t\t\t<integer>1</integer>"] {
+            assert!(wflow.contains(want), "{want}");
+        }
+        let plan = mac_plan(&[bloodzip()], Path::new("/Users/u/Library/Services"));
+        assert_eq!(plan.len(), 5, "every entry has a type macOS knows");
+        assert_eq!(plan[3].0, PathBuf::from("/Users/u/Library/Services/BloodFlow bloodzip extract-here.workflow"));
+    }
+
+    #[test]
+    fn apply_mac_writes_and_removes() {
+        let services = std::env::temp_dir().join(format!("bf-services-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&services);
+        let mine = services.join("My own.workflow");
+        std::fs::create_dir_all(&mine).unwrap();
+        let written = apply_mac(&[], mac_plan(&[bloodzip()], &services)).unwrap();
+        assert_eq!(written.len(), 5);
+        let one = services.join("BloodFlow bloodzip open.workflow/Contents");
+        assert!(one.join("Info.plist").is_file() && one.join("document.wflow").is_file());
+        let mut fewer = bloodzip();
+        fewer.entries.truncate(1);
+        let left = apply_mac(&written, mac_plan(&[fewer], &services)).unwrap();
+        assert_eq!(left, vec![services.join("BloodFlow bloodzip add.workflow")]);
+        assert!(!services.join("BloodFlow bloodzip open.workflow").exists(), "the entries the module dropped are gone");
+        assert!(mine.exists(), "a Quick Action of the user's own stays");
+        let _ = std::fs::remove_dir_all(&services);
     }
 
     #[test]
