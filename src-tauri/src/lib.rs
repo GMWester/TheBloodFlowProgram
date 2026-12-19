@@ -14,6 +14,7 @@ mod filetypes;
 mod icons;
 mod launch;
 mod media;
+mod menus;
 mod mime;
 mod modules;
 mod paths;
