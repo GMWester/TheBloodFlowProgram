@@ -3,7 +3,9 @@
  * TAR (plain, .gz, .xz), single .gz/.xz files and ZIM (Kiwix offline libraries such as
  * Wikipedia). Only what is needed is read, so very big archives open quickly. Licensed GPL-2.0-only.
  *
- *   Archive.sniff(head, name) -> 'zip' | 'tar' | 'gz' | 'xz' | 'zim' | null
+ *   Archive.sniff(head, name) -> 'zip' | 'tar' | 'gz' | 'xz' | 'zim' | 'bfza' | null
+ *   Archive.useZstd(load) where load() -> Promise<{ unpack(data, size, dict) }>: zstd for Blood Flow Zip
+ *     Archives (lib/zstd.js and lib/bfza.dict, loaded by the page when the first one opens)
  *   Archive.open(reader, { name }) -> Promise<archive>
  *     archive = { kind, name, count, info, entries (all of them; not for ZIM), list(from, n), find(path),
  *                 search(prefix, n), read(entry) -> Promise<Uint8Array> }
@@ -26,6 +28,7 @@
 
   A.sniff = function (h, name) {
     var n = String(name || '').toLowerCase();
+    if (h.length >= 8 && h[0] === 0x89 && str(h, 1, 4) === 'BFZA' && h[5] === 0x0d && h[6] === 0x0a && h[7] === 0x1a) return 'bfza';
     if (h.length >= 4 && le32(h, 0) === 72173914) return 'zim';
     if (h[0] === 0x50 && h[1] === 0x4b && (h[2] === 3 || h[2] === 5 || h[2] === 7) && (h[3] === 4 || h[3] === 6 || h[3] === 8)) return 'zip';
     if (h[0] === 0x1f && h[1] === 0x8b) return 'gz';
@@ -45,7 +48,8 @@
       if (kind === 'zim') return zim(rd, opts);
       if (kind === 'tar') return tar(rd, opts, null);
       if (kind === 'gz' || kind === 'xz') return packed(rd, opts, kind);
-      throw new Error('This is not an archive this module knows (ZIP, TAR, GZ, XZ, ZIM)');
+      if (kind === 'bfza') return bfza(rd, opts);
+      throw new Error('This is not an archive this module knows (ZIP, TAR, GZ, XZ, ZIM, BFZA)');
     });
   };
 
@@ -58,6 +62,28 @@
       search: function (q, n) { q = q.toLowerCase(); return Promise.resolve(entries.filter(function (e) { return e.path.toLowerCase().indexOf(q) >= 0; }).slice(0, n || 200)); },
       read: read
     };
+  }
+
+  // ------------------------------------------------------------------ Blood Flow Zip Archive (.bfza)
+  var zstdLoad = null;
+  A.useZstd = function (load) { zstdLoad = load; };
+  /** BloodZip's archives through lib/bfza.js: listed from the index (or the frames of a cut-off one),
+   *  every file checked against its checksum as it is read. */
+  function bfza(rd, opts) {
+    if (!zstdLoad || !root.BFZA) return Promise.reject(new Error('Blood Flow Zip Archives need zstd, which is not loaded here'));
+    return Promise.resolve(zstdLoad()).then(function (z) {
+      return root.BFZA.open(rd, { unpack: z.unpack });
+    }).then(function (a) {
+      var inner = [];
+      var entries = a.entries.map(function (e, i) {
+        inner[i] = e;
+        var dir = e.kind === 'folder';
+        return { path: dir ? e.path.replace(/\/?$/, '/') : e.path, size: dir ? 0 : e.size, packed: null, method: 'zstd', time: e.modified || 0, dir: dir,
+          note: e.lost ? 'missing: the archive was cut off or damaged where it was' : undefined };
+      });
+      return simple('bfza', opts.name, entries, function (entry) { return a.read(inner[entry.index]); },
+        { setting: a.info.setting, made: a.info.made, files: a.info.files, problems: a.problems.slice() });
+    });
   }
 
   // ------------------------------------------------------------------ ZIP

@@ -6,6 +6,20 @@
 (function (root) {
   'use strict';
   var Md = root.Media, A = root.Archive, E = root.Engine, Src = root.Source, MK = root.Matroska, BM = root.BMMF, Mk = root.Make, Tm = root.Timing, Pt = root.Parts, Sv = root.Save;
+  // Blood Flow Zip Archives (BloodZip): zstd and BloodFlow's dictionary, fetched when the first one opens
+  var zstdOnce = null;
+  A.useZstd(function () {
+    if (!zstdOnce) {
+      var base = new URL('.', location.href).href;
+      zstdOnce = Promise.all([root.ZSTD.load(base + 'lib/zstd.wasm'), fetch(base + 'lib/bfza.dict').then(function (r) { if (!r.ok) throw new Error('lib/bfza.dict could not be loaded'); return r.arrayBuffer(); })])
+        .then(function (r) {
+          var z = r[0], dict = z.dictionary(new Uint8Array(r[1]));
+          return { unpack: function (data, size, d) { return z.decompress(data, size, d ? dict : undefined); } };
+        });
+      zstdOnce.catch(function () { zstdOnce = null; });
+    }
+    return zstdOnce;
+  });
   var VERSION = '1.2.0';
   var $ = function (id) { return document.getElementById(id); };
   var files = [], cur = null, seq = 0, busy = false, stopped = false, tray = [], chaptersFrom = -1;
@@ -545,6 +559,11 @@
     } else {
       add('Entries', a.count.toLocaleString());
       add('Unpacked', kb(a.entries.reduce(function (t, e) { return t + (e.size || 0); }, 0)));
+      if (a.kind === 'bfza') {
+        add('Made with', 'BloodZip' + ({ fast: ', Fast', balanced: ', Balanced', smallest: ', Smallest' }[a.info.setting] || ''));
+        if (a.info.made) add('Made', new Date(a.info.made).toLocaleString());
+        if (a.info.problems.length) add('Problems', a.info.problems.join('; '));
+      }
       var bad = a.entries.filter(function (e) { return e.note; }).length;
       if (bad) add('Cannot be read here', bad + ' (' + a.entries.filter(function (e) { return e.note; })[0].note + ')');
     }

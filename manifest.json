@@ -1,8 +1,8 @@
 {
   "id": "bloodextractor",
   "name": "BloodExtractor",
-  "version": "1.2.0",
-  "description": "Takes files apart and puts them together. Videos and sound (MKV, MP4, WebM, MOV, AVI, TS, MP3, FLAC, .bmmf …): every video, sound and subtitle track, fonts and other attachments, cover art, chapters and tags, each in the format you choose. Archives: ZIP and everything built on it (EPUB, Office files, APK, JAR …), TAR, .gz, .xz and ZIM libraries (offline Wikipedia and other Kiwix downloads). Puts parts of any files together into MKV, MP4, WebM, MOV or a Blood Media Multi File (.bmmf): BloodFlow's own lossless format for videos and sound with several sound and subtitle tracks, lyrics, fonts and chapters, packed as small as possible without losing anything. Joins split parts (.001, .002 … and ZIP volumes) and opens what is inside them at once, and cuts any file into parts by number or by size.",
+  "version": "1.3.0",
+  "description": "Takes files apart and puts them together. Videos and sound (MKV, MP4, WebM, MOV, AVI, TS, MP3, FLAC, .bmmf …): every video, sound and subtitle track, fonts and other attachments, cover art, chapters and tags, each in the format you choose. Archives: ZIP and everything built on it (EPUB, Office files, APK, JAR …), TAR, .gz, .xz, Blood Flow Zip Archives (.bfza, from BloodZip) and ZIM libraries (offline Wikipedia and other Kiwix downloads). Puts parts of any files together into MKV, MP4, WebM, MOV or a Blood Media Multi File (.bmmf): BloodFlow's own lossless format for videos and sound with several sound and subtitle tracks, lyrics, fonts and chapters, packed as small as possible without losing anything. Joins split parts (.001, .002 … and ZIP volumes) and opens what is inside them at once, and cuts any file into parts by number or by size.",
   "entry": "index.html",
   "icon": "icon.svg",
   "author": "GMWester",
@@ -40,7 +40,8 @@
       "application/x-xz",
       "application/epub+zip",
       "application/x-zim",
-      "application/x-bmmf"
+      "application/x-bmmf",
+      "application/x-bfza"
     ],
     "extensions": [
       "bmmf",
@@ -97,6 +98,7 @@
       "xz",
       "txz",
       "zim",
+      "bfza",
       "001",
       "z01"
     ]

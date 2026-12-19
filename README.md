@@ -19,7 +19,9 @@ only a picture) open with their real tracks. Tick the parts you want and choose 
 
 **Archives and libraries**: ZIP and everything built on it (EPUB books, Word/Excel/PowerPoint and
 OpenDocument files, APK, JAR, comic books …; stored, deflate, LZMA, zstd and xz entries, ZIP64), TAR
-(also .tar.gz and .tar.xz), single .gz and .xz files, and **ZIM** libraries — offline Wikipedia and
+(also .tar.gz and .tar.xz), single .gz and .xz files, **Blood Flow Zip Archives** (.bfza, made by
+BloodZip, whole or in parts; every file checked against its checksum, a cut-off one still gives what is
+complete), and **ZIM** libraries — offline Wikipedia and
 every other Kiwix download, old (XZ) and new (zstd) — with their title, description and language.
 Only what is needed is read, so libraries of many gigabytes open at once; find entries by name or
 path, tick them, and take them out (one file, or a .zip of all of them with their folders). ZIP and
@@ -84,7 +86,9 @@ Moving and cutting copy the sound untouched; only a new speed re-encodes it (los
 FFmpeg 5.1 (built without threads, the same build as BloodReEncoder's and BloodConvert's) does the
 media work in a worker and reads big files piece by piece; Matroska (`lib/ebml.js`) and .bmmf
 (`lib/bmmf.js`) are read and written in JavaScript; archives are read by `js/archive.js` with fflate,
-fzstd and an XZ/LZMA2 decoder written for this module (`lib/xz.js`).
+fzstd and an XZ/LZMA2 decoder written for this module (`lib/xz.js`); .bfza through BloodZip's
+`lib/bfza.js` with zstd as WebAssembly (`lib/zstd.js`, `lib/zstd.wasm`) and BloodFlow's dictionary
+(`lib/bfza.dict`), the same files as BloodZip's: keep the copies the same.
 
 Tests: `node --test 'tests/*.test.mjs'` (Node 20+ with `ffmpeg` and `ffprobe`; the ZIM tests need
 Python with `libzim`, set `BLOODEX_PYTHON` to it, and are skipped without it).
