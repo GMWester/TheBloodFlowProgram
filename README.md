@@ -33,6 +33,18 @@ write into folders, one file through a save dialog or several in one .zip. **Che
 block back, compares it with its checksum and names the files in damaged blocks. A cut-off or
 damaged archive still opens: what is complete can be taken out, and what is missing is marked.
 
+## Right-click menu
+With BloodFlow 1.2.9 and later on computers, BloodZip is in the file manager's right-click menu
+(Windows Explorer: under "Show more options" on Windows 11; Finder: Quick Actions; Dolphin, GNOME
+Files and Caja under Scripts, Nemo and Thunar):
+- on any files and folders: **Add to an archive…** (BloodZip opens with them listed) and **Make an
+  archive here** (packed with the last setting chosen, named after the item, or after the folder
+  holding several, and saved beside them; "(2)" when the name is taken);
+- on `.bfza` and `.bfza.001`: **Open** (the other parts are found beside the first), **Extract here**
+  and **Extract to a folder** (named after the archive). Names already there are asked about.
+
+The entries can be turned off in BloodFlow's Settings.
+
 ## How
 zstd 1.5 compiled to WebAssembly (`lib/zstd.wasm`, from @bokuweb/zstd-wasm, with `lib/zstd.js`)
 packs in workers (`js/pack-worker.js`, `js/pool.js`) and unpacks in the page; `lib/bfza.js` reads

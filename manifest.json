@@ -34,5 +34,60 @@
     "extensions": [
       "bfza"
     ]
-  }
+  },
+  "menu": [
+    {
+      "id": "add",
+      "title": "Add to an archive…",
+      "on": [
+        "files",
+        "folders"
+      ]
+    },
+    {
+      "id": "make-here",
+      "title": "Make an archive here",
+      "on": [
+        "files",
+        "folders"
+      ],
+      "folder": true
+    },
+    {
+      "id": "open",
+      "title": "Open",
+      "on": [
+        "files"
+      ],
+      "extensions": [
+        "bfza",
+        "bfza.001"
+      ],
+      "folder": true
+    },
+    {
+      "id": "extract-here",
+      "title": "Extract here",
+      "on": [
+        "files"
+      ],
+      "extensions": [
+        "bfza",
+        "bfza.001"
+      ],
+      "folder": true
+    },
+    {
+      "id": "extract-folder",
+      "title": "Extract to a folder",
+      "on": [
+        "files"
+      ],
+      "extensions": [
+        "bfza",
+        "bfza.001"
+      ],
+      "folder": true
+    }
+  ]
 }

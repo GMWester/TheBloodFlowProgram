@@ -197,16 +197,18 @@
       stop: function () { return stopped; }
     };
   }
-  /** { write(bytes), unfinished(), finish(summary) -> { label, reader, save? } }, or null when no folder was chosen. */
-  async function target(name, cut) {
+  /** { write(bytes), unfinished(), finish(summary) -> { label, reader, save? } }, or null when no folder was chosen.
+   *  folder0: the folder to write into without asking (a right-click entry's folder). */
+  async function target(name, cut, folder0) {
     var file = name + '.bfza';
     if (folderSaving()) {
-      var folder = await Sv.folder({ title: 'Folder to save ' + file + ' in' });
+      var folder = folder0 || await Sv.folder({ title: 'Folder to save ' + file + ' in' });
       if (!folder) return null;
       if (cut.by === 'off') {
-        if (await there(folder, file) && !root.confirm(file + ' is already in that folder. Replace?')) return null;
+        if (!folder0 && await there(folder, file) && !root.confirm(file + ' is already in that folder. Replace?')) return null;
         var w = folderWriter(folder, function () { return file; }, 0);
-        return { write: w.write, unfinished: w.current, finish: async function () { await w.close(); return { label: file, reader: await readerFor(folder, [file]) }; } };
+        var label = file + (folder0 ? ' in “' + folder.name + '”' : '');
+        return { write: w.write, unfinished: w.current, finish: async function () { await w.close(); return { label: label, reader: await readerFor(folder, [file]) }; } };
       }
       // parts: a folder of their own, a fresh one when an earlier archive left parts there
       var mine = new RegExp('^' + escapeRe(file) + '\\.\\d{3,4}$', 'i');
@@ -265,9 +267,11 @@
     var pct = size ? Math.round((1 - packed / size) * 100) : 0;
     return pct >= 1 ? pct + ' % smaller' : pct <= -1 ? -pct + ' % bigger' : 'about the same size';
   }
-  async function make() {
+  /** over: { folder, name, setting, cut } to make it without asking (Make an archive here); a click passes an event. */
+  async function make(over) {
+    over = over && over.folder ? over : null;
     if (busy || !(files.length || folders.length)) return;
-    var name = cleanName($('name').value) || 'Archive', setting = $('setting').value, cut = cutChoice();
+    var name = over ? over.name : cleanName($('name').value) || 'Archive', setting = over ? over.setting : $('setting').value, cut = over ? over.cut : cutChoice();
     $('name').value = name;
     if (cut.by === 'size' && !(cut.size >= 1024)) { toast('Choose a part size of at least 1 KB', true); return; }
     if (cut.by === 'count' && !(cut.count >= 2 && cut.count <= 999 && cut.count === Math.floor(cut.count))) { toast('Choose between 2 and 999 parts', true); return; }
@@ -276,7 +280,7 @@
     result.textContent = ''; result.className = 'result';
     try {
       var s = await zstd();
-      out = await target(name, cut);
+      out = await target(name, cut, over && over.folder);
       if (!out) { status('Not made'); return; }
       var size = Pool.size({ cores: navigator.hardwareConcurrency || 1, mobile: !!appInfo.mobile, setting: setting });
       pool = Pool.create({ size: size, worker: BASE + 'js/pack-worker.js', wasm: BASE + 'lib/zstd.wasm', dict: BASE + 'lib/bfza.dict' });
@@ -534,6 +538,83 @@
     updateTicked();
   }
 
+  // ------------------------------------------------------------------ right-click entries (BloodFlow 1.2.9)
+  /** Names in a folder (files and folders, any case). */
+  async function namesIn(folder) {
+    var list = await Promise.resolve(BloodFlow.files.folder.list(folder)).catch(function () { return []; });
+    return new Set((list || []).map(function (e) { return e.name.toLowerCase(); }));
+  }
+  /** "name", or the first "name (n)" not taken, where `taken(candidate)` says whether it is. */
+  function firstFree(base, taken) {
+    for (var k = 1; ; k++) { var n = k === 1 ? base : base + ' (' + k + ')'; if (!taken(n)) return n; }
+  }
+  /** The other parts of an archive in parts, from the folder the first one is in. */
+  async function withParts(items, parent) {
+    var NUM = /^(.*\.bfza)\.(\d{3,4})$/i, bases = [];
+    items.forEach(function (x) { var m = NUM.exec(x.name); if (m && bases.indexOf(m[1].toLowerCase()) < 0) bases.push(m[1].toLowerCase()); });
+    if (!parent || !bases.length) return items;
+    var have = new Set(items.map(function (x) { return x.name.toLowerCase(); })), out = items.slice();
+    var list = await Promise.resolve(BloodFlow.files.folder.list(parent)).catch(function () { return []; });
+    for (var i = 0; i < (list || []).length; i++) {
+      var e = list[i], m = NUM.exec(e.name);
+      if (e.folder || !m || have.has(e.name.toLowerCase()) || bases.indexOf(m[1].toLowerCase()) < 0) continue;
+      var d = await BloodFlow.files.folder.open(parent, e.name);
+      out.push({ name: d.name, size: d.size || 0, modified: (d.modified || 0) * 1000, src: Src.ofDoc(d), doc: d });
+    }
+    return out;
+  }
+  var lastAdd = 0;
+  /** A right-click entry: Add to an archive…, Make an archive here, Open, Extract here, Extract to a folder. */
+  async function fromMenu(docs, menu) {
+    var parent = (docs[0] && docs[0].parent) || null;
+    if (menu === 'add' || menu === 'make-here') {
+      // a fresh list, unless this continues the same selection (Windows hands a big one over in turns)
+      if (menu === 'make-here' || Date.now() - lastAdd > 10000) { files = []; folders = []; $('name').value = ''; }
+      if (menu === 'add') lastAdd = Date.now();
+      leaveArchive();
+      for (var i = 0; i < docs.length; i++) {
+        var d = docs[i];
+        if (d.folder) await addFolderDoc(d);
+        else addFile(d.name, d.size, (d.modified || 0) * 1000, Src.ofDoc(d));
+      }
+      named();
+      draw();
+      if (menu === 'add') return null;
+      // named after the one item, or after the folder holding several; beside them, "(2)" when taken
+      var one = docs.length === 1 ? docs[0] : null;
+      var base = cleanName(one ? (one.folder ? one.name : baseName(one.name)) : parent ? parent.name : 'Archive') || 'Archive';
+      if (!parent || !folderSaving()) { $('name').value = base; return make(); }
+      var taken = await namesIn(parent);
+      var name = firstFree(base, function (n) { return taken.has((n + '.bfza').toLowerCase()); });
+      $('name').value = name;
+      return make({ folder: parent, name: name, setting: opts.setting, cut: { by: 'off' } });
+    }
+    var r = sortOut(await withParts(itemsOfDocs(docs.filter(function (d) { return !d.folder; })), parent));
+    if (!r.archives.length) { toast('Only BloodZip archives (.bfza) can be opened or extracted', true); return null; }
+    if (menu === 'open') {
+      await openArchive(r.archives[0], {});
+      others = r.archives.slice(1);
+      drawMore();
+      return cur;
+    }
+    for (var k = 0; k < r.archives.length; k++) {
+      var arch = r.archives[k];
+      try { await openArchive(arch, {}); } catch (e) { failed(new Error(arch.name + ': ' + (e && e.message || e))); continue; }
+      var sub = '';
+      if (menu === 'extract-folder' && parent) {
+        var names = await namesIn(parent);
+        sub = firstFree(cleanName(arch.name.replace(/\.bfza$/i, '')) || 'Archive', function (n) { return names.has(n.toLowerCase()); });
+      }
+      var res = await takeOut(cur.a.entries, { folder: parent || undefined, sub: sub });
+      if (!res || res.cancelled || res.error) break;
+    }
+    return cur;
+  }
+  /** Files handed over: a right-click entry (how.menu), or plain opening. */
+  function onOpened(docs, how) {
+    return how && how.menu ? fromMenu(docs || [], how.menu) : handOver(itemsOfDocs(docs), how || {});
+  }
+
   /** A question with buttons in the page: resolves with the chosen key ('cancel' for Esc). */
   function ask(text, choices) {
     return new Promise(function (resolve) {
@@ -749,7 +830,7 @@
       var list = Array.prototype.map.call((e.dataTransfer && e.dataTransfer.files) || [], function (f) { return { name: f.name, size: f.size, modified: f.lastModified, src: Src.ofFile(f) }; });
       handOver(list, {}).catch(failed);
     });
-    if (BloodFlow.files && BloodFlow.files.onOpen) BloodFlow.files.onOpen(function (docs, how) { handOver(itemsOfDocs(docs), how || {}).catch(failed); });
+    if (BloodFlow.files && BloodFlow.files.onOpen) BloodFlow.files.onOpen(function (docs, how) { Promise.resolve(onOpened(docs, how)).catch(failed); });
     draw();
   }
   root.__bloodzip = {
@@ -761,7 +842,7 @@
         files: cur.a.entries.filter(function (e) { return e.kind === 'file'; }).map(function (e) { return { path: e.path, size: e.size, lost: !!e.lost }; }),
         folders: cur.a.entries.filter(function (e) { return e.kind === 'folder'; }).map(function (e) { return e.path; }) };
     },
-    deliver: function (docs, how) { return handOver(itemsOfDocs(docs), how || {}); },
+    deliver: function (docs, how) { return onOpened(docs, how); },
     busy: function () { return busy; },
     version: VERSION
   };
