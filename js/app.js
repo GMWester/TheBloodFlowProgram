@@ -17,7 +17,7 @@
   function status(t) { $('status').textContent = t; }
   function toast(t, err) { if (root.BloodFlow && BloodFlow.toast && BloodFlow.inApp) BloodFlow.toast(t, err ? { kind: 'error' } : undefined); else status(t); }
   function failed(e) { var t = (e && e.message || String(e)).replace(/^(bfza|zstd): /, ''); toast(t, true); status(t); }
-  function setBusy(b) { busy = b; $('btn-stop').hidden = !b; document.querySelectorAll('[data-busy]').forEach(function (x) { x.disabled = b; }); if (cur) updateTicked(); }
+  function setBusy(b) { busy = b; $('btn-stop').hidden = !b; document.querySelectorAll('[data-busy]').forEach(function (x) { x.disabled = b; }); if (cur) updateTicked(); if (!b) setTimeout(nextWaiting, 0); }
   function save() { if (root.BloodFlow && BloodFlow.storage) BloodFlow.storage.set('options', opts).catch(function () { /* not kept */ }); }
   function concat(parts, n) { var out = new Uint8Array(n), o = 0; for (var i = 0; i < parts.length; i++) { out.set(parts[i], o); o += parts[i].length; } return out; }
   function pad(k) { return String(k).padStart(k > 999 ? 4 : 3, '0'); }
@@ -610,9 +610,23 @@
     }
     return cur;
   }
-  /** Files handed over: a right-click entry (how.menu), or plain opening. */
+  /** Files handed over: a right-click entry (how.menu), or plain opening. While BloodZip is working (or
+   *  still taking the last ones in) they wait their turn instead of changing what is on screen. */
+  var waiting = [], handling = false;
   function onOpened(docs, how) {
-    return how && how.menu ? fromMenu(docs || [], how.menu) : handOver(itemsOfDocs(docs), how || {});
+    if (busy || handling) {
+      waiting.push([docs, how]);
+      status('Waiting until the job in hand is done');
+      return Promise.resolve(null);
+    }
+    handling = true;
+    var p = how && how.menu ? fromMenu(docs || [], how.menu) : handOver(itemsOfDocs(docs), how || {});
+    return Promise.resolve(p).finally(function () { handling = false; nextWaiting(); });
+  }
+  function nextWaiting() {
+    if (busy || handling || !waiting.length) return;
+    var w = waiting.shift();
+    Promise.resolve(onOpened(w[0], w[1])).catch(failed);
   }
 
   /** A question with buttons in the page: resolves with the chosen key ('cancel' for Esc). */
