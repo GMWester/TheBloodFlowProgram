@@ -170,6 +170,17 @@ function filesSection() {
         'A file you open from the file manager while BloodFlow is open gets a window of its own (a window showing only BloodFlow\'s own pages is used instead). Off: it opens in the main window.',
         s.files?.newWindow !== false, (v) => { s.files.newWindow = v; saveSettings(); }));
     }
+    // right-click entries modules add to the file manager (app 1.2.9, src-tauri/src/menus.rs)
+    const ms = state.info.mobile ? null : await invoke('menus_status').catch(() => null);
+    if (ms?.supported) {
+      const where = state.info.platform === 'windows' ? ' On Windows 11 they are under Show more options.'
+        : state.info.platform === 'macos' ? ' In Finder they are under Quick Actions.' : '';
+      rows.push(toggle('Right-click menu entries',
+        'Modules can add entries to the file manager\'s right-click menu, such as BloodZip\'s Extract here.' + where
+          + (state.info.portable ? ' Portable copy: off by default so nothing is left on this computer.' : ''),
+        s.files?.menu ?? !state.info.portable,
+        (v) => { s.files = s.files || {}; s.files.menu = v; saveSettings(); setTimeout(() => invoke('menus_refresh').catch(() => {}), 300); }));
+    }
     if (st?.supported) {
       const on = s.files?.register ?? !state.info.portable;
       rows.push(toggle('Let BloodFlow open files from the file manager',

@@ -608,6 +608,8 @@ pub async fn module_install<R: Runtime>(
         crate::icons::clear_cache(&state.paths, &manifest.id);
         // File types the module opens are registered with the system (Windows, Linux).
         crate::filetypes::refresh(&app);
+        // and its right-click entries (Windows, Linux, macOS)
+        crate::menus::refresh(&app);
         emit("done", 0, None);
         Ok(InstalledModule {
             dir: target.to_string_lossy().to_string(),
@@ -742,6 +744,7 @@ pub fn module_uninstall<R: Runtime>(
     }
     crate::icons::clear_cache(&state.paths, &id);
     crate::filetypes::refresh(&app);
+    crate::menus::refresh(&app);
     if purge_data {
         let _ = std::fs::remove_file(state.paths.module_storage_file(&id));
         let _ = std::fs::remove_dir_all(crate::files::files_root(&state, &id));
