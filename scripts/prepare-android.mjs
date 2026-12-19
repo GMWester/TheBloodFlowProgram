@@ -89,9 +89,9 @@ if (!manifest.includes('.IconDark')) {
 // ------------------------------------------------------------------ opening files
 // 1.2.2 adds 3D files to the first filter, 1.2.4 pictures, videos and sound that phones do not
 // know by name (.jxl, .heic, .mkv, .ac3, .rm, .mxf ...), 1.2.5 the filters for file managers
-// that give neither a name nor a type (Samsung's My Files), 1.2.6 .bmmf: rebuild the block when it is older.
+// that give neither a name nor a type (Samsung's My Files), 1.2.6 .bmmf, 1.2.9 .bfza: rebuild the block when it is older.
 // From 1.2.5 the block carries its version and ends with <!-- /bloodflow-open-files -->.
-const OPEN_FILES = 'bloodflow-open-files 1.2.6';
+const OPEN_FILES = 'bloodflow-open-files 1.2.9';
 if (manifest.includes('bloodflow-open-files') && !manifest.includes(OPEN_FILES)) {
   manifest = manifest.includes('<!-- /bloodflow-open-files -->')
     ? manifest.replace(/\s*<!-- bloodflow-open-files[\s\S]*?<!-- \/bloodflow-open-files -->/, '')
@@ -100,7 +100,7 @@ if (manifest.includes('bloodflow-open-files') && !manifest.includes(OPEN_FILES))
 if (!manifest.includes('bloodflow-open-files')) {
   // BloodFlow documents, 3D files and the pictures, videos and sound that phones often hand over
   // as application/octet-stream because they do not know them by name.
-  const ours = ['bgsi', 'bgmm', 'bmproj', 'bmmf', 'glb', 'gltf', 'vrm', 'obj', 'stl', 'ply', 'fbx', 'dae', '3ds', '3mf', 'usdz', 'blend',
+  const ours = ['bgsi', 'bgmm', 'bmproj', 'bmmf', 'bfza', 'glb', 'gltf', 'vrm', 'obj', 'stl', 'ply', 'fbx', 'dae', '3ds', '3mf', 'usdz', 'blend',
     'jxl', 'jxr', 'wdp', 'hdp', 'heic', 'heif', 'avif', 'psd', 'exr', 'hdr', 'tga', 'qoi', 'pcx', 'pnm', 'ppm', 'pgm', 'pbm', 'pam', 'pfm', 'dds',
     'dng', 'cr2', 'cr3', 'nef', 'arw', 'orf', 'rw2', 'raf',
     'mkv', 'webm', 'avi', 'wmv', 'asf', 'flv', 'f4v', 'ts', 'm2ts', 'mts', 'vob', 'ogv', 'mpg', 'mpeg', 'm2v', 'divx',
