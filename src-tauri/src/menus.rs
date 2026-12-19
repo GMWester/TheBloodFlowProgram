@@ -132,6 +132,7 @@ pub struct ModuleMenu {
 }
 
 /// A key under HKCU\Software\Classes and its values ("" is the default value).
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct RegKey {
     pub path: String,
@@ -142,6 +143,7 @@ pub struct RegKey {
 /// `Directory\shell` (folders) and `SystemFileAssociations\.<ending>\shell`; a two-part ending
 /// (bfza.001) goes under its last part, narrowed with AppliesTo. Each has its `command` key. Windows
 /// starts the command once per selected item. `icon` gives a module's Icon value.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn windows_plan(menus: &[ModuleMenu], exe: &str, icon: &dyn Fn(&str) -> String) -> Vec<RegKey> {
     let mut out = Vec::new();
     for m in menus {
@@ -228,6 +230,7 @@ pub fn apply_windows(old: &[String], plan: &[RegKey]) -> Result<Vec<String>, Str
 // ---------------------------------------------------------------- Linux
 
 /// The file managers whose program is on the PATH (only theirs get entries).
+#[cfg(any(target_os = "linux", test))]
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct FileManagers {
     pub dolphin: bool,
@@ -263,6 +266,7 @@ impl FileManagers {
 
 /// A file for a Linux file manager: `path` under the data folder (~/.local/share), or with `config`
 /// under the config folder (~/.config); `exec`: a program or a menu KDE wants executable.
+#[cfg(any(target_os = "linux", test))]
 #[derive(Debug, Clone, PartialEq)]
 pub struct LinuxFile {
     pub path: PathBuf,
@@ -272,15 +276,18 @@ pub struct LinuxFile {
 }
 
 /// Text from a manifest on one line (module names are not checked like titles are).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn clean(s: &str) -> String {
     s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().to_string()
 }
 /// A string value of a .desktop file.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn desktop_value(s: &str) -> String {
     clean(s).replace('\\', "\\\\")
 }
 /// A program path as a quoted argument of a desktop entry's Exec key: \ " ` $ escaped inside the
 /// quotes, then every backslash doubled (the file's own string escaping) and % written %%.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn desktop_exec(s: &str) -> String {
     let mut q = String::from("\"");
     for c in s.chars() {
@@ -293,6 +300,7 @@ fn desktop_exec(s: &str) -> String {
     q.replace('\\', "\\\\").replace('%', "%%")
 }
 /// Double-quoted as a shell (and GLib's command-line parser) reads it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn shell_dq(s: &str) -> String {
     let mut q = String::from("\"");
     for c in s.chars() {
@@ -305,6 +313,7 @@ fn shell_dq(s: &str) -> String {
     q
 }
 /// Single-quoted for /bin/sh.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
@@ -554,9 +563,11 @@ pub fn apply_thunar(config: &Path, system: &[PathBuf], ours: &[(String, String)]
 
 // ---------------------------------------------------------------- macOS
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const BUNDLE_ID: &str = "com.gmwester.bloodflow";
 /// Endings the app bundle declares (tauri.macos.conf.json): Finder can only offer an entry for
 /// files of a type it knows.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const MAC_TYPES: &[(&str, &str)] = &[
     ("bgsi", "com.gmwester.bloodflow.bgsi"),
     ("bgmm", "com.gmwester.bloodflow.bgmm"),
@@ -567,6 +578,7 @@ pub const MAC_TYPES: &[(&str, &str)] = &[
 
 /// The kinds of items a Quick Action is offered for, or None when macOS cannot describe them (an
 /// ending the app does not declare; two-part endings never are).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn mac_send_types(spec: &MenuSpec) -> Option<Vec<String>> {
     let (files, folders) = (on(spec, "files"), on(spec, "folders"));
     let types: Vec<String> = if !spec.extensions.is_empty() {
@@ -581,6 +593,7 @@ pub fn mac_send_types(spec: &MenuSpec) -> Option<Vec<String>> {
     (!types.is_empty()).then_some(types)
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn plist_value(s: &str) -> String {
     xml(&clean(s))
 }
@@ -588,6 +601,7 @@ fn plist_value(s: &str) -> String {
 /// A Finder Quick Action for an entry: (Contents/Info.plist, Contents/document.wflow). It runs
 /// `open -n -b <app> --args --menu …` with the selected items (a second launch hands them to the
 /// running BloodFlow), and removes itself when BloodFlow is gone.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn mac_workflow(module_id: &str, module_name: &str, spec: &MenuSpec, types: &[String]) -> (String, String) {
     const HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n";
     let title = plist_value(&format!("{}: {}", module_name, spec.title));
@@ -636,6 +650,7 @@ pub fn mac_workflow(module_id: &str, module_name: &str, spec: &MenuSpec, types: 
 }
 
 /// The Quick Actions for the installed modules' entries: (bundle path, Info.plist, document.wflow).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn mac_plan(menus: &[ModuleMenu], services: &Path) -> Vec<(PathBuf, String, String)> {
     let mut out = Vec::new();
     for m in menus {
@@ -681,6 +696,8 @@ pub fn apply_mac(old: &[PathBuf], plan: Vec<(PathBuf, String, String)>) -> Resul
 pub struct MenuState {
     gatherer: Gatherer,
     ticking: AtomicBool,
+    /// One writing of the entries at a time.
+    sync_lock: Mutex<()>,
 }
 
 /// A right-click call (from this launch's arguments or a second launch's): gathered with the others
@@ -712,8 +729,240 @@ pub fn request<R: Runtime>(app: &AppHandle<R>, req: MenuRequest) {
     });
 }
 
-/// Writes the entries for the installed modules again (filled in with the registration below).
-pub fn refresh<R: Runtime>(_app: &AppHandle<R>) {}
+// ---------------------------------------------------------------- keeping the entries in step
+
+/// The installed modules (folders in `modules`; hidden ones are staging) whose manifests are valid
+/// and list right-click entries, by id.
+pub fn collect_in(modules: &Path) -> Vec<ModuleMenu> {
+    let Ok(rd) = std::fs::read_dir(modules) else { return Vec::new() };
+    let mut out: Vec<ModuleMenu> = rd
+        .flatten()
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .filter_map(|e| crate::modules::read_manifest(&e.path()).ok().map(|m| (e.path(), m)))
+        .filter(|(_, m)| !m.menu.is_empty() && crate::modules::validate_manifest(m).is_ok())
+        .map(|(dir, m)| ModuleMenu {
+            icon_svg: crate::modules::safe_relative(&m.icon).and_then(|rel| std::fs::read(dir.join(rel)).ok()),
+            module: m.id,
+            name: m.name,
+            entries: m.menu,
+        })
+        .collect();
+    out.sort_by(|a, b| a.module.cmp(&b.module));
+    out
+}
+
+pub fn collect(state: &crate::AppState) -> Vec<ModuleMenu> {
+    collect_in(&state.paths.modules)
+}
+
+/// The Settings switch (`files.menu`): on unless turned off; portable copies leave no trace unless asked.
+pub fn wanted_in(settings: &serde_json::Value, portable: bool) -> bool {
+    settings.pointer("/files/menu").and_then(|v| v.as_bool()).unwrap_or(!portable)
+}
+
+pub fn wanted(state: &crate::AppState) -> bool {
+    let settings: serde_json::Value = std::fs::read(state.paths.settings_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    wanted_in(&settings, state.paths.portable)
+}
+
+pub fn supported() -> bool {
+    cfg!(any(windows, target_os = "linux", target_os = "macos"))
+}
+
+/// What the written entries depend on: the modules' entries, the program and (Linux) the file managers found.
+pub fn plan_hash(menus: &[ModuleMenu], target: &str, extra: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    serde_json::to_string(menus).unwrap_or_default().hash(&mut h);
+    target.hash(&mut h);
+    extra.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+/// menus.json in the app folder: what was written last time.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Record {
+    #[serde(default)]
+    written: Vec<String>,
+    #[serde(default)]
+    target: String,
+    #[serde(default)]
+    hash: String,
+}
+
+fn record_file(state: &crate::AppState) -> PathBuf {
+    state.paths.root.join("menus.json")
+}
+
+fn read_record(state: &crate::AppState) -> Record {
+    std::fs::read(record_file(state)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn write_record(state: &crate::AppState, rec: &Record) {
+    if let Ok(b) = serde_json::to_vec_pretty(rec) {
+        let _ = crate::paths::write_atomic(&record_file(state), &b);
+    }
+}
+
+/// Brings the system's right-click entries in line with the installed modules and the setting, in the
+/// background (at start, after module changes, when the setting changes).
+pub fn sync<R: Runtime>(app: &AppHandle<R>) {
+    if !supported() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let (Some(state), Some(menu_state)) = (app.try_state::<crate::AppState>(), app.try_state::<MenuState>()) else { return };
+        let _one_at_a_time = menu_state.sync_lock.lock();
+        let menus = if wanted(&state) { collect(&state) } else { Vec::new() };
+        let target = crate::paths::launch_target().to_string_lossy().to_string();
+        let old = read_record(&state);
+        let hash = plan_hash(&menus, &target, &platform::extra());
+        if old.hash == hash && old.target == target {
+            return;
+        }
+        match platform::apply(&state, &old.written, &menus, &target) {
+            Ok(written) => write_record(&state, &Record { written, target, hash }),
+            Err(e) => log::warn!("Right-click entries could not be written: {e}"),
+        }
+    });
+}
+
+/// Writes the entries again even when nothing seems to have changed.
+pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(state) = app.try_state::<crate::AppState>() {
+        let mut rec = read_record(&state);
+        rec.hash.clear();
+        write_record(&state, &rec);
+    }
+    sync(app);
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuStatus {
+    supported: bool,
+    on: bool,
+    modules: usize,
+    entries: usize,
+}
+
+/// For Settings: whether this system gets entries, the switch, and how many there are.
+#[tauri::command]
+pub fn menus_status<R: Runtime>(app: AppHandle<R>) -> MenuStatus {
+    let state = app.state::<crate::AppState>();
+    let menus = collect(&state);
+    MenuStatus { supported: supported(), on: supported() && wanted(&state), modules: menus.len(), entries: menus.iter().map(|m| m.entries.len()).sum() }
+}
+
+/// After the switch changed in Settings.
+#[tauri::command]
+pub fn menus_refresh<R: Runtime>(app: AppHandle<R>) {
+    refresh(&app);
+}
+
+#[cfg(windows)]
+mod platform {
+    use super::*;
+
+    pub fn extra() -> String {
+        String::new()
+    }
+
+    pub fn apply(state: &crate::AppState, old: &[String], menus: &[ModuleMenu], exe: &str) -> Result<Vec<String>, String> {
+        // each module's icon once, rendered from its SVG (the program's icon when that fails)
+        let cache = state.paths.icon_cache();
+        let icons: Vec<(String, String)> = menus
+            .iter()
+            .map(|m| {
+                let path = cache.join(format!("menu-{}.ico", m.module));
+                let made = m.icon_svg.as_ref().map(|svg| crate::filetypes::svg_to_ico(svg, &path)).unwrap_or(false);
+                (m.module.clone(), if made { format!("\"{}\",0", path.display()) } else { format!("\"{exe}\",0") })
+            })
+            .collect();
+        let icon = |id: &str| icons.iter().find(|(m, _)| m == id).map(|(_, v)| v.clone()).unwrap_or_else(|| format!("\"{exe}\",0"));
+        apply_windows(old, &windows_plan(menus, exe, &icon))
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod platform {
+    use super::*;
+
+    fn xdg(var: &str, fallback: &str) -> Option<PathBuf> {
+        std::env::var_os(var)
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(fallback)))
+    }
+
+    fn found() -> FileManagers {
+        FileManagers::found(&std::env::var_os("PATH").unwrap_or_default())
+    }
+
+    pub fn extra() -> String {
+        format!("{:?}", found())
+    }
+
+    pub fn apply(state: &crate::AppState, old: &[String], menus: &[ModuleMenu], exe: &str) -> Result<Vec<String>, String> {
+        let data = xdg("XDG_DATA_HOME", ".local/share").ok_or("No home folder")?;
+        let config = xdg("XDG_CONFIG_HOME", ".config").ok_or("No home folder")?;
+        let system: Vec<PathBuf> = std::env::var_os("XDG_CONFIG_DIRS")
+            .map(|v| std::env::split_paths(&v).filter(|p| p.is_absolute()).collect::<Vec<_>>())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| vec![PathBuf::from("/etc/xdg")]);
+        let fm = found();
+        // MIME types of endings (Dolphin): the modules' own types first, then the common ones
+        let own = crate::filetypes::collect(state).own;
+        let mime_of = |e: &str| {
+            own.iter().find(|t| t.ext == e).map(|t| t.mime.clone()).or_else(|| {
+                let m = crate::mime::for_ext(e);
+                (m != "application/octet-stream").then(|| m.to_string())
+            })
+        };
+        let files = linux_files(menus, exe, &fm, &mime_of);
+        let old: Vec<PathBuf> = old.iter().map(PathBuf::from).collect();
+        let written = apply_linux(&data, &config, &old, &files)?;
+        let actions = if fm.thunar { thunar_actions(menus, exe) } else { Vec::new() };
+        apply_thunar(&config, &system, &actions)?;
+        let _ = std::process::Command::new("gtk-update-icon-cache")
+            .args(["-q", "-t", "-f"])
+            .arg(data.join("icons/hicolor"))
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        Ok(written.iter().map(|p| p.to_string_lossy().to_string()).collect())
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod platform {
+    use super::*;
+
+    pub fn extra() -> String {
+        String::new()
+    }
+
+    pub fn apply(_state: &crate::AppState, old: &[String], menus: &[ModuleMenu], _exe: &str) -> Result<Vec<String>, String> {
+        let services = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Services")).ok_or("No home folder")?;
+        let old: Vec<PathBuf> = old.iter().map(PathBuf::from).collect();
+        let written = apply_mac(&old, mac_plan(menus, &services))?;
+        Ok(written.iter().map(|p| p.to_string_lossy().to_string()).collect())
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+mod platform {
+    use super::*;
+
+    pub fn extra() -> String {
+        String::new()
+    }
+
+    pub fn apply(_state: &crate::AppState, _old: &[String], _menus: &[ModuleMenu], _exe: &str) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -992,6 +1241,47 @@ mod tests {
         assert!(!services.join("BloodFlow bloodzip open.workflow").exists(), "the entries the module dropped are gone");
         assert!(mine.exists(), "a Quick Action of the user's own stays");
         let _ = std::fs::remove_dir_all(&services);
+    }
+
+    #[test]
+    fn wanted_follows_setting() {
+        assert!(wanted_in(&serde_json::json!({}), false), "on by default");
+        assert!(!wanted_in(&serde_json::json!({}), true), "portable copies: off by default");
+        assert!(!wanted_in(&serde_json::json!({ "files": { "menu": false } }), false));
+        assert!(wanted_in(&serde_json::json!({ "files": { "menu": true } }), true), "the user's choice wins");
+    }
+
+    #[test]
+    fn sync_plan_is_stable() {
+        let a = plan_hash(&[bloodzip()], "/usr/bin/bloodflow", "");
+        assert_eq!(a, plan_hash(&[bloodzip()], "/usr/bin/bloodflow", ""));
+        let mut fewer = bloodzip();
+        fewer.entries.pop();
+        assert_ne!(a, plan_hash(&[fewer], "/usr/bin/bloodflow", ""), "a dropped entry rewrites");
+        assert_ne!(a, plan_hash(&[], "/usr/bin/bloodflow", ""), "a removed module rewrites");
+        assert_ne!(a, plan_hash(&[bloodzip()], "/opt/bloodflow", ""), "a moved program rewrites");
+        assert_ne!(a, plan_hash(&[bloodzip()], "/usr/bin/bloodflow", "dolphin"), "a file manager installed since rewrites");
+    }
+
+    #[test]
+    fn collect_reads_installed_modules() {
+        let dir = std::env::temp_dir().join(format!("bf-collect-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let put = |id: &str, manifest: serde_json::Value| {
+            std::fs::create_dir_all(dir.join(id)).unwrap();
+            std::fs::write(dir.join(id).join("manifest.json"), manifest.to_string()).unwrap();
+        };
+        let menu = serde_json::json!([{ "id": "add", "title": "Add to an archive…", "on": ["files", "folders"] }]);
+        put("bloodzip", serde_json::json!({ "id": "bloodzip", "name": "BloodZip", "version": "1.0.0", "permissions": ["files"], "menu": menu }));
+        std::fs::write(dir.join("bloodzip/icon.svg"), "<svg/>").unwrap();
+        put("bloodnotes", serde_json::json!({ "id": "bloodnotes", "name": "BloodNotes", "version": "1.0.0" }));
+        put("bloodbad", serde_json::json!({ "id": "bloodbad", "name": "BloodBad", "version": "1.0.0", "menu": menu }));
+        put(".staging", serde_json::json!({ "id": "bloodzip", "name": "Old", "version": "0.1.0", "permissions": ["files"], "menu": menu }));
+        let got = collect_in(&dir);
+        assert_eq!(got.len(), 1, "only modules with valid entries: {got:?}");
+        assert_eq!((got[0].module.as_str(), got[0].name.as_str(), got[0].entries.len()), ("bloodzip", "BloodZip", 1));
+        assert_eq!(got[0].icon_svg.as_deref(), Some(b"<svg/>".as_slice()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

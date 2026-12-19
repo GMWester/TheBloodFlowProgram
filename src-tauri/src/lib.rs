@@ -378,6 +378,8 @@ pub fn run() {
             }
             #[cfg(desktop)]
             filetypes::sync(app.handle());
+            #[cfg(desktop)]
+            menus::sync(app.handle());
 
             #[cfg(target_os = "macos")]
             {
@@ -455,6 +457,8 @@ pub fn run() {
             docs::doc_info,
             docs::doc_take_opened,
             docs::menu_take,
+            menus::menus_status,
+            menus::menus_refresh,
             windows::window_busy,
             docs::doc_take_unhandled,
             docs::doc_view_elsewhere,
