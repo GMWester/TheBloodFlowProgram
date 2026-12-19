@@ -111,6 +111,32 @@ if (manifest) {
       if (o.extensions !== undefined && !(Array.isArray(o.extensions) && o.extensions.every(extOk))) fail('opens.extensions must be lowercase letters/digits without the dot');
     }
   }
+  // menu (app 1.2.9+): right-click entries [{ id, title, on: ['files', 'folders'], extensions: ['bfza', 'bfza.001'], folder }]
+  if (manifest.menu !== undefined) {
+    const m = manifest.menu;
+    if (!Array.isArray(m)) fail('menu must be an array of at most 8 right-click entries');
+    else {
+      if (m.length > 8) fail('menu must be an array of at most 8 right-click entries');
+      if (m.length && !(Array.isArray(manifest.permissions) && manifest.permissions.includes('files'))) fail('menu: a module with right-click entries must list the "files" permission');
+      const ids = new Set();
+      const titleOk = (t) => typeof t === 'string' && [...t.trim()].length >= 1 && [...t.trim()].length <= 60 && !t.trim().startsWith('.') && !/[\/\\"%$`<>|*?:&\u0000-\u001f\u007f-\u009f]/.test(t);
+      const endOk = (e) => /^[a-z0-9]{1,16}(\.[a-z0-9]{1,16})?$/.test(e || '');
+      for (const e of m) {
+        const where = `right-click entry "${e?.id}"`;
+        if (!/^[a-z0-9][a-z0-9-]{0,46}[a-z0-9]$/.test(e?.id || '')) fail(`${where}: id must be 2-48 lowercase letters, digits or dashes`);
+        if (ids.has(e?.id)) fail(`${where}: id is used twice`);
+        ids.add(e?.id);
+        if (!titleOk(e?.title)) fail(`${where}: title must be 1-60 characters, not start with a dot, and leave out / \\ " % $ \` < > | * ? : & and control characters`);
+        const on = e?.on;
+        if (!Array.isArray(on) || !on.length || !on.every((k) => k === 'files' || k === 'folders')) fail(`${where}: on must list files, folders or both`);
+        if (e?.extensions !== undefined) {
+          if (!Array.isArray(e.extensions) || !e.extensions.every(endOk)) fail(`${where}: extensions must be endings like bfza or bfza.001 (lowercase letters and digits)`);
+          if (!(Array.isArray(on) && on.every((k) => k === 'files'))) fail(`${where}: extensions are for entries on files only`);
+        }
+        if (e?.folder !== undefined && typeof e.folder !== 'boolean') fail(`${where}: folder must be true or false`);
+      }
+    }
+  }
   if (existsSync(join(dir, entry))) {
     const html = readFileSync(join(dir, entry), 'utf8');
     if (!html.includes('/_sdk/bloodflow.js')) warn('entry does not load /_sdk/bloodflow.js (no storage, theme or toasts)');

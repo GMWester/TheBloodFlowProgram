@@ -50,6 +50,9 @@ pub struct Manifest {
     /// Other files this module can open (images, videos, 3D models ...).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opens: Option<OpensSpec>,
+    /// Right-click entries for file managers (app 1.2.9+), see `menus.rs`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub menu: Vec<MenuSpec>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -94,6 +97,35 @@ fn default_role() -> String {
 
 pub fn valid_extension(e: &str) -> bool {
     (1..=16).contains(&e.len()) && e.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+}
+
+/// A right-click entry a module adds to the file manager (app 1.2.9+): shown on `on` ("files",
+/// "folders"), on files only with one of `extensions` when given ("bfza", "bfza.001"); with
+/// `folder` the module also gets the folder that holds the items.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuSpec {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub on: Vec<String>,
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    #[serde(default)]
+    pub folder: bool,
+}
+
+/// A file ending of one or two parts: "bfza", "bfza.001".
+pub fn valid_ending(e: &str) -> bool {
+    let parts: Vec<&str> = e.split('.').collect();
+    (1..=2).contains(&parts.len()) && parts.iter().all(|p| valid_extension(p))
+}
+
+/// A menu title every system's format can carry: 1-60 characters, not starting with a dot (a
+/// hidden script), without control characters or / \ " % $ ` < > | * ? : &.
+pub fn valid_menu_title(t: &str) -> bool {
+    let t = t.trim();
+    (1..=60).contains(&t.chars().count()) && !t.starts_with('.') && !t.chars().any(|c| c.is_control() || "/\\\"%$`<>|*?:&".contains(c))
 }
 
 /// A widget a module offers. `entry` is an HTML page shown in the in-app widget board
@@ -288,6 +320,33 @@ pub fn validate_manifest(m: &Manifest) -> Result<(), String> {
         }
         if !o.extensions.iter().all(|e| valid_extension(e)) {
             return Err("opens.extensions must be lowercase letters or digits".into());
+        }
+    }
+    if !m.menu.is_empty() {
+        if m.menu.len() > 8 {
+            return Err("menu: at most 8 right-click entries".into());
+        }
+        if !m.permissions.iter().any(|p| p == "files") {
+            return Err("menu: a module with right-click entries must list the \"files\" permission".into());
+        }
+        let mut ids = std::collections::HashSet::new();
+        for e in &m.menu {
+            let at = format!("Right-click entry \"{}\"", e.id);
+            if !valid_id(&e.id) || !ids.insert(e.id.clone()) {
+                return Err(format!("{at}: the id is invalid or repeated"));
+            }
+            if !valid_menu_title(&e.title) {
+                return Err(format!("{at}: the title must be 1-60 characters, not start with a dot, and leave out / \\ \" % $ ` < > | * ? : & and control characters"));
+            }
+            if e.on.is_empty() || e.on.iter().any(|k| k != "files" && k != "folders") {
+                return Err(format!("{at}: \"on\" must list files, folders or both"));
+            }
+            if !e.extensions.is_empty() && e.on.iter().any(|k| k != "files") {
+                return Err(format!("{at}: extensions are for entries on files only"));
+            }
+            if !e.extensions.iter().all(|x| valid_ending(x)) {
+                return Err(format!("{at}: extensions must be endings like bfza or bfza.001 (lowercase letters and digits)"));
+            }
         }
     }
     Ok(())
@@ -773,6 +832,65 @@ mod tests {
         assert!(!valid_id("a"));
         assert!(!valid_id("x-"));
         assert!(!valid_id("../x"));
+    }
+
+    fn with_menu(menu: serde_json::Value, perms: &[&str]) -> Manifest {
+        serde_json::from_value(serde_json::json!({
+            "id": "bloodzip", "name": "BloodZip", "version": "1.0.0", "permissions": perms, "menu": menu
+        }))
+        .unwrap()
+    }
+
+    fn bloodzip_menu() -> serde_json::Value {
+        serde_json::json!([
+            { "id": "add", "title": "Add to an archive…", "on": ["files", "folders"] },
+            { "id": "make-here", "title": "Make an archive here", "on": ["files", "folders"], "folder": true },
+            { "id": "open", "title": "Open", "on": ["files"], "extensions": ["bfza", "bfza.001"], "folder": true },
+            { "id": "extract-here", "title": "Extract here", "on": ["files"], "extensions": ["bfza", "bfza.001"], "folder": true },
+            { "id": "extract-folder", "title": "Extract to a folder", "on": ["files"], "extensions": ["bfza", "bfza.001"], "folder": true }
+        ])
+    }
+
+    #[test]
+    fn menu_entries_are_checked() {
+        let ok = with_menu(bloodzip_menu(), &["files"]);
+        assert_eq!(validate_manifest(&ok), Ok(()));
+        assert_eq!(ok.menu.len(), 5);
+        assert!(ok.menu[1].folder && !ok.menu[0].folder);
+        assert_eq!(ok.menu[3].extensions, vec!["bfza".to_string(), "bfza.001".to_string()]);
+        assert_eq!(ok.menu[0].on, vec!["files".to_string(), "folders".to_string()]);
+
+        let nine: Vec<serde_json::Value> =
+            (0..9).map(|i| serde_json::json!({ "id": format!("e{i}"), "title": "Do it", "on": ["files"] })).collect();
+        assert!(validate_manifest(&with_menu(serde_json::json!(nine), &["files"])).is_err(), "9 entries");
+        let twice = serde_json::json!([
+            { "id": "x1", "title": "One", "on": ["files"] },
+            { "id": "x1", "title": "Two", "on": ["files"] }
+        ]);
+        assert!(validate_manifest(&with_menu(twice, &["files"])).unwrap_err().contains("x1"), "repeated id");
+        let bad = |entry: serde_json::Value, why: &str| {
+            let e = validate_manifest(&with_menu(serde_json::json!([entry]), &["files"]));
+            assert!(e.as_ref().is_err_and(|m| m.contains("x1")), "{why}: {e:?}");
+        };
+        bad(serde_json::json!({ "id": "x1", "title": ".hidden", "on": ["files"] }), "title starting with a dot");
+        bad(serde_json::json!({ "id": "x1", "title": "Add & go", "on": ["files"] }), "& in the title");
+        bad(serde_json::json!({ "id": "x1", "title": "x".repeat(61), "on": ["files"] }), "61 characters");
+        bad(serde_json::json!({ "id": "x1", "title": "  ", "on": ["files"] }), "empty title");
+        bad(serde_json::json!({ "id": "x1", "title": "Go", "on": [] }), "no kind of item");
+        bad(serde_json::json!({ "id": "x1", "title": "Go", "on": ["drives"] }), "unknown kind of item");
+        bad(serde_json::json!({ "id": "x1", "title": "Go", "on": ["files", "folders"], "extensions": ["bfza"] }), "endings with folders");
+        bad(serde_json::json!({ "id": "x1", "title": "Go", "on": ["files"], "extensions": ["BFZA"] }), "capital ending");
+        bad(serde_json::json!({ "id": "x1", "title": "Go", "on": ["files"], "extensions": ["a.b.c"] }), "three-part ending");
+        let no_files = validate_manifest(&with_menu(bloodzip_menu(), &[]));
+        assert!(no_files.is_err_and(|m| m.contains("files")), "menu without the files permission");
+        assert_eq!(validate_manifest(&with_menu(serde_json::json!([]), &[])), Ok(()), "an empty menu needs nothing");
+
+        assert!(valid_ending("bfza") && valid_ending("bfza.001") && valid_ending("tar.gz"));
+        assert!(!valid_ending("BFZA") && !valid_ending("a.b.c") && !valid_ending(".bfza") && !valid_ending("bfza.") && !valid_ending(""));
+        assert!(valid_menu_title("Extract to “name”") && valid_menu_title("Add to an archive…"));
+        for t in [".x", "a/b", "a\\b", "a\"b", "50%", "$x", "a`b", "a<b", "a>b", "a|b", "a*b", "a?b", "a:b", "a&b", "a\tb", ""] {
+            assert!(!valid_menu_title(t), "{t:?}");
+        }
     }
 
     #[test]
