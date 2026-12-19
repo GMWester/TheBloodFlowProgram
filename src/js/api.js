@@ -41,6 +41,7 @@ async function mock(cmd, args) {
         portable: false, dataDir: '(browser preview)', moduleBaseUrl: MOCK_BASE,
         registryUrl: '', repository: 'GMWester/TheBloodFlowProgram', selfUpdating: false, tauriVersion: '-',
       };
+    case 'menu_take': return [];
     case 'settings_load': return mem.settings;
     case 'settings_save': mem.settings = args.settings; persist(); return null;
     case 'modules_installed': return mem.installed;

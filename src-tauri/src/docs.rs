@@ -45,6 +45,8 @@ pub struct DocStore {
     /// window that starts right after (it reloaded) gets them again instead of losing them; another
     /// window never does.
     recent: Mutex<HashMap<String, Taken>>,
+    /// Right-click calls (menus.rs) per window label, until the window takes them.
+    menus: Mutex<HashMap<String, Vec<MenuBatch>>>,
 }
 
 /// A file another app handed over that no installed module opens.
@@ -188,6 +190,17 @@ impl DocStore {
             }
         }
         Vec::new()
+    }
+
+    pub fn queue_menu(&self, window: &str, b: MenuBatch) {
+        if let Ok(mut q) = self.menus.lock() {
+            q.entry(window.to_string()).or_default().push(b);
+        }
+    }
+
+    /// The right-click calls waiting for a window, each taken once.
+    pub fn take_menu(&self, window: &str) -> Vec<MenuBatch> {
+        self.menus.lock().map(|mut q| q.remove(window).unwrap_or_default()).unwrap_or_default()
     }
 
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -1048,6 +1061,168 @@ pub fn doc_open_in_window<R: Runtime>(app: AppHandle<R>, store: State<'_, DocSto
     n
 }
 
+// ---------------------------------------------------------------- right-click entries (menus.rs)
+
+/// An item a right-click entry hands over, with the folder holding it when the entry asks for it.
+#[derive(Clone, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuDoc {
+    #[serde(flatten)]
+    pub doc: DocInfo,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<DocInfo>,
+}
+
+/// One right-click for a module: `menu` is the entry's id; `notice` says what was left out and why.
+#[derive(Clone, Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuBatch {
+    pub module: String,
+    pub menu: String,
+    pub title: String,
+    pub docs: Vec<MenuDoc>,
+    pub left_out: usize,
+    pub notice: Option<String>,
+}
+
+fn joined(list: &[String]) -> String {
+    match list.len() {
+        0 => String::new(),
+        1 => list[0].clone(),
+        n => format!("{} and {}", list[..n - 1].join(", "), list[n - 1]),
+    }
+}
+
+/// The documents for a right-click call: files and folders that fit the entry (with their folder as a
+/// folder document when it asks: one per folder); the rest is counted and named in a notice. No entry
+/// (`spec` None: the module or the entry is gone): nothing, and a notice.
+pub fn menu_batch(store: &DocStore, spec: Option<(&str, &modules::MenuSpec)>, req: &crate::menus::MenuRequest) -> MenuBatch {
+    let Some((name, spec)) = spec else {
+        return MenuBatch {
+            module: req.module.clone(),
+            menu: req.entry.clone(),
+            title: String::new(),
+            docs: Vec::new(),
+            left_out: req.items.len(),
+            notice: Some(format!("The module “{}” is not installed any more, so its right-click entry did nothing. Its entries are being removed.", req.module)),
+        };
+    };
+    let mut docs: Vec<MenuDoc> = Vec::new();
+    let mut parents: Vec<(PathBuf, DocInfo)> = Vec::new();
+    let (mut unfit, mut gone) = (0usize, 0usize);
+    for p in &req.items {
+        let Ok(meta) = std::fs::metadata(p) else {
+            gone += 1;
+            continue;
+        };
+        if !crate::menus::fits(spec, p, meta.is_dir()) {
+            unfit += 1;
+            continue;
+        }
+        let doc = store.insert(DocEntry { name: file_name_of(p), path: p.clone(), folder: meta.is_dir(), writable: true, uri: None });
+        let parent = if !spec.folder {
+            None
+        } else {
+            p.parent().filter(|d| !d.as_os_str().is_empty()).map(|d| match parents.iter().find(|(q, _)| q == d) {
+                Some((_, info)) => info.clone(),
+                None => {
+                    let info = store.insert(DocEntry { name: file_name_of(d), path: d.to_path_buf(), folder: true, writable: true, uri: None });
+                    parents.push((d.to_path_buf(), info.clone()));
+                    info
+                }
+            })
+        };
+        docs.push(MenuDoc { doc, parent });
+    }
+    let mut says = Vec::new();
+    if unfit > 0 {
+        let what = if !spec.extensions.is_empty() {
+            format!("{} files", joined(&spec.extensions.iter().map(|e| format!(".{e}")).collect::<Vec<_>>()))
+        } else if spec.on.iter().all(|k| k == "folders") {
+            "folders".to_string()
+        } else {
+            "files".to_string()
+        };
+        says.push(format!("“{}” works on {what}, so {unfit} item{} left out", spec.title, if unfit == 1 { " was" } else { "s were" }));
+    }
+    if gone > 0 {
+        says.push(format!("{gone} item{} no longer there", if gone == 1 { " is" } else { "s are" }));
+    }
+    MenuBatch {
+        module: req.module.clone(),
+        menu: spec.id.clone(),
+        title: docs.first().map(|d| d.doc.name.clone()).unwrap_or_default(),
+        docs,
+        left_out: unfit + gone,
+        notice: if says.is_empty() { None } else { Some(format!("{name}: {}.", says.join("; "))) },
+    }
+}
+
+/// A gathered right-click call: its module gets the items in a window, the way files opened from
+/// outside do. A call for a module or entry that is gone only shows a notice (and the entries are
+/// written again).
+pub fn open_for_menu<R: Runtime>(app: &AppHandle<R>, req: crate::menus::MenuRequest) {
+    let state = app.state::<AppState>();
+    let manifest = modules::read_manifest(&state.paths.module_dir(&req.module)).ok();
+    let spec = manifest.as_ref().and_then(|m| m.menu.iter().find(|e| e.id == req.entry).map(|e| (m.name.as_str(), e)));
+    let batch = menu_batch(&app.state::<DocStore>(), spec, &req);
+    if spec.is_none() {
+        crate::menus::refresh(app);
+    }
+    route_menu(app, batch);
+}
+
+fn route_menu<R: Runtime>(app: &AppHandle<R>, batch: MenuBatch) {
+    use crate::windows::Target;
+    let store = app.state::<DocStore>();
+    #[cfg(desktop)]
+    let target = if batch.docs.is_empty() { Target::Main } else { crate::windows::target_for_files(app) };
+    #[cfg(mobile)]
+    let target = Target::Main;
+    let label = match &target {
+        Target::Main => "main".to_string(),
+        Target::Existing(l) => l.clone(),
+        Target::New => crate::windows::new_label(app),
+    };
+    let title = format!("{} — The BloodFlow Program", if batch.title.is_empty() { "BloodFlow" } else { batch.title.as_str() });
+    store.queue_menu(&label, batch);
+    if target == Target::New {
+        #[cfg(desktop)]
+        {
+            if crate::windows::open_window(app, &label, &title).is_ok() {
+                return; // the new window takes it when it starts
+            }
+        }
+        // no new window: the main one takes it
+        for b in store.take_menu(&label) {
+            store.queue_menu("main", b);
+        }
+        tell_window(app, "main");
+        return;
+    }
+    let _ = title;
+    tell_window(app, &label);
+}
+
+fn tell_window<R: Runtime>(app: &AppHandle<R>, label: &str) {
+    let _ = app.emit_to(label, "menu-opened", ());
+    let window = if label == "main" { crate::ensure_main_window(app).ok() } else { app.get_webview_window(label) };
+    if let Some(w) = window {
+        #[cfg(desktop)]
+        {
+            let _ = w.unminimize();
+            let _ = w.show();
+        }
+        let _ = w.set_focus();
+    }
+}
+
+/// The right-click calls waiting for this window.
+#[tauri::command]
+pub fn menu_take<R: Runtime>(window: tauri::WebviewWindow<R>, store: State<'_, DocStore>) -> Vec<MenuBatch> {
+    store.take_menu(window.label())
+}
+
 /// Create a document for a file the app made itself (screenshots, recordings, decoded images).
 pub fn insert_file<R: Runtime>(app: &AppHandle<R>, path: PathBuf) -> DocInfo {
     let store = app.state::<DocStore>();
@@ -1208,6 +1383,111 @@ pub fn resolve(store: &DocStore, rest: &str) -> Result<PathBuf, &'static str> {
 
 #[cfg(test)]
 mod tests {
+    use crate::menus::MenuRequest;
+
+    fn menu_spec(on: &[&str], ext: &[&str], folder: bool) -> crate::modules::MenuSpec {
+        crate::modules::MenuSpec {
+            id: "extract-here".into(),
+            title: "Extract here".into(),
+            on: on.iter().map(|s| s.to_string()).collect(),
+            extensions: ext.iter().map(|s| s.to_string()).collect(),
+            folder,
+        }
+    }
+    fn fresh_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("bf-menu-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+    fn req(entry: &str, items: Vec<PathBuf>) -> MenuRequest {
+        MenuRequest { module: "bloodzip".into(), entry: entry.into(), items }
+    }
+
+    #[test]
+    fn menu_batch_folders() {
+        let d = fresh_dir("folders");
+        let sub = d.join("Photos");
+        std::fs::create_dir_all(&sub).unwrap();
+        let f = d.join("a.txt");
+        std::fs::write(&f, b"hi").unwrap();
+        let store = DocStore::default();
+        let add = crate::modules::MenuSpec { id: "add".into(), ..menu_spec(&["files", "folders"], &[], false) };
+        let b = menu_batch(&store, Some(("BloodZip", &add)), &req("add", vec![sub.clone(), f.clone()]));
+        assert_eq!(b.docs.len(), 2);
+        assert!(b.docs[0].doc.folder && b.docs[0].doc.name == "Photos" && b.docs[0].doc.kind == "folder");
+        assert!(!b.docs[1].doc.folder && b.docs[1].doc.name == "a.txt" && b.docs[1].doc.size == 2);
+        assert!(b.docs.iter().all(|d| d.parent.is_none()), "no folder was asked for");
+        assert_eq!((b.module.as_str(), b.menu.as_str(), b.left_out, b.notice.is_none()), ("bloodzip", "add", 0, true));
+        assert_eq!(store.get(&b.docs[0].doc.token).unwrap().path, sub, "the token reaches the folder");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn menu_batch_gives_parents() {
+        let d = fresh_dir("parents");
+        let e = d.join("other");
+        std::fs::create_dir_all(&e).unwrap();
+        let items = vec![d.join("x.bfza"), d.join("y.bfza"), e.join("z.bfza")];
+        for p in &items {
+            std::fs::write(p, b"BFZA").unwrap();
+        }
+        let store = DocStore::default();
+        let spec = menu_spec(&["files"], &["bfza"], true);
+        let b = menu_batch(&store, Some(("BloodZip", &spec)), &req("extract-here", items));
+        assert_eq!(b.docs.len(), 3);
+        let parent = |i: usize| b.docs[i].parent.clone().expect("a parent");
+        assert_eq!(parent(0).token, parent(1).token, "one folder document per folder");
+        assert_ne!(parent(0).token, parent(2).token);
+        assert!(parent(0).folder && parent(0).writable && parent(0).kind == "folder");
+        assert_eq!(store.get(&parent(0).token).unwrap().path, d);
+        assert_eq!(store.get(&parent(2).token).unwrap().path, e);
+        assert_eq!(b.title, "x.bfza");
+        let v = serde_json::to_value(&b).unwrap();
+        assert!(v["docs"][0]["token"].is_string() && v["docs"][0]["name"] == "x.bfza", "the document's fields stay at the top: {v}");
+        assert_eq!(v["docs"][0]["parent"]["folder"], true);
+        assert_eq!(v["leftOut"], 0);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn menu_batch_leaves_out() {
+        let d = fresh_dir("leaves");
+        let good = d.join("x.bfza");
+        std::fs::write(&good, b"BFZA").unwrap();
+        let other = d.join("note.txt");
+        std::fs::write(&other, b"hi").unwrap();
+        let dir = d.join("y.bfza");
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = DocStore::default();
+        let spec = menu_spec(&["files"], &["bfza"], true);
+        let b = menu_batch(&store, Some(("BloodZip", &spec)), &req("extract-here", vec![dir, d.join("gone.bfza"), good, other]));
+        assert_eq!(b.docs.len(), 1);
+        assert_eq!(b.docs[0].doc.name, "x.bfza");
+        assert_eq!(b.left_out, 3);
+        let n = b.notice.clone().unwrap_or_default();
+        assert!(n.contains("Extract here") && n.contains(".bfza"), "{n}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn menu_batch_unknown_module() {
+        let store = DocStore::default();
+        let b = menu_batch(&store, None, &req("add", vec![PathBuf::from("/x")]));
+        assert!(b.docs.is_empty());
+        assert!(b.notice.clone().unwrap_or_default().contains("not installed"), "{:?}", b.notice);
+    }
+
+    #[test]
+    fn take_menu_once() {
+        let store = DocStore::default();
+        let b = MenuBatch { module: "bloodzip".into(), menu: "add".into(), title: "x".into(), docs: vec![], left_out: 0, notice: None };
+        store.queue_menu("window-2", b);
+        assert!(store.take_menu("main").is_empty(), "other windows get nothing");
+        assert_eq!(store.take_menu("window-2").len(), 1);
+        assert!(store.take_menu("window-2").is_empty(), "taken once");
+    }
+
     #[test]
     fn paths_from_args_ignores_menu_calls() {
         let dir = std::env::temp_dir().join(format!("bf-menu-args-{}", std::process::id()));
