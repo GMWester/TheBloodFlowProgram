@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>BloodZip</title>
+  <link rel="stylesheet" href="/_sdk/bloodflow.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="/_sdk/bloodflow.js"></script>
+  <script src="lib/zstd.js"></script>
+  <script src="lib/bfza.js"></script>
+  <script src="lib/fflate.js"></script>
+  <script src="js/source.js"></script>
+  <script src="js/parts.js"></script>
+  <script src="js/save.js"></script>
+  <script src="js/pool.js"></script>
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></symbol>
+      <symbol id="i-open" viewBox="0 0 24 24"><path d="M4 7l8-4 8 4v10l-8 4-8-4z"/><path d="M4 7l8 4 8-4M12 11v10"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+      <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></symbol>
+      <symbol id="i-pack" viewBox="0 0 24 24"><path d="M12 3v11M7 9l5 5 5-5"/><path d="M4 15v4h16v-4"/></symbol>
+      <symbol id="i-out" viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4h16v-4"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+    </defs>
+  </svg>
+  <header class="bf-header top">
+    <strong class="name">BloodZip</strong>
+    <span class="grow"></span>
+    <button class="bf-btn" id="btn-add"><svg class="ic"><use href="#i-plus"/></svg><span>Add files</span></button>
+    <button class="bf-btn" id="btn-folder"><svg class="ic"><use href="#i-folder"/></svg><span>Add folder</span></button>
+    <button class="bf-btn" id="btn-open"><svg class="ic"><use href="#i-open"/></svg><span>Open archive</span></button>
+    <button class="bf-btn" id="btn-stop" hidden><svg class="ic"><use href="#i-stop"/></svg><span>Stop</span></button>
+  </header>
+  <main class="main" id="drop">
+    <section class="empty" id="empty">
+      <svg class="ic big"><use href="#i-open"/></svg>
+      <p><strong>Blood Flow Zip Archives (.bfza)</strong></p>
+      <p class="muted small">Pack files and folders into one archive, as small as zstd makes them: every file stored once, blocks packed on every core, small files helped by BloodFlow's own dictionary. Cut it into parts (name.bfza.001 …) for mail or drives with a size limit. Open an archive (or all its parts) to see what is inside, take files out, or check it.</p>
+      <p class="muted small">Add files or a folder to make an archive; open one with Open archive.</p>
+    </section>
+
+    <section class="make" id="make" hidden>
+      <div class="list-head"><h2>Files to pack</h2><span class="muted small" id="total"></span><span class="grow"></span><button class="bf-btn small" id="btn-clear">Clear</button></div>
+      <ul class="items" id="items"></ul>
+      <div class="opts">
+        <label class="field"><span>Name</span><span class="row"><input type="text" id="name" spellcheck="false" aria-label="Name of the archive"><span class="muted">.bfza</span></span></label>
+        <label class="field"><span>Setting</span><select id="setting">
+          <option value="fast">Fast: packs quickly (zstd level 3, 4 MB blocks)</option>
+          <option value="balanced">Balanced: small and quick (level 9, 8 MB blocks)</option>
+          <option value="smallest">Smallest: as small as it gets, slowly (level 19, 32 MB blocks)</option>
+        </select></label>
+        <label class="field"><span>Cut into parts</span><select id="cut">
+          <option value="off">No: one file</option>
+          <option value="size">By the size of each part</option>
+          <option value="count">By the number of parts</option>
+        </select></label>
+        <div class="cut-row" id="cut-size-row" hidden>
+          <select id="cut-size" aria-label="Size of each part">
+            <option value="10485760">10 MB</option><option value="26214400">25 MB</option><option value="104857600">100 MB</option>
+            <option value="734003200">700 MB (a CD)</option><option value="4294967295">4 GB (FAT32 drives)</option><option value="own">Your own</option>
+          </select>
+          <span id="cut-own-row" hidden><input type="number" id="cut-own" min="1" step="any" value="50" aria-label="Your own size"> <select id="cut-unit" aria-label="Unit"><option>KB</option><option selected>MB</option><option>GB</option></select></span>
+        </div>
+        <div class="cut-row" id="cut-count-row" hidden><input type="number" id="cut-count" min="2" max="999" value="2" aria-label="Number of parts"> <span class="muted small">parts, all the same size (the last a little smaller)</span></div>
+        <p class="muted small" id="where"></p>
+        <div class="actions"><button class="bf-btn primary" id="btn-make" data-busy><svg class="ic"><use href="#i-pack"/></svg><span>Make the archive</span></button></div>
+        <progress id="progress" max="1" value="0" hidden></progress>
+        <p class="small" id="make-text"></p>
+        <p class="result" id="result"></p>
+      </div>
+    </section>
+
+    <section class="archive" id="archive" hidden></section>
+  </main>
+  <footer class="status" id="status">Ready</footer>
+</body>
+</html>
