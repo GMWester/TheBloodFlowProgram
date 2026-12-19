@@ -900,10 +900,15 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
+    let args: Vec<String> = args.into_iter().map(|a| a.as_ref().to_string()).collect();
+    // a right-click entry (menus.rs): its items go to the entry's module, not plain opening
+    if args.iter().skip(1).any(|a| a == "--menu") {
+        return Vec::new();
+    }
     let mut skip_next = false;
     let mut out = Vec::new();
-    for (i, a) in args.into_iter().enumerate() {
-        let a = a.as_ref();
+    for (i, a) in args.iter().enumerate() {
+        let a = a.as_str();
         if i == 0 {
             continue; // the program itself
         }
@@ -1203,6 +1208,18 @@ pub fn resolve(store: &DocStore, rest: &str) -> Result<PathBuf, &'static str> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn paths_from_args_ignores_menu_calls() {
+        let dir = std::env::temp_dir().join(format!("bf-menu-args-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("a.txt");
+        std::fs::write(&f, b"x").unwrap();
+        let p = f.to_string_lossy().to_string();
+        assert_eq!(paths_from_args(["app", p.as_str()]), vec![f.clone()], "a plain file still opens");
+        assert!(paths_from_args(["app", "--menu", "bloodzip:add", "--", p.as_str()]).is_empty(), "a right-click call is not plain opening");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     use super::*;
 
     #[test]
