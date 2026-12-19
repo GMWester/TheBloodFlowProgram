@@ -225,6 +225,333 @@ pub fn apply_windows(old: &[String], plan: &[RegKey]) -> Result<Vec<String>, Str
     Ok(entries)
 }
 
+// ---------------------------------------------------------------- Linux
+
+/// The file managers whose program is on the PATH (only theirs get entries).
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct FileManagers {
+    pub dolphin: bool,
+    pub nautilus: bool,
+    pub caja: bool,
+    pub nemo: bool,
+    pub thunar: bool,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl FileManagers {
+    pub fn found(path_var: &std::ffi::OsStr) -> FileManagers {
+        let dirs: Vec<PathBuf> = std::env::split_paths(path_var).collect();
+        let has = |name: &str| {
+            dirs.iter().any(|d| {
+                std::fs::metadata(d.join(name)).map(|m| {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        m.is_file() && m.permissions().mode() & 0o111 != 0
+                    }
+                    #[cfg(not(unix))]
+                    {
+                        m.is_file()
+                    }
+                })
+                .unwrap_or(false)
+            })
+        };
+        FileManagers { dolphin: has("dolphin"), nautilus: has("nautilus"), caja: has("caja"), nemo: has("nemo"), thunar: has("thunar") }
+    }
+}
+
+/// A file for a Linux file manager: `path` under the data folder (~/.local/share), or with `config`
+/// under the config folder (~/.config); `exec`: a program or a menu KDE wants executable.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinuxFile {
+    pub path: PathBuf,
+    pub config: bool,
+    pub text: String,
+    pub exec: bool,
+}
+
+/// Text from a manifest on one line (module names are not checked like titles are).
+fn clean(s: &str) -> String {
+    s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().to_string()
+}
+/// A string value of a .desktop file.
+fn desktop_value(s: &str) -> String {
+    clean(s).replace('\\', "\\\\")
+}
+/// A program path as a quoted argument of a desktop entry's Exec key: \ " ` $ escaped inside the
+/// quotes, then every backslash doubled (the file's own string escaping) and % written %%.
+fn desktop_exec(s: &str) -> String {
+    let mut q = String::from("\"");
+    for c in s.chars() {
+        if matches!(c, '"' | '`' | '$' | '\\') {
+            q.push('\\');
+        }
+        q.push(c);
+    }
+    q.push('"');
+    q.replace('\\', "\\\\").replace('%', "%%")
+}
+/// Double-quoted as a shell (and GLib's command-line parser) reads it.
+fn shell_dq(s: &str) -> String {
+    let mut q = String::from("\"");
+    for c in s.chars() {
+        if matches!(c, '"' | '`' | '$' | '\\') {
+            q.push('\\');
+        }
+        q.push(c);
+    }
+    q.push('"');
+    q
+}
+/// Single-quoted for /bin/sh.
+fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+fn xml(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+fn on(e: &MenuSpec, kind: &str) -> bool {
+    e.on.iter().any(|k| k == kind)
+}
+
+/// The files for Dolphin (service menus in a submenu named after the module, one file per kind of
+/// item: Dolphin matches MIME types, so two-part endings are left out), GNOME Files and Caja (scripts
+/// in a folder named after the module: they show on every selection, the app leaves out what does not
+/// fit) and Nemo (actions), plus the module's icon for the menus that show icons.
+#[cfg(any(target_os = "linux", test))]
+pub fn linux_files(menus: &[ModuleMenu], exe: &str, fm: &FileManagers, mime_of: &dyn Fn(&str) -> Option<String>) -> Vec<LinuxFile> {
+    let mut out = Vec::new();
+    for m in menus.iter().filter(|m| !m.entries.is_empty()) {
+        let icon = format!("bloodflow-{}", m.module);
+        let name = clean(&m.name);
+        if let (true, Some(svg)) = (fm.dolphin || fm.nemo || fm.thunar, &m.icon_svg) {
+            out.push(LinuxFile { path: PathBuf::from(format!("icons/hicolor/scalable/apps/{icon}.svg")), config: false, text: String::from_utf8_lossy(svg).into_owned(), exec: false });
+        }
+        if fm.dolphin {
+            let mut groups: Vec<(Vec<String>, Vec<&MenuSpec>)> = Vec::new();
+            for e in &m.entries {
+                let mut mimes: Vec<String> = if !e.extensions.is_empty() {
+                    e.extensions.iter().filter(|x| !x.contains('.')).filter_map(|x| mime_of(x)).collect()
+                } else if on(e, "files") && on(e, "folders") {
+                    vec!["all/all".into()]
+                } else if on(e, "folders") {
+                    vec!["inode/directory".into()]
+                } else {
+                    vec!["all/allfiles".into()]
+                };
+                mimes.dedup();
+                if mimes.is_empty() {
+                    continue;
+                }
+                match groups.iter_mut().find(|(g, _)| *g == mimes) {
+                    Some((_, list)) => list.push(e),
+                    None => groups.push((mimes, vec![e])),
+                }
+            }
+            for (n, (mimes, entries)) in groups.iter().enumerate() {
+                let mut t = format!(
+                    "[Desktop Entry]\nType=Service\nName={sub}\nServiceTypes=KonqPopupMenu/Plugin\nMimeType={};\nActions={};\nX-KDE-Submenu={sub}\nX-KDE-Priority=TopLevel\nIcon={icon}\n",
+                    mimes.join(";"),
+                    entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>().join(";"),
+                    sub = desktop_value(&name)
+                );
+                for e in entries {
+                    t.push_str(&format!(
+                        "\n[Desktop Action {}]\nName={}\nIcon={icon}\nExec={} --menu {}:{} -- %F\n",
+                        e.id,
+                        desktop_value(&e.title),
+                        desktop_exec(exe),
+                        m.module,
+                        e.id
+                    ));
+                }
+                out.push(LinuxFile { path: PathBuf::from(format!("kio/servicemenus/bloodflow-{}-{}.desktop", m.module, n + 1)), config: false, text: t, exec: true });
+            }
+        }
+        let folder = name.replace('/', "-").trim_start_matches('.').to_string();
+        for e in &m.entries {
+            let script = format!(
+                "#!/bin/sh\n# Added by The BloodFlow Program for {name} (\"{}\"); BloodFlow removes it with the module.\n[ -x {q} ] || {{ rm -f \"$0\"; exit 0; }}\nexec {q} --menu {}:{} -- \"$@\"\n",
+                clean(&e.title),
+                m.module,
+                e.id,
+                q = sh_quote(exe)
+            );
+            let title = e.title.trim();
+            if fm.nautilus {
+                out.push(LinuxFile { path: PathBuf::from(format!("nautilus/scripts/{folder}/{title}")), config: false, text: script.clone(), exec: true });
+            }
+            if fm.caja {
+                out.push(LinuxFile { path: PathBuf::from(format!("caja/scripts/{folder}/{title}")), config: true, text: script, exec: true });
+            }
+            if fm.nemo {
+                let kinds = if !e.extensions.is_empty() {
+                    e.extensions.iter().map(|x| format!("{x};")).collect::<String>()
+                } else if on(e, "files") && on(e, "folders") {
+                    "any;".to_string()
+                } else if on(e, "folders") {
+                    "dir;".to_string()
+                } else {
+                    "nodirs;".to_string()
+                };
+                out.push(LinuxFile {
+                    path: PathBuf::from(format!("nemo/actions/bloodflow-{}-{}.nemo_action", m.module, e.id)),
+                    config: false,
+                    text: format!(
+                        "[Nemo Action]\nName={name}: {}\nComment=The BloodFlow Program\nExec={} --menu {}:{} -- %F\nIcon-Name={icon}\nSelection=notnone\nExtensions={kinds}\nQuote=double\n",
+                        clean(&e.title),
+                        shell_dq(exe),
+                        m.module,
+                        e.id
+                    ),
+                    exec: false,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Thunar's custom actions, one per entry: (unique id, the <action> element).
+#[cfg(any(target_os = "linux", test))]
+pub fn thunar_actions(menus: &[ModuleMenu], exe: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for m in menus {
+        for e in &m.entries {
+            let id = format!("bloodflow-{}-{}", m.module, e.id);
+            let patterns = if e.extensions.is_empty() { "*".to_string() } else { e.extensions.iter().map(|x| format!("*.{x}")).collect::<Vec<_>>().join(";") };
+            let mut x = format!(
+                "<action>\n\t<icon>bloodflow-{}</icon>\n\t<name>{}</name>\n\t<unique-id>{id}</unique-id>\n\t<command>{}</command>\n\t<description>The BloodFlow Program</description>\n\t<patterns>{}</patterns>\n",
+                m.module,
+                xml(&format!("{}: {}", clean(&m.name), clean(&e.title))),
+                xml(&format!("{} --menu {}:{} -- %F", shell_dq(exe), m.module, e.id)),
+                xml(&patterns)
+            );
+            if on(e, "folders") {
+                x.push_str("\t<directories/>\n");
+            }
+            if on(e, "files") {
+                x.push_str("\t<audio-files/>\n\t<image-files/>\n\t<other-files/>\n\t<text-files/>\n\t<video-files/>\n");
+            }
+            x.push_str("</action>");
+            out.push((id, x));
+        }
+    }
+    out
+}
+
+/// Thunar's uca.xml with every action of BloodFlow's (unique-id `bloodflow-…`) taken out and `ours`
+/// put in before `</actions>`, in the file's own line ends; everything else stays as it was. A file
+/// without `</actions>` is left alone.
+#[cfg(any(target_os = "linux", test))]
+pub fn thunar_merge(existing: &str, ours: &[(String, String)]) -> String {
+    if !existing.contains("</actions>") {
+        return existing.to_string();
+    }
+    let b = existing;
+    let mut out = String::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let rest = &b[i..];
+        if rest.starts_with("<!--") {
+            let end = rest.find("-->").map(|e| i + e + 3).unwrap_or(b.len());
+            out.push_str(&b[i..end]);
+            i = end;
+            continue;
+        }
+        if rest.starts_with("<action>") || rest.starts_with("<action ") {
+            if let Some(e) = rest.find("</action>") {
+                let end = i + e + "</action>".len();
+                if b[i..end].contains("<unique-id>bloodflow-") {
+                    let after = &b[end..];
+                    i = end + if after.starts_with("\r\n") { 2 } else if after.starts_with('\n') { 1 } else { 0 };
+                } else {
+                    out.push_str(&b[i..end]);
+                    i = end;
+                }
+                continue;
+            }
+        }
+        let c = rest.chars().next().unwrap_or(' ');
+        out.push(c);
+        i += c.len_utf8();
+    }
+    if ours.is_empty() {
+        return out;
+    }
+    let eol = if existing.contains("\r\n") { "\r\n" } else { "\n" };
+    let at = out.rfind("</actions>").unwrap_or(out.len());
+    let line = out[..at].rfind('\n').map(|p| p + 1).unwrap_or(0);
+    let at = if out[line..at].trim().is_empty() { line } else { at };
+    let add: String = ours.iter().map(|(_, x)| format!("{}{eol}", x.replace('\n', eol))).collect();
+    out.insert_str(at, &add);
+    out
+}
+
+/// Writes the files (scripts and KDE menus executable), removes those of an earlier plan that this one
+/// does not have (only BloodFlow's own: `bloodflow-…` files, and scripts that say BloodFlow added
+/// them) and the script folders that leaves empty. Returns the paths written.
+#[cfg(any(target_os = "linux", test))]
+pub fn apply_linux(data: &Path, config: &Path, old: &[PathBuf], files: &[LinuxFile]) -> Result<Vec<PathBuf>, String> {
+    let mut written = Vec::new();
+    for f in files {
+        let p = if f.config { config.join(&f.path) } else { data.join(&f.path) };
+        if let Some(d) = p.parent() {
+            std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        }
+        crate::paths::write_atomic(&p, f.text.as_bytes())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(if f.exec { 0o755 } else { 0o644 })).map_err(|e| e.to_string())?;
+        }
+        written.push(p);
+    }
+    for p in old.iter().filter(|p| !written.contains(p)) {
+        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let script = p.parent().and_then(|d| d.parent()).map(|s| s.ends_with("scripts")).unwrap_or(false);
+        let ours = if script {
+            std::fs::read_to_string(p).map(|t| t.contains("# Added by The BloodFlow Program")).unwrap_or(false)
+        } else {
+            name.starts_with("bloodflow-")
+        };
+        if ours && (p.starts_with(data) || p.starts_with(config)) {
+            let _ = std::fs::remove_file(p);
+            if script {
+                if let Some(d) = p.parent() {
+                    let _ = std::fs::remove_dir(d); // only when empty
+                }
+            }
+        }
+    }
+    Ok(written)
+}
+
+/// Thunar's uca.xml in the config folder with our actions merged in; a user without one starts from
+/// the system's (`system`: the XDG config folders), so Thunar's own actions stay. True when written.
+#[cfg(any(target_os = "linux", test))]
+pub fn apply_thunar(config: &Path, system: &[PathBuf], ours: &[(String, String)]) -> Result<bool, String> {
+    let path = config.join("Thunar").join("uca.xml");
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(_) if ours.is_empty() => return Ok(false),
+        Err(_) => system
+            .iter()
+            .find_map(|d| std::fs::read_to_string(d.join("Thunar").join("uca.xml")).ok())
+            .unwrap_or_else(|| "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<actions>\n</actions>\n".to_string()),
+    };
+    let merged = thunar_merge(&existing, ours);
+    if merged == existing && path.exists() {
+        return Ok(false);
+    }
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    crate::paths::write_atomic(&path, merged.as_bytes())?;
+    Ok(true)
+}
+
 /// The app's gatherer, and whether its timer runs (managed from the start, before the app is set up:
 /// a second launch can hand over a call that early).
 #[derive(Default)]
@@ -330,7 +657,7 @@ mod tests {
         ModuleMenu {
             module: "bloodzip".into(),
             name: "BloodZip".into(),
-            icon_svg: None,
+            icon_svg: Some(b"<svg/>".to_vec()),
             entries: vec![
                 e("add", "Add to an archive…", &["files", "folders"], &[], false),
                 e("make-here", "Make an archive here", &["files", "folders"], &[], true),
@@ -373,6 +700,125 @@ mod tests {
         assert!(windows_plan(&[none], exe, &icon).is_empty());
         // 5 entries: add and make-here on files and folders (4 places), three archive entries on .bfza and .001 (6)
         assert_eq!(windows_plan(&[bloodzip()], exe, &icon).iter().filter(|k| !k.path.ends_with(r"\command")).count(), 10);
+    }
+
+    fn all_found() -> FileManagers {
+        FileManagers { dolphin: true, nautilus: true, caja: true, nemo: true, thunar: true }
+    }
+    fn bfza_mime(e: &str) -> Option<String> {
+        (e == "bfza").then(|| "application/x-bfza".to_string())
+    }
+    fn file<'a>(files: &'a [LinuxFile], path: &str) -> &'a LinuxFile {
+        files.iter().find(|f| f.path == Path::new(path)).unwrap_or_else(|| panic!("no {path}: {:?}", files.iter().map(|f| &f.path).collect::<Vec<_>>()))
+    }
+
+    #[test]
+    fn linux_files_for_bloodzip() {
+        let files = linux_files(&[bloodzip()], "/opt/Blood Flow/bloodflow", &all_found(), &bfza_mime);
+        let dolphin: Vec<&LinuxFile> = files.iter().filter(|f| f.path.starts_with("kio/servicemenus")).collect();
+        assert_eq!(dolphin.len(), 2, "one service menu per kind of item");
+        let all = dolphin.iter().find(|f| f.text.contains("MimeType=all/all;")).expect("files and folders");
+        assert!(all.text.contains("Actions=add;make-here;") && all.text.contains("X-KDE-Submenu=BloodZip") && all.exec && !all.config);
+        assert!(all.text.starts_with("[Desktop Entry]\nType=Service\nName=BloodZip\n"), "{}", all.text);
+        let arch = dolphin.iter().find(|f| f.text.contains("MimeType=application/x-bfza;")).expect(".bfza");
+        assert!(arch.text.contains("Actions=open;extract-here;extract-folder;") && arch.text.contains("X-KDE-Submenu=BloodZip"));
+        assert!(arch.text.contains("Exec=\"/opt/Blood Flow/bloodflow\" --menu bloodzip:extract-here -- %F\n"), "{}", arch.text);
+        assert!(arch.text.contains("[Desktop Action extract-here]\nName=Extract here\n"));
+        for (root_config, p) in [(false, "nautilus/scripts/BloodZip/Extract here"), (true, "caja/scripts/BloodZip/Extract here")] {
+            let f = file(&files, p);
+            assert!(f.exec && f.config == root_config && f.text.starts_with("#!/bin/sh\n"), "{p}");
+            assert!(f.text.contains("exec '/opt/Blood Flow/bloodflow' --menu bloodzip:extract-here -- \"$@\""), "{}", f.text);
+        }
+        let nemo = file(&files, "nemo/actions/bloodflow-bloodzip-extract-here.nemo_action");
+        assert!(nemo.text.contains("Name=BloodZip: Extract here\n") && nemo.text.contains("Extensions=bfza;bfza.001;\n") && nemo.text.contains("Quote=double\n"));
+        assert!(file(&files, "nemo/actions/bloodflow-bloodzip-add.nemo_action").text.contains("Extensions=any;\n"));
+        assert_eq!(file(&files, "icons/hicolor/scalable/apps/bloodflow-bloodzip.svg").text, "<svg/>");
+        // quoting a program path with an apostrophe, a dollar sign and a backslash
+        let odd = linux_files(&[bloodzip()], "/home/o'neil/$x\\bloodflow.AppImage", &all_found(), &bfza_mime);
+        assert!(file(&odd, "nautilus/scripts/BloodZip/Open").text.contains(r#"'/home/o'\''neil/$x\bloodflow.AppImage'"#));
+        assert!(odd.iter().any(|f| f.text.contains(r#"Exec="/home/o'neil/\\$x\\\\bloodflow.AppImage" --menu bloodzip:open -- %F"#)), "desktop-entry quoting");
+        let actions = thunar_actions(&[bloodzip()], "/opt/Blood Flow/bloodflow");
+        let (id, xml) = actions.iter().find(|(id, _)| id == "bloodflow-bloodzip-extract-here").expect("thunar action");
+        assert!(xml.contains("<name>BloodZip: Extract here</name>") && xml.contains("<patterns>*.bfza;*.bfza.001</patterns>") && xml.contains(&format!("<unique-id>{id}</unique-id>")));
+        assert!(actions.iter().find(|(id, _)| id == "bloodflow-bloodzip-add").unwrap().1.contains("<directories/>"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn only_found_file_managers() {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = std::env::temp_dir().join(format!("bf-fm-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&bin);
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("nemo"), "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(bin.join("nemo"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(bin.join("dolphin"), "not a program").unwrap(); // not executable
+        let fm = FileManagers::found(bin.as_os_str());
+        assert_eq!(fm, FileManagers { nemo: true, ..FileManagers::default() });
+        let files = linux_files(&[bloodzip()], "/usr/bin/bloodflow", &fm, &bfza_mime);
+        assert!(files.iter().all(|f| f.path.starts_with("nemo/actions") || f.path.starts_with("icons")), "{:?}", files.iter().map(|f| &f.path).collect::<Vec<_>>());
+        assert_eq!(files.iter().filter(|f| f.path.starts_with("nemo")).count(), 5);
+        let _ = std::fs::remove_dir_all(&bin);
+    }
+
+    #[test]
+    fn thunar_keeps_theirs() {
+        let theirs = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<actions>\r\n<!-- my actions -->\r\n<action>\r\n\t<icon>utilities-terminal</icon>\r\n\t<name>Open Terminal Here</name>\r\n\t<unique-id>1234-1</unique-id>\r\n\t<command>exo-open --working-directory %f</command>\r\n\t<directories/>\r\n</action>\r\n</actions>\r\n";
+        let ours = thunar_actions(&[bloodzip()], "/usr/bin/bloodflow");
+        let merged = thunar_merge(theirs, &ours);
+        assert!(merged.contains("<unique-id>bloodflow-bloodzip-extract-here</unique-id>"));
+        assert!(merged.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<actions>\r\n<!-- my actions -->\r\n<action>\r\n\t<icon>utilities-terminal</icon>"), "theirs stays first, as it was");
+        assert!(merged.ends_with("</action>\r\n</actions>\r\n"), "CRLF kept");
+        assert_eq!(thunar_merge(&merged, &ours), merged, "merging twice changes nothing");
+        assert_eq!(thunar_merge(&merged, &[]), theirs, "removing ours gives back theirs byte for byte");
+        assert_eq!(thunar_merge("<actions>\n</actions>\n", &[]), "<actions>\n</actions>\n");
+        assert_eq!(thunar_merge("not xml at all", &ours), "not xml at all", "a file it cannot read is left alone");
+    }
+
+    #[test]
+    fn thunar_starts_from_the_system_file() {
+        let root = std::env::temp_dir().join(format!("bf-thunar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (config, system) = (root.join("config"), root.join("etc-xdg"));
+        let sys = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<actions>\n<action>\n\t<name>Open Terminal Here</name>\n\t<unique-id>1-1</unique-id>\n</action>\n</actions>\n";
+        std::fs::create_dir_all(system.join("Thunar")).unwrap();
+        std::fs::write(system.join("Thunar/uca.xml"), sys).unwrap();
+        assert!(!apply_thunar(&config, &[system.clone()], &[]).unwrap(), "nothing of ours and no file: nothing written");
+        assert!(!config.join("Thunar/uca.xml").exists());
+        let ours = thunar_actions(&[bloodzip()], "/usr/bin/bloodflow");
+        assert!(apply_thunar(&config, &[system.clone()], &ours).unwrap());
+        let mine = std::fs::read_to_string(config.join("Thunar/uca.xml")).unwrap();
+        assert!(mine.contains("Open Terminal Here") && mine.contains("bloodflow-bloodzip-add"), "the system's actions stay: {mine}");
+        assert!(apply_thunar(&config, &[system.clone()], &[]).unwrap());
+        assert_eq!(std::fs::read_to_string(config.join("Thunar/uca.xml")).unwrap(), sys, "ours taken out again");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn apply_and_remove() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("bf-apply-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (data, config) = (root.join("share"), root.join("config"));
+        let mine = data.join("nautilus/scripts/my own script");
+        std::fs::create_dir_all(mine.parent().unwrap()).unwrap();
+        std::fs::write(&mine, "#!/bin/sh\n").unwrap();
+        let files = linux_files(&[bloodzip()], "/usr/bin/bloodflow", &all_found(), &bfza_mime);
+        let written = apply_linux(&data, &config, &[], &files).unwrap();
+        assert_eq!(written.len(), files.len());
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&data.join("nautilus/scripts/BloodZip/Extract here")), 0o755);
+        assert_eq!(mode(&config.join("caja/scripts/BloodZip/Open")), 0o755);
+        assert_eq!(mode(&data.join("kio/servicemenus/bloodflow-bloodzip-1.desktop")), 0o755);
+        assert_eq!(mode(&data.join("nemo/actions/bloodflow-bloodzip-add.nemo_action")), 0o644);
+        // nothing wanted any more: every file goes, and the emptied script folders
+        let left = apply_linux(&data, &config, &written, &[]).unwrap();
+        assert!(left.is_empty());
+        assert!(written.iter().all(|p| !p.exists()), "all removed");
+        assert!(!data.join("nautilus/scripts/BloodZip").exists() && !config.join("caja/scripts/BloodZip").exists());
+        assert!(mine.exists(), "the user's own script stays");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
