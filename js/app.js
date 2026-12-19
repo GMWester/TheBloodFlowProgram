@@ -17,7 +17,7 @@
   function status(t) { $('status').textContent = t; }
   function toast(t, err) { if (root.BloodFlow && BloodFlow.toast && BloodFlow.inApp) BloodFlow.toast(t, err ? { kind: 'error' } : undefined); else status(t); }
   function failed(e) { var t = (e && e.message || String(e)).replace(/^(bfza|zstd): /, ''); toast(t, true); status(t); }
-  function setBusy(b) { busy = b; $('btn-stop').hidden = !b; document.querySelectorAll('[data-busy]').forEach(function (x) { x.disabled = b; }); }
+  function setBusy(b) { busy = b; $('btn-stop').hidden = !b; document.querySelectorAll('[data-busy]').forEach(function (x) { x.disabled = b; }); if (cur) updateTicked(); }
   function save() { if (root.BloodFlow && BloodFlow.storage) BloodFlow.storage.set('options', opts).catch(function () { /* not kept */ }); }
   function concat(parts, n) { var out = new Uint8Array(n), o = 0; for (var i = 0; i < parts.length; i++) { out.set(parts[i], o); o += parts[i].length; } return out; }
   function pad(k) { return String(k).padStart(k > 999 ? 4 : 3, '0'); }
@@ -57,11 +57,7 @@
   function addFile(path, size, modified, src) { files.push({ id: ++seq, path: uniquePath(path), size: size || 0, modified: modified || 0, src: src }); }
   function addDocs(docs) {
     (docs || []).forEach(function (d) { addFile(d.name, d.size, (d.modified || 0) * 1000, Src.ofDoc(d)); });
-    named();
-    draw();
-  }
-  function addFiles(list) {
-    Array.prototype.forEach.call(list || [], function (f) { addFile(f.name, f.size, f.lastModified, Src.ofFile(f)); });
+    leaveArchive();
     named();
     draw();
   }
@@ -70,8 +66,10 @@
   async function addFolder() {
     if (!folderPicking()) return;
     var picked = await BloodFlow.files.pick({ folder: true, multiple: false, title: 'Folder to add' });
-    var f = picked && picked[0];
-    if (!f) return;
+    if (picked && picked[0]) await addFolderDoc(picked[0]);
+  }
+  /** A folder document (picked, or handed over by the app): listed with everything inside. */
+  async function addFolderDoc(f) {
     var top = uniquePath(f.name), n = 0;
     folders.push(top);
     status('Reading ' + f.name + ' …');
@@ -85,13 +83,14 @@
     }
     await walk('');
     status(n + ' file' + (n === 1 ? '' : 's') + ' added from ' + f.name);
+    leaveArchive();
     named();
     draw();
   }
   function draw() {
     var any = files.length || folders.length;
-    $('empty').hidden = !!any || !$('archive').hidden;
-    $('make').hidden = !any;
+    $('empty').hidden = !!any || !!cur;
+    $('make').hidden = !any || !!cur;
     var ul = $('items');
     ul.textContent = '';
     files.slice(0, 1500).forEach(function (f) {
@@ -321,6 +320,402 @@
     }
   }
 
+  // ------------------------------------------------------------------ opening archives
+  var cur = null, others = [], ROWS = 3000;
+  function parentOf(p) { var i = p.lastIndexOf('/'); return i < 0 ? '' : p.slice(0, i); }
+  function leaf(p) { return p.slice(p.lastIndexOf('/') + 1); }
+  function byName(a, b) { return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }); }
+  function settingName(s) { return { fast: 'Fast', balanced: 'Balanced', smallest: 'Smallest' }[s] || 'own setting'; }
+  function leaveArchive() { cur = null; others = []; $('archive').hidden = true; }
+
+  /** Archives among handed-over files: .bfza files, and .bfza.001 … parts gathered into sets; the rest is for packing. */
+  function sortOut(items) {
+    var g = Parts.group(items), archives = [], rest = [];
+    g.sets.forEach(function (set) {
+      if (set.kind === 'numbered' && /\.bfza$/i.test(set.name)) archives.push({ name: set.name, parts: set.parts, missing: set.missing });
+      else rest = rest.concat(set.parts);
+    });
+    g.rest.forEach(function (x) {
+      if (/\.bfza$/i.test(x.name)) archives.push({ name: x.name, parts: [x], missing: [], single: true });
+      else rest.push(x);
+    });
+    return { archives: archives, rest: rest };
+  }
+  function partsNote(arch) {
+    if (!arch.missing || !arch.missing.length) return null;
+    if (arch.missing.indexOf('the other parts') >= 0) return 'Only part 1 of ' + arch.name + ' is here: open it together with its other parts (' + arch.name + '.002 …) to see everything.';
+    return arch.name + ' is missing ' + arch.missing.join(', ') + ': what comes after a missing part cannot be read.';
+  }
+  function itemsOfDocs(docs) {
+    return (docs || []).map(function (d) { return d.folder ? { folderDoc: d, name: d.name } : { name: d.name, size: d.size || 0, modified: (d.modified || 0) * 1000, src: Src.ofDoc(d), doc: d }; });
+  }
+  /** Files handed to BloodZip (opened with BloodFlow, picked with Open archive, dropped): archives open, the rest is listed for packing. */
+  async function handOver(items, how) {
+    var r = sortOut(items.filter(function (x) { return !x.folderDoc; }));
+    for (var i = 0; i < items.length; i++) if (items[i].folderDoc) await addFolderDoc(items[i].folderDoc);
+    if (r.rest.length) {
+      r.rest.forEach(function (x) { addFile(x.name, x.size, x.modified, x.src); });
+      leaveArchive();
+      named();
+      draw();
+    }
+    if (!r.archives.length) return null;
+    var first = r.archives[0];
+    try {
+      await openArchive(first, how);
+      others = r.archives.slice(1);
+      drawMore();
+      return cur;
+    } catch (e) {
+      var note = partsNote(first);
+      failed(new Error(first.name + ': ' + (e && e.message || String(e)).replace(/^(bfza|zstd): /, '') + (note ? '. ' + note : '')));
+      return null;
+    }
+  }
+  /** Opens an archive (one file, or the parts of one in order) in the archive view. */
+  async function openArchive(arch, how) {
+    var s = await zstd();
+    var srcs = arch.parts.map(function (p) { return p.src; });
+    var src = arch.single ? srcs[0] : Src.ofParts(arch.name, srcs);
+    var a = await BFZA.open(readerOf(src), { unpack: unpackWith(s) });
+    var note = partsNote(arch), cutOff = a.problems.some(function (t) { return /cut off/.test(t); });
+    // shown as sentences; "cut off" already says the end is missing
+    var problems = (note ? [note] : []).concat(a.problems.filter(function (t) { return !(cutOff && /trailer\) is missing/.test(t)); }).map(function (t) { return t.charAt(0).toUpperCase() + t.slice(1); }));
+    cur = { arch: arch, name: arch.name, a: a, src: src, parts: arch.single ? 0 : arch.parts.length, problems: problems,
+      tick: new Set(), open: new Set(), tree: tree(a.entries), how: how || {} };
+    if (a.entries.length <= 300) cur.tree.dirs.forEach(function (d) { cur.open.add(d); });
+    $('search').value = '';
+    $('arch-result').textContent = '';
+    $('arch-result').className = 'result';
+    showArchive();
+    status(arch.name + ' is open');
+    return cur;
+  }
+  /** Folders of an archive: kids(folder) -> { dirs: [paths], files: [entries] }. */
+  function tree(entries) {
+    var kids = new Map();
+    function node(p) {
+      var k = kids.get(p);
+      if (!k) { k = { dirs: [], files: [] }; kids.set(p, k); if (p) node(parentOf(p)).dirs.push(p); }
+      return k;
+    }
+    node('');
+    entries.forEach(function (e) { if (e.kind === 'folder') node(e.path); else node(parentOf(e.path)).files.push(e); });
+    kids.forEach(function (k) { k.dirs.sort(byName); k.files.sort(function (x, y) { return byName(x.path, y.path); }); });
+    return { kids: kids, dirs: Array.from(kids.keys()).filter(Boolean) };
+  }
+  function folderStats() {
+    var m = new Map();
+    cur.a.entries.forEach(function (e) {
+      if (e.kind !== 'file') return;
+      for (var d = parentOf(e.path); d; d = parentOf(d)) {
+        var st = m.get(d);
+        if (!st) { st = { files: 0, size: 0, ok: 0, ticked: 0 }; m.set(d, st); }
+        st.files++; st.size += e.size;
+        if (!e.lost) st.ok++;
+        if (cur.tick.has(e.path)) st.ticked++;
+      }
+    });
+    return m;
+  }
+  function tickUnder(dir, on) {
+    cur.a.entries.forEach(function (e) {
+      if (e.kind === 'file' && !e.lost && e.path.indexOf(dir + '/') === 0) { if (on) cur.tick.add(e.path); else cur.tick.delete(e.path); }
+    });
+  }
+  function updateTicked() {
+    var n = cur ? cur.tick.size : 0, b = $('btn-ticked');
+    b.disabled = busy || !n;
+    b.querySelector('span').textContent = n ? 'Take out ' + n.toLocaleString() + ' ticked' : 'Take out ticked';
+  }
+  function archInfo() {
+    var i = cur.a.info;
+    return i.files.toLocaleString() + ' file' + (i.files === 1 ? '' : 's') + (i.folders ? ' in ' + i.folders.toLocaleString() + ' folder' + (i.folders === 1 ? '' : 's') : '') +
+      ' · ' + kb(i.size) + ' packed into ' + kb(i.packed) + (i.size ? ' (' + smaller(i.size, i.packed) + ')' : '') + ' · ' + settingName(i.setting) +
+      (cur.parts ? ' · ' + cur.parts + ' parts' : '') + (i.made ? ' · made ' + new Date(i.made).toLocaleString() : '');
+  }
+  function showArchive() {
+    $('empty').hidden = true;
+    $('make').hidden = true;
+    $('archive').hidden = false;
+    $('arch-name').textContent = cur.name;
+    $('arch-info').textContent = archInfo();
+    var pr = $('arch-problems');
+    pr.textContent = '';
+    cur.problems.forEach(function (t) { pr.appendChild(el('p', '', t)); });
+    pr.hidden = !cur.problems.length;
+    drawMore();
+    drawTree();
+  }
+  function drawMore() {
+    var m = $('arch-more');
+    m.textContent = '';
+    m.hidden = !others.length;
+    if (!others.length) return;
+    m.appendChild(el('span', 'muted', 'Also handed over:'));
+    others.forEach(function (x, i) {
+      var b = el('button', 'bf-btn small', x.name);
+      b.onclick = function () {
+        if (busy) return;
+        var next = others.splice(i, 1)[0];
+        if (cur) others.unshift(cur.arch);
+        openArchive(next, {}).catch(failed);
+      };
+      m.appendChild(b);
+    });
+  }
+  function drawTree() {
+    var ul = $('tree'), q = $('search').value.trim().toLowerCase(), rows = 0, stats = folderStats();
+    ul.textContent = '';
+    function note(t) { var li = el('li'); li.appendChild(el('span', 'note', t)); li.style.display = 'block'; ul.appendChild(li); }
+    function box(checked, disabled, label) {
+      var cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.checked = checked; cb.disabled = disabled; cb.setAttribute('aria-label', label);
+      return cb;
+    }
+    function fileRow(e, depth, full) {
+      var li = el('li', e.lost ? 'lost' : '');
+      li.dataset.path = e.path;
+      li.style.setProperty('--d', depth);
+      li.appendChild(el('span'));
+      var cb = box(cur.tick.has(e.path), e.lost, 'Tick ' + e.path);
+      cb.onchange = function () { if (cb.checked) cur.tick.add(e.path); else cur.tick.delete(e.path); updateTicked(); };
+      li.appendChild(cb);
+      li.appendChild(icon('file'));
+      var n = el('span', 'n', full ? e.path : leaf(e.path));
+      n.title = e.path;
+      li.appendChild(n);
+      li.appendChild(e.lost ? el('span', 'tag', 'missing') : el('span', 's', kb(e.size)));
+      li.appendChild(el('span', 'd', e.modified ? new Date(e.modified).toLocaleDateString() : ''));
+      return li;
+    }
+    function dirRow(p, depth) {
+      var st = stats.get(p) || { files: 0, size: 0, ok: 0, ticked: 0 }, open = cur.open.has(p);
+      var li = el('li', 'dir' + (open ? ' open' : ''));
+      li.dataset.path = p;
+      li.dataset.kind = 'folder';
+      li.style.setProperty('--d', depth);
+      var tw = el('button', 'tw');
+      tw.appendChild(icon('chev'));
+      tw.setAttribute('aria-label', (open ? 'Close ' : 'Open ') + p);
+      tw.onclick = function () { if (cur.open.has(p)) cur.open.delete(p); else cur.open.add(p); drawTree(); };
+      li.appendChild(tw);
+      var cb = box(st.ok > 0 && st.ticked === st.ok, !st.ok, 'Tick everything in ' + p);
+      cb.indeterminate = st.ticked > 0 && st.ticked < st.ok;
+      cb.onchange = function () { tickUnder(p, cb.checked); drawTree(); };
+      li.appendChild(cb);
+      li.appendChild(icon('folder'));
+      var n = el('span', 'n', leaf(p));
+      n.title = p;
+      li.appendChild(n);
+      li.appendChild(el('span', 's', st.files ? st.files.toLocaleString() + ' file' + (st.files === 1 ? '' : 's') + ' · ' + kb(st.size) : 'empty'));
+      li.appendChild(el('span', 'd', ''));
+      return li;
+    }
+    if (q) {
+      var hits = cur.a.entries.filter(function (e) { return e.kind === 'file' && e.path.toLowerCase().indexOf(q) >= 0; });
+      hits.slice(0, ROWS).forEach(function (e) { ul.appendChild(fileRow(e, 0, true)); });
+      if (!hits.length) note('No file name holds “' + $('search').value.trim() + '”');
+      else if (hits.length > ROWS) note('… and ' + (hits.length - ROWS).toLocaleString() + ' more: type more of the name');
+    } else {
+      (function walk(dir, depth) {
+        var k = cur.tree.kids.get(dir);
+        k.dirs.forEach(function (d) {
+          if (rows >= ROWS) return;
+          ul.appendChild(dirRow(d, depth));
+          rows++;
+          if (cur.open.has(d)) walk(d, depth + 1);
+        });
+        k.files.forEach(function (e) { if (rows < ROWS) { ul.appendChild(fileRow(e, depth)); rows++; } });
+      })('', 0);
+      if (rows >= ROWS) note('Only the first ' + ROWS.toLocaleString() + ' rows are shown: close folders or search to find the rest');
+      if (!cur.a.entries.length) note('The archive is empty');
+    }
+    updateTicked();
+  }
+
+  /** A question with buttons in the page: resolves with the chosen key ('cancel' for Esc). */
+  function ask(text, choices) {
+    return new Promise(function (resolve) {
+      var d = $('ask'), box = $('ask-buttons');
+      $('ask-text').textContent = text;
+      box.textContent = '';
+      choices.forEach(function (c, i) {
+        var b = el('button', 'bf-btn' + (i === 0 ? ' primary' : ''), c[1]);
+        b.onclick = function () { d.close(); resolve(c[0]); };
+        box.appendChild(b);
+      });
+      d.oncancel = function () { resolve('cancel'); };
+      d.showModal();
+    });
+  }
+  /** "dir/name (2).ext": the first such name not taken. */
+  function freeName(path, taken) {
+    var dir = parentOf(path), m = /^(.+?)(\.[^.]*)?$/.exec(leaf(path)), base = m[1], ext = m[2] || '';
+    for (var k = 2; ; k++) {
+      var p = (dir ? dir + '/' : '') + base + ' (' + k + ')' + ext;
+      if (!taken.has(p)) return p;
+    }
+  }
+  /** The files among `paths` already in the folder (each subfolder involved is listed once). */
+  async function existing(folder, paths) {
+    var dirs = [], there = new Set();
+    paths.forEach(function (p) { var d = parentOf(p); if (dirs.indexOf(d) < 0) dirs.push(d); });
+    await Promise.all(dirs.map(function (d) {
+      return Promise.resolve(BloodFlow.files.folder.list(folder, d || undefined)).then(function (list) {
+        (list || []).forEach(function (e) { if (!e.folder) there.add((d ? d + '/' : '') + e.name); });
+      }, function () { /* not there yet: nothing in it */ });
+    }));
+    return there;
+  }
+  /** One file of the archive into a folder, 8 MB at a time. */
+  async function writeEntry(a, e, folder, path, tick) {
+    var buf = [], len = 0, fresh = true;
+    async function flush() {
+      var d = concat(buf, len);
+      buf = []; len = 0;
+      await BloodFlow.files.folder.write(folder, path, d, { append: !fresh });
+      fresh = false;
+    }
+    await a.stream(e, async function (piece) {
+      if (stopped) throw STOP;
+      buf.push(piece.slice()); len += piece.length; tick(piece.length);
+      if (len >= PIECE) await flush();
+    });
+    if (len || fresh) await flush();
+  }
+  async function intoFolder(a, want, opts, tick) {
+    var folder = opts.folder || await Sv.folder({ title: 'Folder to take the files out into' });
+    if (!folder) return { cancelled: true };
+    var pre = opts.sub ? opts.sub + '/' : '', there = await existing(folder, want.map(function (e) { return pre + e.path; }));
+    var clash = want.filter(function (e) { return there.has(pre + e.path); }), how = 'replace';
+    if (clash.length) {
+      how = await ask((clash.length === 1 ? leaf(clash[0].path) + ' is' : clash.length.toLocaleString() + ' files are') + ' already in “' + folder.name + (opts.sub ? '/' + opts.sub : '') + '”.',
+        [['replace', 'Replace'], ['both', 'Keep both'], ['skip', 'Skip'], ['cancel', 'Cancel']]);
+      if (how === 'cancel') return { cancelled: true };
+    }
+    var taken = new Set(there), n = 0, bytes = 0, skipped = 0;
+    for (var i = 0; i < want.length; i++) {
+      var e = want[i], path = pre + e.path;
+      if (stopped) throw STOP;
+      if (there.has(path) && how === 'skip') { skipped++; tick(e.size); continue; }
+      if (there.has(path) && how === 'both') path = freeName(path, taken);
+      taken.add(path);
+      cur.writing = path;
+      status('Taking out ' + e.path + (want.length > 1 ? ' (' + (i + 1).toLocaleString() + ' of ' + want.length.toLocaleString() + ')' : ''));
+      await writeEntry(a, e, folder, path, tick);
+      n++; bytes += e.size;
+    }
+    return { files: n, bytes: bytes, skipped: skipped, where: '“' + folder.name + (opts.sub ? '/' + opts.sub : '') + '”' };
+  }
+  /** Outside the app: one file through a save dialog, several in one .zip (stored: they are packed already). */
+  async function asDownload(a, want, tick) {
+    var types = function (n) { var x = n.indexOf('.') > 0 ? n.split('.').pop() : ''; return x ? [{ name: x.toUpperCase() + ' file', extensions: [x] }] : []; };
+    if (want.length === 1) {
+      var e = want[0];
+      var r = await Sv.many([{ name: leaf(e.path), size: e.size, write: function (put) { return a.stream(e, function (p) { tick(p.length); return put(p.slice()); }); } }],
+        { types: types, stop: function () { return stopped; }, warn: function (t) { toast(t, true); } });
+      return r.cancelled && !r.saved.length ? { cancelled: true } : { files: 1, bytes: e.size, skipped: 0, where: '' };
+    }
+    var out = [], err = null, bytes = 0;
+    var zip = new fflate.Zip(function (x, data) { if (x) err = x; else out.push(data); });
+    var empty = cur.tree.dirs.filter(function (d) { var k = cur.tree.kids.get(d); return !k.dirs.length && !k.files.length; });
+    for (var i = 0; i < want.length; i++) {
+      var f = want[i];
+      if (stopped) throw STOP;
+      if (f.size >= 0xffffffff) throw new Error(f.path + ' is 4 GB or bigger, more than a .zip made here can carry: take it out on its own');
+      var z = new fflate.ZipPassThrough(f.path);
+      if (f.modified > 315532800000) z.mtime = new Date(f.modified);
+      zip.add(z);
+      status('Taking out ' + f.path + ' (' + (i + 1).toLocaleString() + ' of ' + want.length.toLocaleString() + ')');
+      await a.stream(f, function (p) { tick(p.length); z.push(p.slice(), false); return Promise.resolve(); });
+      z.push(new Uint8Array(0), true);
+      bytes += f.size;
+      if (err) throw err;
+    }
+    if (want.length === cur.a.info.files) empty.forEach(function (d) { var z = new fflate.ZipPassThrough(d + '/'); zip.add(z); z.push(new Uint8Array(0), true); });
+    zip.end();
+    if (err) throw err;
+    var name = cur.name.replace(/\.bfza$/i, '') + '.zip', blob = new Blob(out);
+    out = null;
+    status('Saving ' + name);
+    var d = await BloodFlow.files.saveAs(blob, { name: name, types: [{ name: 'ZIP archive', extensions: ['zip'] }] });
+    return d ? { files: want.length, bytes: bytes, skipped: 0, where: 'as ' + name } : { cancelled: true };
+  }
+  /** Takes files out of the open archive: into a folder (asking about names already there), or as downloads. */
+  async function takeOut(list, opts) {
+    opts = opts || {};
+    if (busy || !cur) return null;
+    var a = cur.a, want = list.filter(function (e) { return e.kind === 'file' && !e.lost; }), missing = list.filter(function (e) { return e.kind === 'file' && e.lost; }).length;
+    var result = $('arch-result'), bar = $('arch-progress');
+    if (!want.length) { toast(missing ? 'Those files are missing from the archive: nothing can be taken out' : 'Tick the files to take out', true); return null; }
+    setBusy(true); stopped = false; cur.writing = null;
+    result.textContent = ''; result.className = 'result';
+    var total = want.reduce(function (t, e) { return t + e.size; }, 0), done = 0, t0 = Date.now(), res = null;
+    bar.hidden = false; bar.value = 0;
+    function tick(n) {
+      done += n;
+      bar.value = total ? done / total : 1;
+    }
+    try {
+      res = folderSaving() ? await intoFolder(a, want, opts, tick) : await asDownload(a, want, tick);
+      if (res.cancelled) { result.textContent = 'Nothing was taken out'; status('Nothing was taken out'); return res; }
+      var secs = (Date.now() - t0) / 1000;
+      var t = 'Took out ' + res.files.toLocaleString() + ' file' + (res.files === 1 ? '' : 's') + ' (' + kb(res.bytes) + ')' + (res.where ? ' ' + (/^as /.test(res.where) ? res.where : 'into ' + res.where) : '') +
+        (res.skipped ? '; ' + res.skipped.toLocaleString() + ' already there ' + (res.skipped === 1 ? 'was' : 'were') + ' skipped' : '') +
+        (missing ? '; ' + missing.toLocaleString() + ' missing file' + (missing === 1 ? ' was' : 's were') + ' left out' : '') + (secs > 2 ? ' in ' + Math.round(secs) + ' s' : '');
+      result.textContent = t; result.className = 'result ok';
+      status(t);
+      return res;
+    } catch (e) {
+      var msg = e === STOP || stopped ? 'Stopped' + (cur && cur.writing ? ': ' + cur.writing + ' is not finished' : '') : (e && e.message || String(e)).replace(/^(bfza|zstd): /, '');
+      result.textContent = msg; result.className = 'result bad';
+      status(msg);
+      return { error: msg };
+    } finally {
+      bar.hidden = true;
+      setBusy(false);
+    }
+  }
+  /** Reads every block back and compares it with its checksum; names the files in damaged blocks. */
+  async function checkIt() {
+    if (busy || !cur) return null;
+    var a = cur.a, result = $('arch-result'), bar = $('arch-progress');
+    setBusy(true); stopped = false;
+    result.textContent = ''; result.className = 'result';
+    bar.hidden = false; bar.value = 0;
+    try {
+      var c = await a.check(function (p) { bar.value = p.done / p.total; status('Checking block ' + p.done.toLocaleString() + ' of ' + p.total.toLocaleString()); });
+      var t;
+      if (c.ok) {
+        t = 'Every block is fine: ' + a.blocks.length.toLocaleString() + ' block' + (a.blocks.length === 1 ? '' : 's') + ', ' + kb(a.info.raw) + ' unpacked and compared with their checksums';
+        result.className = 'result ok';
+      } else {
+        var says = [];
+        if (c.bad.length) {
+          var hit = [];
+          c.bad.forEach(function (n) {
+            var b = a.blocks[n];
+            a.entries.forEach(function (e) { if (e.kind === 'file' && e.size && e.offset < b.raw + b.size && e.offset + e.size > b.raw && hit.indexOf(e.path) < 0) hit.push(e.path); });
+          });
+          says.push((c.bad.length === 1 ? 'Block ' + (c.bad[0] + 1) + ' is' : c.bad.length + ' blocks are') + ' damaged' +
+            (hit.length ? ': ' + hit.slice(0, 12).join(', ') + (hit.length > 12 ? ' and ' + (hit.length - 12) + ' more' : '') + (hit.length === 1 ? ' is' : ' are') + ' affected' : ''));
+        } else says.push('The blocks that are there are fine');
+        t = says.concat(cur.problems).join('. ');
+        result.className = 'result bad';
+      }
+      result.textContent = t;
+      status(t);
+      return c;
+    } catch (e) {
+      failed(e);
+      return null;
+    } finally {
+      bar.hidden = true;
+      setBusy(false);
+    }
+  }
+
   // ------------------------------------------------------------------ start
   function setup() {
     $('btn-add').onclick = function () { BloodFlow.files.pick({ accept: ['*/*'], multiple: true, title: 'Files to pack' }).then(addDocs).catch(failed); };
@@ -328,7 +723,15 @@
     $('btn-folder').disabled = !canFolder;
     $('btn-folder').title = canFolder ? 'Add a folder with everything in it' : 'Adding folders needs the BloodFlow app on a computer or Android';
     $('btn-folder').onclick = function () { addFolder().catch(failed); };
-    $('btn-open').onclick = function () { toast('Opening archives comes with the next step'); };
+    $('btn-open').onclick = function () {
+      if (busy) return;
+      BloodFlow.files.pick({ accept: ['*/*'], multiple: true, title: 'Archive to open (with all its parts, if it has them)' }).then(function (docs) { if (docs && docs.length) return handOver(itemsOfDocs(docs), {}); }).catch(failed);
+    };
+    $('btn-close').onclick = function () { if (busy) return; leaveArchive(); draw(); };
+    $('search').oninput = function () { if (cur) drawTree(); };
+    $('btn-check').onclick = function () { checkIt(); };
+    $('btn-all').onclick = function () { if (cur) takeOut(cur.a.entries); };
+    $('btn-ticked').onclick = function () { if (cur) takeOut(cur.a.entries.filter(function (e) { return cur.tick.has(e.path); })); };
     $('btn-make').onclick = make;
     $('btn-stop').onclick = function () { stopped = true; status('Stopping …'); };
     $('btn-clear').onclick = function () { if (busy) return; files = []; folders = []; $('name').value = ''; draw(); };
@@ -339,13 +742,26 @@
     var drop = $('drop');
     drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('drop'); });
     drop.addEventListener('dragleave', function () { drop.classList.remove('drop'); });
-    drop.addEventListener('drop', function (e) { e.preventDefault(); drop.classList.remove('drop'); addFiles(e.dataTransfer && e.dataTransfer.files); });
-    if (BloodFlow.files && BloodFlow.files.onOpen) BloodFlow.files.onOpen(addDocs);
+    drop.addEventListener('drop', function (e) {
+      e.preventDefault();
+      drop.classList.remove('drop');
+      if (busy) return;
+      var list = Array.prototype.map.call((e.dataTransfer && e.dataTransfer.files) || [], function (f) { return { name: f.name, size: f.size, modified: f.lastModified, src: Src.ofFile(f) }; });
+      handOver(list, {}).catch(failed);
+    });
+    if (BloodFlow.files && BloodFlow.files.onOpen) BloodFlow.files.onOpen(function (docs, how) { handOver(itemsOfDocs(docs), how || {}).catch(failed); });
     draw();
   }
   root.__bloodzip = {
     items: function () { return files.map(function (f) { return { path: f.path, size: f.size }; }); },
     folders: function () { return folders.slice(); },
+    archive: function () {
+      if (!cur) return null;
+      return { name: cur.name, parts: cur.parts, problems: cur.problems.slice(),
+        files: cur.a.entries.filter(function (e) { return e.kind === 'file'; }).map(function (e) { return { path: e.path, size: e.size, lost: !!e.lost }; }),
+        folders: cur.a.entries.filter(function (e) { return e.kind === 'folder'; }).map(function (e) { return e.path; }) };
+    },
+    deliver: function (docs, how) { return handOver(itemsOfDocs(docs), how || {}); },
     busy: function () { return busy; },
     version: VERSION
   };

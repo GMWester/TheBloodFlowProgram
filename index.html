@@ -28,6 +28,7 @@
       <symbol id="i-pack" viewBox="0 0 24 24"><path d="M12 3v11M7 9l5 5 5-5"/><path d="M4 15v4h16v-4"/></symbol>
       <symbol id="i-out" viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4h16v-4"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
     </defs>
   </svg>
   <header class="bf-header top">
@@ -77,8 +78,27 @@
       </div>
     </section>
 
-    <section class="archive" id="archive" hidden></section>
+    <section class="archive" id="archive" hidden>
+      <div class="arch-head">
+        <svg class="ic"><use href="#i-open"/></svg>
+        <div class="grow"><h2 id="arch-name"></h2><p class="muted small" id="arch-info"></p></div>
+        <button class="bf-btn small" id="btn-close" title="Close the archive"><svg class="ic"><use href="#i-x"/></svg><span>Close</span></button>
+      </div>
+      <div class="problems" id="arch-problems" hidden></div>
+      <div class="more" id="arch-more" hidden></div>
+      <div class="arch-tools">
+        <input type="search" id="search" placeholder="Search names" aria-label="Search names" spellcheck="false">
+        <span class="grow"></span>
+        <button class="bf-btn" id="btn-check" data-busy><svg class="ic"><use href="#i-check"/></svg><span>Check</span></button>
+        <button class="bf-btn" id="btn-ticked" data-busy disabled><svg class="ic"><use href="#i-out"/></svg><span>Take out ticked</span></button>
+        <button class="bf-btn primary" id="btn-all" data-busy><svg class="ic"><use href="#i-out"/></svg><span>Take out all</span></button>
+      </div>
+      <ul class="tree" id="tree" aria-label="What is in the archive"></ul>
+      <progress id="arch-progress" max="1" value="0" hidden></progress>
+      <p class="result" id="arch-result"></p>
+    </section>
   </main>
+  <dialog id="ask"><p id="ask-text"></p><div class="actions" id="ask-buttons"></div></dialog>
   <footer class="status" id="status">Ready</footer>
 </body>
 </html>
