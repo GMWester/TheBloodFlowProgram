@@ -24,6 +24,19 @@
     !insertmacro BLOODFLOW_FORGET_TYPE "bmproj"
     DeleteRegKey HKCU "Software\Classes\BloodFlow.File"
     DeleteRegKey HKCU "Software\Classes\Applications\bloodflow.exe"
+    ; Right-click entries BloodFlow added for modules (src-tauri/src/menus.rs lists their keys here)
+    StrCpy $R8 0
+    ${Do}
+      EnumRegValue $R7 HKCU "Software\BloodFlow\Menus" $R8
+      ${If} $R7 == ""
+        ${ExitDo}
+      ${EndIf}
+      ReadRegStr $R6 HKCU "Software\BloodFlow\Menus" $R7
+      ${If} $R6 != ""
+        DeleteRegKey HKCU "Software\Classes\$R6"
+      ${EndIf}
+      IntOp $R8 $R8 + 1
+    ${Loop}
     DeleteRegKey HKCU "Software\BloodFlow"
     DeleteRegValue HKCU "Software\RegisteredApplications" "BloodFlow"
     ; Tell Explorer that file associations changed (SHCNE_ASSOCCHANGED)

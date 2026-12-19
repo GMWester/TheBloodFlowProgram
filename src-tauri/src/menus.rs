@@ -119,6 +119,112 @@ impl Gatherer {
     }
 }
 
+// ---------------------------------------------------------------- what each system gets
+
+/// A module with right-click entries, as the registration needs it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ModuleMenu {
+    pub module: String,
+    pub name: String,
+    #[serde(skip)]
+    pub icon_svg: Option<Vec<u8>>,
+    pub entries: Vec<MenuSpec>,
+}
+
+/// A key under HKCU\Software\Classes and its values ("" is the default value).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RegKey {
+    pub path: String,
+    pub values: Vec<(String, String)>,
+}
+
+/// Windows: one key per entry and place, `BloodFlow.<module>.<entry>`, under `*\shell` (files),
+/// `Directory\shell` (folders) and `SystemFileAssociations\.<ending>\shell`; a two-part ending
+/// (bfza.001) goes under its last part, narrowed with AppliesTo. Each has its `command` key. Windows
+/// starts the command once per selected item. `icon` gives a module's Icon value.
+pub fn windows_plan(menus: &[ModuleMenu], exe: &str, icon: &dyn Fn(&str) -> String) -> Vec<RegKey> {
+    let mut out = Vec::new();
+    for m in menus {
+        for e in &m.entries {
+            let verb = format!("BloodFlow.{}.{}", m.module, e.id);
+            let mut places: Vec<(String, Option<String>)> = Vec::new();
+            if e.on.iter().any(|k| k == "files") && e.extensions.is_empty() {
+                places.push((format!(r"*\shell\{verb}"), None));
+            }
+            if e.on.iter().any(|k| k == "folders") {
+                places.push((format!(r"Directory\shell\{verb}"), None));
+            }
+            let mut groups: Vec<(String, Vec<&String>)> = Vec::new();
+            for x in &e.extensions {
+                let last = x.rsplit('.').next().unwrap_or(x).to_string();
+                match groups.iter_mut().find(|(l, _)| *l == last) {
+                    Some((_, list)) => list.push(x),
+                    None => groups.push((last, vec![x])),
+                }
+            }
+            for (last, list) in groups {
+                // a one-part ending covers every file ending so; two-part ones are picked out by name
+                let applies = if list.iter().any(|x| !x.contains('.')) {
+                    None
+                } else {
+                    Some(list.iter().map(|x| format!(r#"System.FileName:~>".{x}""#)).collect::<Vec<_>>().join(" OR "))
+                };
+                places.push((format!(r"SystemFileAssociations\.{last}\shell\{verb}"), applies));
+            }
+            for (path, applies) in places {
+                // & marks a shortcut letter in Windows menus
+                let mut values = vec![
+                    ("MUIVerb".to_string(), format!("{}: {}", m.name.replace('&', "&&"), e.title)),
+                    ("Icon".to_string(), icon(&m.module)),
+                    ("MultiSelectModel".to_string(), "Player".to_string()),
+                ];
+                if let Some(a) = applies {
+                    values.push(("AppliesTo".to_string(), a));
+                }
+                out.push(RegKey { path: path.clone(), values });
+                out.push(RegKey { path: format!(r"{path}\command"), values: vec![(String::new(), format!(r#""{exe}" --menu {}:{} -- "%1""#, m.module, e.id))] });
+            }
+        }
+    }
+    out
+}
+
+/// Writes the plan into HKCU\Software\Classes, removes keys of an earlier plan it no longer has (only
+/// `BloodFlow.…` ones), and lists the keys in HKCU\Software\BloodFlow\Menus for the uninstaller.
+/// Returns the entry keys written.
+#[cfg(windows)]
+pub fn apply_windows(old: &[String], plan: &[RegKey]) -> Result<Vec<String>, String> {
+    use winreg::enums::HKEY_CURRENT_USER;
+    let hkcu = winreg::RegKey::predef(HKEY_CURRENT_USER);
+    let (classes, _) = hkcu.create_subkey(r"Software\Classes").map_err(|e| e.to_string())?;
+    let entries: Vec<String> = plan.iter().filter(|k| !k.path.ends_with(r"\command")).map(|k| k.path.clone()).collect();
+    for k in old {
+        let ours = k.rsplit('\\').next().map(|l| l.starts_with("BloodFlow.")).unwrap_or(false);
+        if ours && !entries.contains(k) {
+            let _ = classes.delete_subkey_all(k);
+        }
+    }
+    for k in plan {
+        let (key, _) = classes.create_subkey(&k.path).map_err(|e| e.to_string())?;
+        if !k.path.ends_with(r"\command") {
+            let _ = key.delete_value("AppliesTo"); // the plan may no longer narrow it
+        }
+        for (name, value) in &k.values {
+            key.set_value(name, value).map_err(|e| e.to_string())?;
+        }
+    }
+    let _ = hkcu.delete_subkey_all(r"Software\BloodFlow\Menus");
+    if !entries.is_empty() {
+        let (list, _) = hkcu.create_subkey(r"Software\BloodFlow\Menus").map_err(|e| e.to_string())?;
+        for (i, k) in entries.iter().enumerate() {
+            list.set_value(i.to_string(), k).map_err(|e| e.to_string())?;
+        }
+    }
+    use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED as _, SHCNF_IDLIST, std::ptr::null(), std::ptr::null()) };
+    Ok(entries)
+}
+
 /// The app's gatherer, and whether its timer runs (managed from the start, before the app is set up:
 /// a second launch can hand over a call that early).
 #[derive(Default)]
@@ -211,6 +317,62 @@ mod tests {
         assert!(!fits(&extract, Path::new("/a/x.zip"), false));
         assert!(!fits(&extract, Path::new("/a/y.bfza"), true));
         assert!(!fits(&dirs, Path::new("/a/x.txt"), false) && fits(&dirs, Path::new("/a/b"), true));
+    }
+
+    fn bloodzip() -> ModuleMenu {
+        let e = |id: &str, title: &str, on: &[&str], ext: &[&str], folder: bool| MenuSpec {
+            id: id.into(),
+            title: title.into(),
+            on: on.iter().map(|s| s.to_string()).collect(),
+            extensions: ext.iter().map(|s| s.to_string()).collect(),
+            folder,
+        };
+        ModuleMenu {
+            module: "bloodzip".into(),
+            name: "BloodZip".into(),
+            icon_svg: None,
+            entries: vec![
+                e("add", "Add to an archive…", &["files", "folders"], &[], false),
+                e("make-here", "Make an archive here", &["files", "folders"], &[], true),
+                e("open", "Open", &["files"], &["bfza", "bfza.001"], true),
+                e("extract-here", "Extract here", &["files"], &["bfza", "bfza.001"], true),
+                e("extract-folder", "Extract to a folder", &["files"], &["bfza", "bfza.001"], true),
+            ],
+        }
+    }
+
+    #[test]
+    fn windows_keys() {
+        let exe = r"C:\Program Files\BloodFlow\bloodflow.exe";
+        let icon = |m: &str| format!(r"C:\icons\menu-{m}.ico,0");
+        let plan = windows_plan(&[bloodzip()], exe, &icon);
+        let key = |p: &str| plan.iter().find(|k| k.path == p).unwrap_or_else(|| panic!("no key {p}: {:?}", plan.iter().map(|k| &k.path).collect::<Vec<_>>()));
+        let val = |p: &str, n: &str| key(p).values.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
+        for place in [r"*\shell\BloodFlow.bloodzip.add", r"Directory\shell\BloodFlow.bloodzip.add"] {
+            assert_eq!(val(place, "MUIVerb").as_deref(), Some("BloodZip: Add to an archive…"));
+            assert_eq!(val(place, "MultiSelectModel").as_deref(), Some("Player"));
+            assert_eq!(val(place, "Icon").as_deref(), Some(r"C:\icons\menu-bloodzip.ico,0"));
+            assert_eq!(val(&format!(r"{place}\command"), "").as_deref(), Some(r#""C:\Program Files\BloodFlow\bloodflow.exe" --menu bloodzip:add -- "%1""#));
+        }
+        let one = r"SystemFileAssociations\.bfza\shell\BloodFlow.bloodzip.extract-here";
+        assert_eq!(val(one, "MUIVerb").as_deref(), Some("BloodZip: Extract here"));
+        assert_eq!(val(one, "AppliesTo"), None, "every .bfza");
+        let two = r"SystemFileAssociations\.001\shell\BloodFlow.bloodzip.extract-here";
+        assert_eq!(val(two, "AppliesTo").as_deref(), Some(r#"System.FileName:~>".bfza.001""#));
+        assert!(plan.iter().all(|k| !k.path.starts_with(r"*\shell\BloodFlow.bloodzip.extract")), "archive entries are not on every file");
+        assert!(plan.iter().all(|k| !k.path.starts_with(r"Directory\shell\BloodFlow.bloodzip.open")), "nor on folders");
+        // two two-part endings with the same last part share one key
+        let mut m = bloodzip();
+        m.entries = vec![MenuSpec { extensions: vec!["bfza.001".into(), "tar.001".into()], ..m.entries[3].clone() }];
+        let plan = windows_plan(&[m], exe, &icon);
+        let k = plan.iter().find(|k| k.path == two).expect("the .001 key");
+        assert_eq!(k.values.iter().find(|(n, _)| n == "AppliesTo").map(|(_, v)| v.as_str()), Some(r#"System.FileName:~>".bfza.001" OR System.FileName:~>".tar.001""#));
+        // a module without entries adds nothing
+        let mut none = bloodzip();
+        none.entries.clear();
+        assert!(windows_plan(&[none], exe, &icon).is_empty());
+        // 5 entries: add and make-here on files and folders (4 places), three archive entries on .bfza and .001 (6)
+        assert_eq!(windows_plan(&[bloodzip()], exe, &icon).iter().filter(|k| !k.path.ends_with(r"\command")).count(), 10);
     }
 
     #[test]
