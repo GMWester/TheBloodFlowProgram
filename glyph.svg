@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- BloodZip: a packed box closed with a zipper, its slider and pull ring at the top -->
+  <rect x="16" y="22" width="68" height="66" rx="10" fill="#000"/>
+  <path d="M16 36h68" stroke="#9a0202" stroke-width="5"/>
+  <g fill="#ff6b00">
+    <rect x="42" y="44" width="8" height="6" rx="1.5"/>
+    <rect x="50" y="51" width="8" height="6" rx="1.5"/>
+    <rect x="42" y="58" width="8" height="6" rx="1.5"/>
+    <rect x="50" y="65" width="8" height="6" rx="1.5"/>
+    <rect x="42" y="72" width="8" height="6" rx="1.5"/>
+    <rect x="50" y="79" width="8" height="5" rx="1.5"/>
+  </g>
+  <rect x="40" y="28" width="20" height="15" rx="4" fill="#ff2100"/>
+  <circle cx="50" cy="13" r="7" fill="none" stroke="#ff0000" stroke-width="4"/>
+  <path d="M50 20v9" stroke="#ff0000" stroke-width="4" stroke-linecap="round"/>
+</svg>

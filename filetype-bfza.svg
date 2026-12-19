@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- Blood Flow Zip Archive (.bfza): a page closed with a zipper down its middle -->
+  <path d="M24 6h38l20 20v64a4 4 0 0 1-4 4H24a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4z" fill="#1e1e1e" stroke="#9a0202" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M62 6v16a4 4 0 0 0 4 4h16" fill="#9a0202" stroke="#9a0202" stroke-width="3" stroke-linejoin="round"/>
+  <g fill="#ff6b00">
+    <rect x="42" y="40" width="9" height="7" rx="1.5"/>
+    <rect x="51" y="48" width="9" height="7" rx="1.5"/>
+    <rect x="42" y="56" width="9" height="7" rx="1.5"/>
+    <rect x="51" y="64" width="9" height="7" rx="1.5"/>
+    <rect x="42" y="72" width="9" height="7" rx="1.5"/>
+    <rect x="51" y="80" width="9" height="6" rx="1.5"/>
+  </g>
+  <rect x="39" y="22" width="24" height="16" rx="4" fill="#ff2100"/>
+  <circle cx="51" cy="30" r="3.5" fill="#1e1e1e"/>
+</svg>
