@@ -61,19 +61,20 @@ Readers skip frame types they do not know, so the format can grow.
 | 0 | 8 | offset of the block in the raw stream |
 | 8 | 4 | raw size |
 | 12 | 4 | CRC-32 of the raw bytes |
-| 16 | 1 | method: 0 stored, 1 zstd (one frame) |
+| 16 | 1 | method: 0 stored, 1 zstd (one frame), 2 zstd with BloodFlow's dictionary (one frame) |
 | 17 | 3 | reserved: 0 |
 | 20 | … | data |
 
 The raw stream is every file's bytes, each file once, in packing order. Blocks cut it into pieces
 of the block size (the last one shorter): small files share a block, big ones span several. A block
-whose packed size would not save at least 3 % is stored.
+whose packed size would not save at least 3 % is stored. Writers try BloodFlow's dictionary for
+blocks of up to 1 MiB and keep whichever is smaller (bigger blocks gain too little to pack twice).
 
 ### `ENTS` and `INDX`: records
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 1 | method: 0 stored, 1 zstd |
+| 0 | 1 | method: 0 stored, 1 zstd, 2 zstd with BloodFlow's dictionary |
 | 1 | 3 | reserved: 0 |
 | 4 | 4 | size of the records when unpacked |
 | 8 | … | the records |
@@ -109,6 +110,16 @@ A frame of 32 bytes, so the last 48 bytes of the archive:
 | 24 | 4 | entry count |
 | 28 | 4 | block count |
 
+## BloodFlow's dictionary
+
+`lib/bfza.dict`: a zstd dictionary of 256 KiB with dictionary ID `0x42460001` (zstd writes the id
+into every frame packed with it), SHA-256
+`c231082d1a9778c904b61510392c93150ddf85a5c6de4e3bc7c66c8e83fa7c50`, trained with `zstd --train`
+on text of many kinds (code, pages, JSON, Markdown, configuration, licences, Python). It helps
+where zstd has little data of its own: small archives, the last block of a big one, the lists of
+names. It never changes: archives depend on it. A better one would get another id, and its own
+method number.
+
 ## Reading
 
 1. Check the header's magic and CRC; refuse when the lowest reader version is higher than yours.
@@ -117,6 +128,7 @@ A frame of 32 bytes, so the last 48 bytes of the archive:
 3. Without a usable trailer or index, walk the frames from byte 64: `ENTS` give the entries,
    `BLCK` heads the blocks; stop at `INDX`, `ENDS`, a frame that runs past the end (cut off) or
    bytes that are not a frame (damaged).
+   Method 2 needs BloodFlow's dictionary; a reader without it says so.
 4. A file's data is the raw stream from its offset for its size: unpack each block it touches
    (checking the frame's CRC, then the raw CRC), and check the file's CRC when it is known. A file
    whose bytes are not all in blocks that are there is missing.

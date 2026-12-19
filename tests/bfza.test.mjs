@@ -3,14 +3,16 @@
 // is missing, and names never leave the folder they are taken out into.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { load, noise, text, wasm } from './harness.mjs';
 
 load('lib/zstd.js', 'lib/bfza.js');
 const Z = await globalThis.ZSTD.load(wasm());
 const { BFZA } = globalThis;
 const MiB = 1 << 20;
-const pack = (raw, level) => Promise.resolve(Z.compress(raw, level));
-const unpack = (data, size) => Z.decompress(data, size);
+const D = Z.dictionary(new Uint8Array(readFileSync(new URL('../lib/bfza.dict', import.meta.url))));
+const pack = (raw, level, dict) => Promise.resolve(Z.compress(raw, level, dict ? D : undefined));
+const unpack = (data, size, dict) => Z.decompress(data, size, dict ? D : undefined);
 
 function file(path, bytes, extra = {}) {
   const e = { path, kind: 'file', size: bytes.length, modified: 0, mode: 0, reads: 0, biggest: 0, ...extra };
@@ -178,6 +180,37 @@ test('the header and trailer are what FORMAT-bfza.md says', async () => {
   assert.equal(ascii(bytes, index, 4), 'INDX');
   assert.equal(Number(v.getBigUint64(t + 32, true)), bytes.length);
   assert.deepEqual([le32(bytes, t + 40), le32(bytes, t + 44)], [2, 1]);
+});
+
+// BloodFlow's dictionary (lib/bfza.dict, id 0x42460001): small blocks and the lists of names
+const sources = ['{\n  "name": "my-notes",\n  "version": "1.0.0",\n  "private": true,\n  "scripts": { "build": "node build.mjs", "test": "node --test" },\n  "license": "GPL-2.0-only"\n}\n',
+  '# My notes\n\nA few things to remember about the project.\n\n## Setup\n\n1. Install the dependencies.\n2. Run the tests.\n',
+  'export function add(a, b) {\n  return a + b;\n}\n\nexport function sum(list) {\n  return list.reduce((t, x) => t + x, 0);\n}\n',
+  'body { margin: 0; font-family: system-ui, sans-serif; }\n.card { padding: 1rem; border-radius: 8px; }\n'];
+const small = () => sources.map((t, i) => file(['package.json', 'README.md', 'src/math.js', 'style.css'][i], new TextEncoder().encode(t)));
+
+test('a small archive of text is packed with the dictionary and reads back', async () => {
+  const items = small();
+  const { bytes } = await make(items);
+  const a = await open(bytes);
+  assert.equal(a.blocks[0].method, 2);
+  for (const f of items) assert.deepEqual(await a.read(named(a, f.path)), f.bytes);
+  const { bytes: without } = await make(small(), { dictionary: false });
+  assert.equal((await open(without)).blocks[0].method, 1);
+  assert.ok(bytes.length < without.length * 0.85, `${bytes.length} bytes with the dictionary, ${without.length} without`);
+});
+
+test('big blocks are packed without the dictionary', async () => {
+  const { bytes } = await make([file('a.txt', text(5 * MiB, 21))]);
+  assert.equal((await open(bytes)).blocks[0].method, 1, 'a 4 MiB block gains too little to pack twice');
+});
+
+test('a reader without the dictionary says what it needs', async () => {
+  const { bytes } = await make(small());
+  const a = await BFZA.open(readerOf(bytes), { unpack, dictionary: false });
+  assert.ok(a.problems.some((t) => /needs BloodFlow's dictionary/.test(t)), a.problems.join('; '));
+  // a block packed with it, when the names can be read: reading the file says why it cannot
+  for (const e of a.entries) await assert.rejects(a.read(e), /dictionary/);
 });
 
 test('progress is told as the blocks are written', async () => {

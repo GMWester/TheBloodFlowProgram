@@ -57,6 +57,41 @@ test('damaged data is refused', () => {
   assert.throws(() => Z.decompress(new Uint8Array([1, 2, 3, 4, 5]), 10), /^Error: zstd:/);
 });
 
+// BloodFlow's dictionary (lib/bfza.dict): part of the .bfza format, so it must never change
+const DICT = new Uint8Array(readFileSync(new URL('../lib/bfza.dict', import.meta.url)));
+const DICT_PATH = new URL('../lib/bfza.dict', import.meta.url).pathname;
+
+test('the dictionary is the one the format names', async () => {
+  const { createHash } = await import('node:crypto');
+  assert.equal(createHash('sha256').update(DICT).digest('hex'), 'c231082d1a9778c904b61510392c93150ddf85a5c6de4e3bc7c66c8e83fa7c50');
+  assert.equal(globalThis.ZSTD.dictId(DICT), 0x42460001);
+});
+
+test('with the dictionary small text packs smaller, and comes back exactly', () => {
+  const d = Z.dictionary(DICT);
+  const sample = new TextEncoder().encode('{\n  "name": "my-app",\n  "version": "1.0.0",\n  "description": "A small example",\n  "main": "index.js",\n  "license": "MIT",\n  "scripts": { "test": "node --test" }\n}\n' +
+    'function hello(name) {\n  return "Hello, " + name + "!";\n}\nmodule.exports = { hello };\n');
+  for (const level of [3, 9, 19]) {
+    const plain = Z.compress(sample, level), withDict = Z.compress(sample, level, d);
+    assert.ok(withDict.length < plain.length * 0.9, `level ${level}: ${withDict.length} with the dictionary, ${plain.length} without`);
+    assert.equal(globalThis.ZSTD.dictId(withDict), 0x42460001, 'the frame names the dictionary');
+    assert.deepEqual(Z.decompress(withDict, sample.length, d), sample);
+  }
+  assert.throws(() => Z.decompress(Z.compress(sample, 9, d), sample.length), /^Error: zstd:/, 'not without the dictionary');
+  assert.equal(globalThis.ZSTD.dictId(Z.compress(sample, 9)), 0);
+});
+
+test('the official zstd reads our dictionary frames with the same dictionary, and the other way round', { skip: zstdTool.status !== 0 && 'no zstd tool' }, () => {
+  const d = Z.dictionary(DICT), raw = text(40000, 11);
+  const ours = save(Z.compress(raw, 9, d), 'd.zst');
+  const back = spawnSync('zstd', ['-d', '-q', '-c', '-D', DICT_PATH, ours], { maxBuffer: 1 << 28 });
+  assert.equal(back.status, 0, String(back.stderr));
+  assert.ok(Buffer.from(back.stdout).equals(Buffer.from(raw)));
+  const plain = save(raw, 'raw2.bin'), theirs = tmp('t2.zst');
+  assert.equal(spawnSync('zstd', ['-q', '-9', '--no-check', '-D', DICT_PATH, '-o', theirs, plain]).status, 0);
+  assert.deepEqual(Z.decompress(new Uint8Array(readFileSync(theirs)), raw.length, d), raw);
+});
+
 test('memory grows for big inputs and is given back', () => {
   const raw = mixed(40 << 20);
   for (let i = 0; i < 3; i++) assert.deepEqual(Z.decompress(Z.compress(raw, 1), raw.length).length, raw.length);
