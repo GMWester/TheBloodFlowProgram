@@ -1,12 +1,15 @@
 The BloodFlow Program: a small app hub. Install it, then add the modules you need from **Library** inside the app.
 
-## What's new in 1.2.8
+## What's new in 1.2.9
 
-- **Drag and drop:** drop files from your file manager onto a module and it opens them (every module that opens files: BleedingGallery, BloodConvert, BloodExtractor, BloodGraphics, BloodMedia, BloodReEncoder). While you drag, a frame says what will happen; files the module on screen cannot open go to the module that does, in a window of their own. Dropped on BloodFlow's own pages, files open as a double-click opens them (Windows, macOS, Linux).
-- **Modules can save many files into one folder:** a module that writes several files (the parts of a split file, an unpacked archive) asks once for a folder instead of showing a save dialog for every file, and writes big files piece by piece, so they never have to fit in memory (Windows, macOS, Linux, and Android with "All files" access).
-- **Module updates (in Library):**
-  - **BloodReEncoder 1.5:** **Repair** gives back what a file really is, whatever its name (a transport stream named .mp4 or .txt stays a transport stream), and takes any file: Word, Excel, PowerPoint, OpenDocument and other ZIP-based files, PDFs, .gz and .tar archives and text files are rebuilt from what survived, and about 70 other kinds are recognised and checked. A program named as a document is warned about, and a web page saved instead of a download is explained.
-  - **BloodExtractor 1.2:** joins split parts (.001, .002 … and ZIP volumes) and opens what is inside them at once, and cuts any file into parts by number or by size.
+- **Modules in the right-click menu:** modules can add entries to your file manager's right-click menu. **BloodZip** (new in Library) is the first: **Add to an archive…** and **Make an archive here** on any files and folders, and **Open**, **Extract here** and **Extract to a folder** on .bfza archives and their parts. Where to find them:
+  - Windows: in Explorer's right-click menu (on Windows 11 under **Show more options**);
+  - macOS: Finder's **Quick Actions**;
+  - Linux: Dolphin (a BloodZip submenu), GNOME Files and Caja (under **Scripts**), Nemo and Thunar.
+
+  **Settings → Files → Right-click menu entries** turns them off, and removing a module removes its entries.
+- **.bfza archives** (Blood Flow Zip Archives) open in BloodZip by double-click on macOS, iPhone, iPad and Android too.
+- **New module (in Library): BloodZip 1.0** packs files and folders into .bfza archives as small as zstd makes them. Choose Fast, Balanced or Smallest; copies are stored once, small files are helped by BloodFlow's own dictionary, and an archive can be cut into parts by size or by number. It opens archives (and all their parts), takes out what you tick or everything, and checks every block.
 
 ## Which file do I download?
 
