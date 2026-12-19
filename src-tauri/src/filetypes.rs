@@ -226,6 +226,25 @@ pub fn filetypes_make_default_all<R: Runtime>(app: AppHandle<R>) -> Result<Strin
 }
 
 // ------------------------------------------------------------------------- Windows
+/// An SVG as a Windows icon file (16 to 256 pixels), for file types and right-click entries; false
+/// when it cannot be made.
+#[cfg(windows)]
+pub fn svg_to_ico(svg: &[u8], path: &std::path::Path) -> bool {
+    let mut dir = ico::IconDir::new(ico::ResourceType::Icon);
+    for size in [16u32, 24, 32, 48, 64, 128, 256] {
+        let Ok(img) = crate::icons::render_svg(svg, size, 0.0, None) else { return false };
+        let image = ico::IconImage::from_rgba_data(size, size, img.data);
+        match ico::IconDirEntry::encode(&image) {
+            Ok(e) => dir.add_entry(e),
+            Err(_) => return false,
+        }
+    }
+    if let Some(d) = path.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    matches!(std::fs::File::create(path).map(|f| dir.write(f)), Ok(Ok(())))
+}
+
 #[cfg(windows)]
 mod platform {
     use super::*;
@@ -246,19 +265,10 @@ mod platform {
     fn icon_for(state: &AppState, t: &OwnType, exe: &str) -> String {
         let Some(svg) = &t.icon_svg else { return format!("\"{exe}\",0") };
         let path = state.paths.icon_cache().join(format!("filetype-{}.ico", t.ext));
-        let mut dir = ico::IconDir::new(ico::ResourceType::Icon);
-        for size in [16u32, 24, 32, 48, 64, 128, 256] {
-            let Ok(img) = crate::icons::render_svg(svg, size, 0.0, None) else { return format!("\"{exe}\",0") };
-            let image = ico::IconImage::from_rgba_data(size, size, img.data);
-            match ico::IconDirEntry::encode(&image) {
-                Ok(e) => dir.add_entry(e),
-                Err(_) => return format!("\"{exe}\",0"),
-            }
-        }
-        let _ = std::fs::create_dir_all(state.paths.icon_cache());
-        match std::fs::File::create(&path).map(|f| dir.write(f)) {
-            Ok(Ok(())) => format!("\"{}\",0", path.display()),
-            _ => format!("\"{exe}\",0"),
+        if super::svg_to_ico(svg, &path) {
+            format!("\"{}\",0", path.display())
+        } else {
+            format!("\"{exe}\",0")
         }
     }
 
@@ -303,7 +313,9 @@ mod platform {
         if plan.own.is_empty() && plan.opens.is_empty() {
             let _ = classes.delete_subkey_all(GENERIC_PROGID);
             let _ = classes.delete_subkey_all("Applications\\bloodflow.exe");
-            let _ = hkcu.delete_subkey_all("Software\\BloodFlow");
+            let _ = hkcu.delete_subkey_all(APP_KEY);
+            // the key itself once nothing else is in it (menus.rs lists its keys there for the uninstaller)
+            let _ = hkcu.delete_subkey("Software\\BloodFlow");
             if let Ok(r) = hkcu.open_subkey_with_flags("Software\\RegisteredApplications", KEY_ALL_ACCESS) {
                 let _ = r.delete_value("BloodFlow");
             }
