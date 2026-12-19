@@ -208,6 +208,25 @@ little-endian.
   its zstd version and its round trips against the system's `zstd` (or fzstd) before using it,
   or compiles zstd the same way if that fails.
 
+### Amendment (the user, during step 2): a zstd dictionary
+
+The user: "since i noticed you're using zstd you should include a good dictionary for it."
+
+- **BloodFlow's dictionary** (`lib/bfza.dict`, 256 KiB, zstd dictionary ID `0x42460001`) is part
+  of the format: block and name-list method 2 is "zstd with BloodFlow's dictionary". It never
+  changes; a better one would get another id.
+- **Made from** (licence-clean, since a dictionary holds pieces of its sources): BloodFlow's own
+  sources from every branch (no bundled third-party code, no BloodConvert), the common licence
+  texts, and a third of Python 3.11's standard library (PSF licence, noted in THIRD_PARTY.md).
+  `zstd --train` 1.5.5 with 16 KB samples. Sizes 64, 110, 160 and 256 KiB and three mixes were
+  compared on files never trained on.
+- **Measured** (level 9, small archives of 8 files, 60–110 KB): 7–13 % smaller (configuration,
+  documentation, other people's JavaScript and JSON, Python); single files under 16 KB: 17–28 %.
+- **Used** where it helps: blocks up to 1 MiB and the lists of names are packed with and without
+  it, keeping the smaller. Bigger blocks gain under 0.3 %, too little to pack twice.
+- **Step 3 changes:** fzstd cannot unpack with a dictionary, so BloodExtractor reads .bfza through
+  the shared `lib/zstd.js` and `lib/zstd.wasm` (with `lib/bfza.dict`), not fzstd.
+
 ### BloodZip (`bloodzip`)
 
 - **Make:**
