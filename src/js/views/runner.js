@@ -21,7 +21,7 @@ export function frameAllow(m) {
 }
 
 // Documents for the module that is on screen go straight to it.
-onDeliver((moduleId, docs) => current?.id === moduleId && deliverDocs(moduleId, docs));
+onDeliver((moduleId, docs, how) => current?.id === moduleId && deliverDocs(moduleId, docs, how));
 
 let current = null; // { id, view, frame, detach }
 

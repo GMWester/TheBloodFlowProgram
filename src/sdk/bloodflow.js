@@ -52,10 +52,15 @@
  *   BloodFlow.files.saveAs(data, { name: 'Picture.bgsi', types: [{ name, extensions: ['bgsi'] }] })
  *                                     -> doc, or null when the user cancelled
  *   BloodFlow.files.saveTo(doc, data) overwrite a document opened or saved before
- *   BloodFlow.files.onOpen(fn)        fn([doc]) for files opened with BloodFlow (double-click,
+ *   BloodFlow.files.onOpen(fn)        fn([doc], how) for files opened with BloodFlow (double-click,
  *                                     Open with, Share), sent by another module, or dropped on
  *                                     the module from the file manager (computers, app 1.2.8+).
- *                                     Files that arrived before the module started are delivered too.
+ *                                     Files that arrived before the module started are delivered too,
+ *                                     one call per handing over. how is {} for plain opening; for one
+ *                                     of the module's right-click entries (manifest `menu`, app 1.2.9+)
+ *                                     how.menu is the entry's id, folders come as folder documents,
+ *                                     and with the entry's `folder: true` every doc has doc.parent:
+ *                                     the folder holding it, as if the user had picked it.
  *   BloodFlow.files.openWith(doc, { module, role: 'viewer'|'editor' }) hand a document to
  *                                     another module (or the best one for its type)
  *   BloodFlow.files.handlers(doc)     -> [{ id, name, role }] modules that open it
@@ -129,7 +134,12 @@
   var settingsListeners = [];
   var progressListeners = [];
   var openListeners = [];
-  var openedQueue = [];
+  var openedQueue = []; // [{ docs, how }], one per handing over
+  /** What the app hands over at the start: [{ docs, how }] (app 1.2.9), or documents (older apps). */
+  function batchesOf(list) {
+    if (list.every(function (x) { return x && Array.isArray(x.docs); })) return list.map(function (b) { return { docs: b.docs, how: b.how || {} }; });
+    return [{ docs: list, how: {} }];
+  }
   var locationWatchers = {};
   var SETTINGS_KEY = '__settings';
   var cache = {};
@@ -207,8 +217,9 @@
     if (msg.event === 'theme') applyTheme(msg.data);
     if (msg.event === 'layout') applyLayout(msg.data);
     if (msg.event === 'files.open' && msg.data) {
-      if (openListeners.length) openListeners.slice().forEach(function (fn) { try { fn(msg.data); } catch (e) { console.error(e); } });
-      else openedQueue = openedQueue.concat(msg.data);
+      var how = msg.how || {};
+      if (openListeners.length) openListeners.slice().forEach(function (fn) { try { fn(msg.data, how); } catch (e) { console.error(e); } });
+      else openedQueue.push({ docs: msg.data, how: how });
     }
     if (msg.event === 'files.progress') {
       progressListeners.slice().forEach(function (fn) { try { fn(msg.data); } catch (e) { console.error(e); } });
@@ -252,7 +263,7 @@
   })).then(function (c) {
     ctx = c;
     cache = c.storage || {};
-    if (c.opened && c.opened.length) openedQueue = openedQueue.concat(c.opened);
+    if (c.opened && c.opened.length) openedQueue = openedQueue.concat(batchesOf(c.opened));
     window.BloodFlow.widget = c.widget || null;
     if (c.widget) document.documentElement.setAttribute('data-bf-widget', c.widget.surface || 'board');
     applyTheme(c.theme);
@@ -417,7 +428,7 @@
       onOpen: function (fn) {
         openListeners.push(fn);
         readyPromise.then(function () {
-          if (openedQueue.length) { var q = openedQueue; openedQueue = []; try { fn(q); } catch (e) { console.error(e); } }
+          if (openedQueue.length) { var q = openedQueue; openedQueue = []; q.forEach(function (b) { try { fn(b.docs, b.how); } catch (e) { console.error(e); } }); }
         });
         return function () { openListeners = openListeners.filter(function (f) { return f !== fn; }); };
       },

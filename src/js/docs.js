@@ -1,12 +1,12 @@
 // Files opened from outside a module: double-clicked in the file manager, "Open with",
 // shared from another app, or handed from one module to another. The app picks the
 // module that handles the file type and gives it the document (token + URL).
-import { invoke, listen } from './api.js';
+import { invoke, listen, inTauri } from './api.js';
 import { state, saveSettings } from './state.js';
 import { toast, confirmDialog } from './ui.js';
 
-const queues = new Map(); // module id -> [doc]
-const deliverers = new Set(); // fn(moduleId, docs) -> true when a running frame took them
+const queues = new Map(); // module id -> [{ docs, how }]
+const deliverers = new Set(); // fn(moduleId, docs, how) -> true when a running frame took them
 
 /** Documents saved as "name.bgsi.png" (phones show their picture) are BloodFlow documents. */
 const PNG_WRAPPED = ['bgsi', 'bgmm', 'bmproj'];
@@ -72,16 +72,17 @@ export function onDeliver(fn) {
   return () => deliverers.delete(fn);
 }
 
-/** Documents waiting for a module that is starting (read by the bridge's init). */
+/** Documents waiting for a module that is starting (read by the bridge's init): [{ docs, how }]. */
 export function takeQueued(moduleId) {
   const q = queues.get(moduleId) || [];
   queues.delete(moduleId);
   return q;
 }
 
-function deliver(moduleId, docs) {
-  for (const fn of deliverers) if (fn(moduleId, docs)) return;
-  queues.set(moduleId, [...(queues.get(moduleId) || []), ...docs]);
+/** `how`: { menu: entry id } for a right-click entry (app 1.2.9), {} for plain opening. */
+function deliver(moduleId, docs, how = {}) {
+  for (const fn of deliverers) if (fn(moduleId, docs, how)) return;
+  queues.set(moduleId, [...(queues.get(moduleId) || []), { docs, how }]);
   if (!location.hash.startsWith(`#/run/${moduleId}`)) location.hash = `#/run/${moduleId}`;
 }
 
@@ -89,7 +90,7 @@ function deliver(moduleId, docs) {
  * Open documents in the right module. `module` forces one; otherwise the best handler
  * for each file is used (viewers first for plain opening, editors for editing).
  */
-export function openDocs(docs, { module = null, role = 'viewer' } = {}) {
+export function openDocs(docs, { module = null, role = 'viewer', how = {} } = {}) {
   const groups = new Map();
   const missing = [];
   for (const doc of docs || []) {
@@ -98,7 +99,7 @@ export function openDocs(docs, { module = null, role = 'viewer' } = {}) {
     if (!target) { missing.push(doc); continue; }
     groups.set(target.id, [...(groups.get(target.id) || []), doc]);
   }
-  for (const [id, list] of groups) deliver(id, list);
+  for (const [id, list] of groups) deliver(id, list, how);
   if (missing.length) {
     const exts = [...new Set(missing.map((d) => '.' + (extOf(d.name) || '?')))].join(', ');
     toast(`No installed module opens ${exts} files yet. Look in the Library.`, 'error');
@@ -144,9 +145,32 @@ async function askElsewhere(u) {
   if (ok) await invoke('doc_view_elsewhere', { uri: u.uri, mime: u.mime || null }).catch((e) => toast(String(e && e.message || e), 'error'));
 }
 
+/**
+ * A right-click entry chosen in the file manager (src-tauri/src/menus.rs): its module gets the items
+ * with how.menu, and docs carry `parent` (their folder) when the entry asks for it.
+ */
+function menuBatch(b) {
+  const docs = b?.docs || [];
+  if (b?.notice) toast(b.notice, docs.length ? 'info' : 'error');
+  if (!docs.length) return;
+  if (!state.installed.some((m) => m.id === b.module)) {
+    toast(`The module “${b.module}” is not installed, so its right-click entry does nothing.`, 'error');
+    return;
+  }
+  openDocs(docs, { module: b.module, how: { menu: b.menu } });
+}
+async function takeMenu() {
+  const list = await invoke('menu_take').catch(() => []);
+  for (const b of list || []) menuBatch(b);
+}
+
 export async function initDocs() {
+  // in a plain browser (UI development) the browser check hands batches over directly
+  if (!inTauri) window.__bfMenu = menuBatch;
+  await listen('menu-opened', () => takeMenu());
   await listen('docs-opened', () => takeOpened());
   await listen('docs-unhandled', () => takeUnhandled());
   await takeOpened();
+  await takeMenu();
   await takeUnhandled();
 }

@@ -51,10 +51,10 @@ listen('module-storage-changed', (change) => {
 });
 
 /** Hand documents to a running module view (not widgets). True when one took them. */
-export function deliverDocs(moduleId, docs) {
+export function deliverDocs(moduleId, docs, how = {}) {
   let taken = false;
   for (const e of frames) {
-    if (e.manifest.id === moduleId && !e.widget && e.ready) { post(e, { event: 'files.open', data: docs }); taken = true; }
+    if (e.manifest.id === moduleId && !e.widget && e.ready) { post(e, { event: 'files.open', data: docs, how }); taken = true; }
   }
   return taken;
 }
@@ -109,7 +109,7 @@ const handlers = {
   async init(m, p, e) {
     const storage = await invoke('module_storage_read', { id: m.id });
     e.ready = true;
-    const opened = e.widget ? [] : takeQueued(m.id);
+    const opened = e.widget ? [] : takeQueued(m.id); // [{ docs, how }]
     return { module: m, app: appInfo(), theme: e.palette(), storage, widget: e.widget || null, layout: e.widget ? { compact: false } : layout, opened };
   },
   'storage.set': (m, p) => invoke('module_storage_write', { id: m.id, key: String(p.key), value: p.value === undefined ? null : p.value }),

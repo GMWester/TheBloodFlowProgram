@@ -6,8 +6,10 @@
 
 use crate::modules::{valid_id, MenuSpec};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager, Runtime};
 
 /// A batch is handed over this long after its last call...
 pub const QUIET: Duration = Duration::from_millis(600);
@@ -98,6 +100,10 @@ impl Gatherer {
         }
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.pending.lock().map(|l| l.is_empty()).unwrap_or(true)
+    }
+
     /// The batches ready at `now`, each handed out once.
     pub fn due(&self, now: Instant) -> Vec<MenuRequest> {
         let Ok(mut list) = self.pending.lock() else { return Vec::new() };
@@ -112,6 +118,46 @@ impl Gatherer {
         out
     }
 }
+
+/// The app's gatherer, and whether its timer runs (managed from the start, before the app is set up:
+/// a second launch can hand over a call that early).
+#[derive(Default)]
+pub struct MenuState {
+    gatherer: Gatherer,
+    ticking: AtomicBool,
+}
+
+/// A right-click call (from this launch's arguments or a second launch's): gathered with the others
+/// for its entry, then handed to its module (docs::open_for_menu). One timer runs while any wait.
+pub fn request<R: Runtime>(app: &AppHandle<R>, req: MenuRequest) {
+    let Some(state) = app.try_state::<MenuState>() else { return };
+    state.gatherer.add(req, Instant::now());
+    if state.ticking.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(100));
+        let state = app.state::<MenuState>();
+        // the documents need the app set up (a call can come in before that)
+        if app.try_state::<crate::AppState>().is_none() || app.try_state::<crate::docs::DocStore>().is_none() {
+            continue;
+        }
+        for r in state.gatherer.due(Instant::now()) {
+            crate::docs::open_for_menu(&app, r);
+        }
+        if state.gatherer.is_empty() {
+            state.ticking.store(false, Ordering::SeqCst);
+            // a call that came in just now saw the timer running: carry on for it
+            if state.gatherer.is_empty() || state.ticking.swap(true, Ordering::SeqCst) {
+                break;
+            }
+        }
+    });
+}
+
+/// Writes the entries for the installed modules again (filled in with the registration below).
+pub fn refresh<R: Runtime>(_app: &AppHandle<R>) {}
 
 #[cfg(test)]
 mod tests {
@@ -207,5 +253,8 @@ mod tests {
         assert_eq!(got.len(), 2);
         assert_eq!((got[0].entry.as_str(), got[0].items.clone()), ("add", vec![PathBuf::from("/c/1")]));
         assert_eq!(got[1].entry, "extract-here");
+        assert!(g.is_empty(), "nothing left once handed over");
+        g.add(req("add", "/d/1"), t2);
+        assert!(!g.is_empty());
     }
 }

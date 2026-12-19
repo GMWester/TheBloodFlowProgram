@@ -275,18 +275,26 @@ pub fn run() {
         std::process::exit(code);
     }
     let initial_files = docs::paths_from_args(&args);
+    // `--menu <module>:<entry> -- <items>`: a right-click entry (src-tauri/src/menus.rs)
+    #[cfg_attr(mobile, allow(unused_variables))]
+    let initial_menu = menus::parse_args(&args, &std::env::current_dir().unwrap_or_default());
     let portable_root = paths::detect_portable();
     let initial_module = launch::module_from_args(std::env::args());
     // `--background`: started at sign-in; show only the desktop widgets.
     let background = std::env::args().any(|a| a == "--background");
 
     #[allow(unused_mut)]
-    let mut builder = tauri::Builder::default();
+    let mut builder = tauri::Builder::default().manage(menus::MenuState::default());
 
     #[cfg(desktop)]
     {
         // Must be the first plugin: a second launch hands its arguments to the running app.
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            // a right-click entry chosen while BloodFlow runs (Windows: one launch per item)
+            if let Some(r) = menus::parse_args(&argv, std::path::Path::new(&cwd)) {
+                menus::request(app, r);
+                return;
+            }
             // Files double-clicked while BloodFlow is running arrive here.
             let files: Vec<std::path::PathBuf> = argv
                 .iter()
@@ -363,6 +371,10 @@ pub fn run() {
             app.manage(capture::CaptureState::default());
             if !initial_files.is_empty() {
                 docs::open_from_os(app.handle(), initial_files.iter().cloned().map(docs::OpenItem::Path).collect());
+            }
+            #[cfg(desktop)]
+            if let Some(r) = initial_menu {
+                menus::request(app.handle(), r);
             }
             #[cfg(desktop)]
             filetypes::sync(app.handle());
@@ -442,6 +454,7 @@ pub fn run() {
             docs::upload_part,
             docs::doc_info,
             docs::doc_take_opened,
+            docs::menu_take,
             windows::window_busy,
             docs::doc_take_unhandled,
             docs::doc_view_elsewhere,
