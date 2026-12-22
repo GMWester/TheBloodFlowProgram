@@ -1,0 +1,38 @@
+# Temporary: does the macOS build of release.yml work on GitHub's Intel Macs? On 2026-12-22 no
+# Apple silicon machine came free for 1.2.9 within GitHub's 15 minutes. Publishes nothing.
+name: macOS on an Intel Mac (trial)
+
+on:
+  push:
+    branches: ['claude/awesome-maxwell-49t2fj']
+    paths: ['.github/workflows/mac-intel-trial.yml']
+
+jobs:
+  macos:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          key: macos-universal
+      - run: npm ci
+      - name: Build as the release does (unsigned)
+        run: npx tauri build --target universal-apple-darwin --bundles app,dmg --ci -c '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Both processors are in it, and the packages are there
+        run: |
+          app=$(find src-tauri/target/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name '*.app' | head -n1)
+          bin="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
+          lipo -info "$bin"
+          lipo "$bin" -verify_arch x86_64 arm64
+          ls -l src-tauri/target/universal-apple-darwin/release/bundle/dmg
+          node scripts/make-portable.mjs universal-apple-darwin macos_universal trial
+          ls -l dist
