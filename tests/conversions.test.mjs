@@ -78,6 +78,16 @@ test('2.1 keeps its channels where they were in the formats that only have 5.1',
     assert.ok(level(b, 6, 2, 300) < 1e-3 && level(b, 6, 4, 300) < 1e-3, id + ': nothing in the others');
   }
 });
+test('a very short sound is checked too, although FFmpeg does not recognise so small a TrueHD by itself', async () => {
+  const f = await open(sound('wav', [tone(300, 0.1)], { layout: 'mono', rate: 22050, seconds: 0.3 }), 'wav');
+  assert.ok((await take(f, 'to-thd')).length > 1000);
+});
+test('while a TrueHD is checked, that is what is said', async () => {
+  const f = await open(sound('wav', tones(2), { layout: 'stereo', seconds: 0.5 }), 'wav'), heard = [];
+  const telling = { lastError: engine.lastError, run: (a, files, o) => { if (o.onProgress) o.onProgress(0.5); return engine.run(a, files, o); } };
+  await Take.stream(telling, f, f.info.streams[0], 'to-thd', (x, stage) => heard.push([x, stage || '']));
+  assert.deepEqual(heard, [[0.5, ''], [0.5, 'checking']]);
+});
 test('a TrueHD that is not the same sound is refused', async () => {
   const f = await open(sound('wav', tones(2), { layout: 'stereo', seconds: 0.5 }), 'wav');
   const other = await take(await open(sound('wav', tones(2, 0.1), { layout: 'stereo', seconds: 0.5 }), 'wav'), 'to-thd');

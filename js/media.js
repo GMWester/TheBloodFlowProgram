@@ -312,7 +312,7 @@
     throw new Error('Unknown choice ' + choice);
   };
   /** FFmpeg arguments that hash the sound in a TrueHD file, for the comparison with what Media.extract hashed. */
-  M.proof = function (name, out) { return ['-hide_banner', '-nostdin', '-i', name, '-map', '0:0', '-af', 'aformat=sample_fmts=s32', '-c:a', 'pcm_s24le', '-f', 'md5', '-y', out]; };
+  M.proof = function (name, out) { return ['-hide_banner', '-nostdin', '-nostats', '-progress', 'pipe:1', '-stats_period', '0.5', '-f', 'truehd', '-i', name, '-map', '0:0', '-af', 'aformat=sample_fmts=s32', '-c:a', 'pcm_s24le', '-f', 'md5', '-y', out]; };
   /** SRT text without numbers and times: the words only. */
   M.srtToText = function (srt) {
     return srt.replace(/\r/g, '').split(/\n\n+/).map(function (b) { return b.split('\n').filter(function (l) { return l && !/^\d+$/.test(l) && !/-->/.test(l); }).join('\n').replace(/<[^>]+>/g, ''); }).filter(Boolean).join('\n\n') + '\n';

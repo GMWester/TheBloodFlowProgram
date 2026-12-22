@@ -20,7 +20,7 @@
     }
     return zstdOnce;
   });
-  var VERSION = '1.2.0';
+  var VERSION = '1.4.0';
   var $ = function (id) { return document.getElementById(id); };
   // cur: the file that is shown, or the group (all files of one type)
   var files = [], groups = [], cur = null, seq = 0, busy = false, stopped = false, tray = [], chaptersFrom = -1;
@@ -235,7 +235,9 @@
     ul.textContent = '';
     ul.hidden = !groups.length;
     groups.forEach(function (g) { drawGroup(g); ul.appendChild(g.li); });
-    if (cur && cur.group) { if (groups.indexOf(cur) < 0) select(files[0]); else show(cur); }
+    if (!cur || !cur.group) return;
+    // a group ends when only one of its files is left: that one is shown
+    if (groups.indexOf(cur) < 0) select(cur.files.filter(function (f) { return files.indexOf(f) >= 0; })[0] || files[0] || null); else show(cur);
   }
   function drawGroup(g) {
     var li = g.li, t = el('div');
@@ -467,7 +469,7 @@
     var same = f.info.streams.filter(function (x) { return x.type === s.type; }).length > 1;
     return b + '.' + what + (same ? '-' + (s.index + 1) : '') + (s.language ? '-' + s.language : '') + (s.title && same ? '-' + safe(s.title).slice(0, 30) : '') + '.' + (ch ? ch.ext : 'bin');
   }
-  /** One part, as bytes or a Blob; say(0..1 or -1) hears how far it is. */
+  /** One part, as bytes or a Blob; say(0..1 or -1, 'checking' or nothing) hears how far it is. */
   function partBlob(f, p, say) {
     if (p.kind === 'chapters') return Promise.resolve(new Blob([Md.chaptersAs(Object.assign({ name: f.name }, f.info), p.choice)], { type: 'text/plain' }));
     if (p.kind === 'tags') {
@@ -531,7 +533,7 @@
     var folder = folderOk() ? intoFolder() : null;
     function make(job) {
       status('Taking out ' + job.title);
-      return job.make(function (x) { status('Taking out ' + job.title + (x >= 0 ? ' · ' + Math.round(x * 100) + '%' : '')); }).then(function (b) {
+      return job.make(function (x, stage) { status('Taking out ' + job.title + (stage ? ' · ' + stage : '') + (x >= 0 ? ' · ' + Math.round(x * 100) + '%' : '')); }).then(function (b) {
         // a big part was in FFmpeg's memory too: given back before the next one (a new FFmpeg starts in half a second)
         if ((b instanceof Blob ? b.size : b.length) > BIG) E.rest();
         return b;

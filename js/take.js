@@ -1,7 +1,7 @@
 /*!
  * BloodExtractor: one stream taken out of a file, in the way chosen. Licensed GPL-2.0-only.
  *
- *   Take.stream(engine, file, stream, choiceId, onProgress(0..1, or -1)) -> Promise<Uint8Array>
+ *   Take.stream(engine, file, stream, choiceId, onProgress(0..1 or -1, 'checking' or nothing)) -> Promise<Uint8Array>
  *     (bytes and not a Blob: what a Blob holds stays in the browser's memory until some later clean-up)
  *     file = { ffName, ffInput, info }   an open file, as js/app.js keeps it
  *   TrueHD is checked: FFmpeg calls its writer experimental, so the file is read back and has to be the sound that
@@ -23,7 +23,7 @@
       if (choice === 'txt') return new TextEncoder().encode(Md.srtToText(new TextDecoder().decode(b)));
       if (!proof) return b;
       // (as a Blob it is read piece by piece, not copied into FFmpeg's memory once more)
-      return engine.run(Md.proof('back.thd', 'back.md5'), { 'back.thd': { blob: new Blob([b]) } }, { read: ['back.md5'] }).then(function (p) {
+      return engine.run(Md.proof('back.thd', 'back.md5'), { 'back.thd': { blob: new Blob([b]) } }, { read: ['back.md5'], duration: file.info.duration, onProgress: onProgress && function (x) { onProgress(x, 'checking'); } }).then(function (p) {
         if (!md5(r.files[proof]) || md5(p.files['back.md5']) !== md5(r.files[proof])) throw new Error('the TrueHD came out different from the original; FLAC keeps the same sound');
         return b;
       });

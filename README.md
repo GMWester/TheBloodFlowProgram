@@ -11,11 +11,34 @@ streaming sites hid behind tiny pictures (a 1×1 PNG in front of every piece, so
 only a picture) open with their real tracks. Tick the parts you want and choose a format for each:
 - video as it is (in Matroska, MP4 or WebM, or the bare stream), or converted (H.264, VP9, lossless
   FFV1, animated GIF, one picture);
-- sound as it is (.m4a, .mp3, .opus, .ogg, .flac, .ac3, .dts …), or converted (FLAC, WAV, MP3, M4A,
-  Opus, Ogg Vorbis);
+- sound as it is (.m4a, .mp3, .opus, .ogg, .flac, .wav, .ac3, .eac3 or .ec3, .dts, .thd …), or converted
+  (FLAC, WAV, TrueHD, AC-3, E-AC-3, DTS, MP3, AAC, Opus, Ogg Vorbis);
 - subtitles as SRT, ASS (with their styles), WebVTT or plain text; Blu-ray picture subtitles as .sup;
 - fonts and other attachments as the files they are;
 - chapters as text, Matroska XML, FFmpeg metadata, a cue sheet or JSON.
+
+A part that cannot be taken out (a damaged track, say) is named and does not stop the others.
+
+**The sound of films and receivers.** Any sound can become AC-3 (Dolby Digital, .ac3), E-AC-3 (Dolby Digital
+Plus, .eac3 or .ec3: the same file under both names), DTS (.dts), TrueHD (.thd) or WAV; a track that already is
+one of them is copied. AC-3 gets 192, 320 or 640 kb/s for mono, stereo and more, E-AC-3 192, 384 or 768, DTS 384,
+768 or 1509. TrueHD loses nothing: every file is read back and compared with the original, sample for sample. WAV
+keeps the depth of the original (16 bits for sound that was compressed with loss). FFmpeg writes these four up to
+5.1: 7.1 and 6.1 are mixed down, with the front at its level, and the choice says so; WAV and FLAC keep every
+channel.
+
+## Many files at once
+Open several files of one type (twelve episodes, forty songs) and the list gets a card for all of them, **All 12 MKV
+files**. It shows the parts they have once each, with how many of the files have them; tick what you want and
+choose a file type for each, and **Take out** gives the same from every file. A track that already is the type you
+chose is copied, any other is converted; what cannot become it (picture subtitles to .srt) comes out as it is, and
+the result says so. Tracks are matched by kind, language and flags (forced, commentary …). **The same from all 12
+MKV files**, under the parts of one file, takes over what is ticked and chosen there.
+
+One file after another is worked on, and every part is saved and let go before the next, so big videos do not add up
+in memory. What fails is listed at the end and does not stop the rest; **Stop** keeps what is saved. Each file gets a
+folder of its own; when every file gives only one part, they go into one folder together ("Sound of 12 MKV files").
+Several archives of one type are unpacked the same way, each into its own folder (ZIM libraries are not grouped).
 
 **Archives and libraries**: ZIP and everything built on it (EPUB books, Word/Excel/PowerPoint and
 OpenDocument files, APK, JAR, comic books …; stored, deflate, LZMA, zstd and xz entries, ZIP64), TAR
@@ -52,7 +75,8 @@ each part gets its own save dialog.
 files, what is taken out of files and files put together. With a folder set, saving asks nothing
 (only before replacing files that are already there). What comes out of one file goes into a
 folder of its own inside it: the parts of `x.bin` into `x.bin parts`, what is taken out of
-`movie.mkv` or `photos.zip` into `movie` or `photos` (as separate files, not one ZIP). On computers
+`movie.mkv` or `photos.zip` into `movie` or `photos` (as separate files, not one ZIP). For many files at
+once BloodExtractor asks for a folder once when none is set (elsewhere one .zip holds everything). On computers
 and Android the folder is kept for the next start; **Ask each time** lets it go. **Stop** stops
 saving between pieces. Saving into a folder needs BloodFlow 1.2.8 or later and is not offered on
 iPhone and iPad (no folders can be chosen there): there each file gets its own save dialog.
@@ -67,7 +91,9 @@ track a name, a language, flags and a start, put them in order, choose chapters,
   subtitles, fonts and metadata are compressed; every part carries a checksum. A .bmmf can be a
   video with many sound and subtitle tracks, sound with synced lyrics, an audiobook with chapters or
   music with its stems;
-- Matroska (.mkv), MP4, WebM or QuickTime (.mov).
+- Matroska (.mkv), MP4, WebM or QuickTime (.mov). Sound the new file cannot hold as it is gets converted, and the
+  result says so: WAV, TrueHD and FLAC become AAC in MP4; TrueHD, FLAC and Opus become ALAC in .mov (no loss);
+  everything but Opus and Vorbis becomes Opus in WebM. Matroska and .bmmf hold every kind.
 
 ### Lining up sound and subtitles
 Sound or subtitles from another file often do not fit the video: they start early or late, are
@@ -84,7 +110,9 @@ Moving and cutting copy the sound untouched; only a new speed re-encodes it (los
 
 ## How
 FFmpeg 5.1 (built without threads, the same build as BloodReEncoder's and BloodConvert's) does the
-media work in a worker and reads big files piece by piece; Matroska (`lib/ebml.js`) and .bmmf
+media work in a worker and reads big files piece by piece (one mistake in its DTS writer, which spoils the bass
+channel of 5.1, is put right when it is loaded: `js/ffmpeg-fix.js`); `js/media.js` knows the formats, `js/take.js`
+takes one track out, `js/group.js` finds what several files have in common; Matroska (`lib/ebml.js`) and .bmmf
 (`lib/bmmf.js`) are read and written in JavaScript; archives are read by `js/archive.js` with fflate,
 fzstd and an XZ/LZMA2 decoder written for this module (`lib/xz.js`); .bfza through BloodZip's
 `lib/bfza.js` with zstd as WebAssembly (`lib/zstd.js`, `lib/zstd.wasm`) and BloodFlow's dictionary
