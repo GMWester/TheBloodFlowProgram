@@ -47,6 +47,9 @@ test('tracks are the same part when kind, language and flags are, and the row sa
   assert.match(row(rows, 'Sound · English').detail, /^in 2 of 3 \(not in c\)/);
   assert.match(row(rows, 'Sound · Japanese').detail, /^in all 3/);
   assert.match(row(rows, 'Sound · Japanese').detail, /ac3, aac/);
+  // when few have it, those are named
+  const four = ['a', 'b', 'd', 'e'].map((n) => media(n + '.mkv', audio('ac3', 'eng'))).concat(media('c.mkv', audio('ac3', 'eng'), audio('ac3', 'jpn')));
+  assert.match(row(rowsOf(four), 'Sound · Japanese').detail, /^in 1 of 5 \(only in c\)/);
   assert.equal(row(rows, 'Sound · English').list[1].part.s.index, 2, 'the English one of b, not its first');
 });
 

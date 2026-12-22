@@ -25,7 +25,8 @@ input[type=checkbox] { accent-color: var(--bf-accent); }
 .fcard:hover { background: var(--bf-surface-2); }
 .fcard.on { border-color: var(--bf-accent); background: var(--bf-surface-2); }
 .fcard > div { min-width: 0; }
-.fcard .n { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* two lines for a long name: the episodes of a series differ only at its end */
+.fcard .n { font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .fcard .k { font-size: .75rem; color: var(--bf-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fcard .err { color: var(--bf-danger, #e33); }
 
@@ -103,6 +104,7 @@ progress { width: 100%; height: 6px; accent-color: var(--bf-accent); }
   .main { flex-direction: column; }
   .files { width: auto; border-right: 0; border-bottom: 1px solid var(--bf-border); max-height: 7.5rem; }
   .files ul { grid-auto-flow: column; grid-auto-columns: minmax(11rem, 60%); overflow-x: auto; }
+  .fcard .n { display: block; white-space: nowrap; text-overflow: ellipsis; }
   .tray { position: fixed; left: 0; right: 0; bottom: 0; top: 10%; width: auto; border-left: 0; border-top: 1px solid var(--bf-border); border-radius: 1rem 1rem 0 0; z-index: 5; box-shadow: 0 -8px 24px rgba(0, 0, 0, .35); padding-bottom: calc(.7rem + var(--bf-inset-bottom, 0px)); }
   .top .bf-btn span { display: none; }
   .part { grid-template-columns: auto 22px 1fr auto; }

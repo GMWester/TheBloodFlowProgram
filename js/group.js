@@ -49,9 +49,9 @@
   function flagsOf(s) { return FLAGS.filter(function (x) { return s.disposition && s.disposition[x]; }).map(function (x) { return x.replace(/[A-Z]/g, function (c) { return ' ' + c.toLowerCase(); }); }); }
 
   function detailOf(row, n) {
-    var having = distinct(row.list.map(function (x) { return x.file; })), out = [], ss = row.list.map(function (x) { return x.part.s; });
-    var not = row.files.filter(function (f) { return having.indexOf(f) < 0; }).map(function (f) { return base(f.name); });
-    out.push(not.length ? 'in ' + having.length + ' of ' + n + ' (not in ' + some(not, 3) + ')' : n === 2 ? 'in both' : 'in all ' + n);
+    var out = [], ss = row.list.map(function (x) { return x.part.s; }), has = [], not = [];
+    row.files.forEach(function (f) { (row.list.some(function (x) { return x.file === f; }) ? has : not).push(base(f.name)); });
+    out.push(!not.length ? (n === 2 ? 'in both' : 'in all ' + n) : 'in ' + has.length + ' of ' + n + (has.length < not.length ? ' (only in ' + some(has, 3) : ' (not in ' + some(not, 3)) + ')');
     if (row.kind === 'attachment') out.push(plural(row.list.length, 'file', 'files'));
     if (row.kind === 'stream') {
       var langs = distinct(ss.map(function (s) { return Md.language(s.language); }));

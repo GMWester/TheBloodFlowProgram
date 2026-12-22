@@ -193,7 +193,7 @@
     li.className = 'fcard' + (cur === f ? ' on' : '');
     li.appendChild(icon(kindIcon(f)));
     var t = el('div');
-    t.appendChild(el('div', 'n', f.name));
+    t.appendChild(el('div', 'n', f.name)).title = f.name;
     t.appendChild(el('div', 'k' + (f.kind === 'error' ? ' err' : ''), kindText(f)));
     li.appendChild(t);
     var rm = el('button', 'iconbtn');
