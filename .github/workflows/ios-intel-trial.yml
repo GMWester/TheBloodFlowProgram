@@ -1,0 +1,39 @@
+# Temporary: does the iOS build of release.yml work on GitHub's Intel Macs? See mac-intel-trial.yml. Publishes nothing.
+name: iOS on an Intel Mac (trial)
+
+on:
+  push:
+    branches: ['claude/awesome-maxwell-49t2fj']
+    paths: ['.github/workflows/ios-intel-trial.yml']
+
+jobs:
+  ios:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          key: ios
+      - run: npm ci
+      - run: npx tauri ios init --ci --skip-targets-install
+      - run: npx tauri icon src-tauri/icons/icon-manifest.json -o src-tauri/icons
+      - name: Privacy texts and Files app folder
+        run: bash scripts/ios-plist.sh
+      - name: Build unsigned IPA
+        run: npx tauri ios build --no-sign --ci
+      - name: It is there and for iPhones
+        run: |
+          ipa=$(find src-tauri/gen/apple/build -name '*.ipa' | head -n1)
+          test -n "$ipa"; ls -l "$ipa"
+          mkdir -p t && unzip -q "$ipa" -d t
+          app=$(find t/Payload -maxdepth 1 -name '*.app' | head -n1)
+          lipo -info "$app/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")"
