@@ -197,3 +197,41 @@ test('canWrite: only inside the app, with folder.write', () => {
   fakeApp({ folderWrite: false });
   assert.equal(Save.canWrite(), false);
 });
+
+// ------------------------------------------------------------------ files that are made when their turn comes
+const SKIP = (message) => Promise.reject(Object.assign(new Error(message), { skip: true }));
+const small = (name, write) => ({ name, size: 3, write: write || ((put) => put(new Uint8Array(3))) });
+
+test('a file that cannot be made is skipped, and the ones after it are saved', async () => {
+  const log = fakeApp();
+  const r = await Save.many([small('a/1.ac3'), small('a/2.ac3', () => SKIP('there is nothing in it')), small('b/3.ac3')], {});
+  assert.deepEqual(r.saved, ['a/1.ac3', 'b/3.ac3']);
+  assert.deepEqual(r.skipped, [{ name: 'a/2.ac3', error: 'there is nothing in it' }]);
+  assert.equal(r.failed, undefined);
+  assert.equal(r.cancelled, false);
+  assert.deepEqual(log.writes.map((w) => w[0]), ['a/1.ac3', 'b/3.ac3'], 'nothing was written for it');
+});
+
+test('also the first one, and also with a dialog for each', async () => {
+  const log = fakeApp();
+  const r = await Save.many([small('1.ac3', () => SKIP('broken')), small('2.ac3')], {});
+  assert.deepEqual([r.saved, r.skipped.length, log.dialogs.length], [['2.ac3'], 1, 0], 'no dialogs because of it');
+  const dialogs = fakeApp({ folderWrite: false });
+  const d = await Save.many([small('1.ac3', () => SKIP('broken')), small('2.ac3')], {});
+  assert.deepEqual([d.saved, d.skipped, dialogs.dialogs.map((x) => x[0])], [['2.ac3'], [{ name: '1.ac3', error: 'broken' }], ['2.ac3']]);
+});
+
+test('a file that breaks off after some of it was written is a failure, not a skip', async () => {
+  fakeApp();
+  const r = await Save.many([small('1.ac3'), small('2.ac3', (put) => put(new Uint8Array(3)).then(() => SKIP('broken'))), small('3.ac3')], {});
+  assert.deepEqual([r.saved, r.failed, r.error, r.skipped], [['1.ac3'], '2.ac3', 'broken', []]);
+});
+
+test('stopping while a file is being made ends as stopped', async () => {
+  for (const folderWrite of [true, false]) {
+    fakeApp({ folderWrite });
+    let stop = false;
+    const r = await Save.many([small('1.ac3'), small('2.ac3', () => { stop = true; return Promise.reject(new Error('Stopped')); }), small('3.ac3')], { stop: () => stop });
+    assert.deepEqual([r.saved, r.stopped, r.failed, r.partial || null], [['1.ac3'], true, undefined, null], folderWrite ? 'folder' : 'dialogs');
+  }
+});

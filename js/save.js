@@ -5,8 +5,10 @@
  * dialog per file. Licensed GPL-2.0-only.
  *
  *   Save.many(files, opts) -> Promise<{ saved: [name], folder: name | null, cancelled, stopped,
- *                                       partial, failed, error }>
+ *                                       partial, failed, error, skipped: [{ name, error }] }>
  *     files = [{ name, size, write(put) -> Promise }]   put(bytes) -> Promise
+ *             write may make the file when its turn comes: when it cannot, before anything of it was
+ *             put, it rejects with an error that has skip: true, and the saving goes on with the next
  *             a name may start with subfolders ('x.bin parts/x.bin.001'): they are made in the
  *             folder; a save dialog gets the bare name
  *     opts  = { folder (a folder document: written into without asking), title,
@@ -43,7 +45,7 @@
   var STOP = { stop: true };
 
   /** Each file through its own save dialog (the bytes gathered into a Blob, one file at a time). */
-  function dialogs(files, opts, saved) {
+  function dialogs(files, opts, saved, skipped) {
     var BF = root.BloodFlow;
     return files.reduce(function (p, f, i) {
       return p.then(function (end) {
@@ -62,9 +64,14 @@
           if (!d) return 'cancelled';
           saved.push(name);
           return null;
+        }, function (e) {
+          if (opts.stop && opts.stop()) return 'stopped';
+          if (!e || !e.skip) throw e;
+          skipped.push({ name: f.name, error: e.message });
+          return null;
         });
       });
-    }, Promise.resolve(null)).then(function (end) { return { saved: saved, folder: null, cancelled: !!end, stopped: end === 'stopped' }; });
+    }, Promise.resolve(null)).then(function (end) { return { saved: saved, folder: null, cancelled: !!end, stopped: end === 'stopped', skipped: skipped }; });
   }
 
   /** The names among `files` already in the folder (each subfolder involved is listed once). */
@@ -101,16 +108,16 @@
 
   S.many = function (files, opts) {
     opts = opts || {};
-    var BF = root.BloodFlow, saved = [];
-    if (!canWrite()) return dialogs(files, opts, saved);
+    var BF = root.BloodFlow, saved = [], skipped = [];
+    if (!canWrite()) return dialogs(files, opts, saved, skipped);
     return S.folder(opts).then(function (folder) {
-      if (!folder) return { saved: [], folder: null, cancelled: true };
+      if (!folder) return { saved: [], folder: null, cancelled: true, skipped: skipped };
       return clashes(BF, folder, files).then(function (clash) {
         return clash.length ? Promise.resolve(opts.confirm ? opts.confirm(clash) : false) : true;
       }).then(function (ok) {
-        if (!ok) return { saved: [], folder: folder.name, cancelled: true };
+        if (!ok) return { saved: [], folder: folder.name, cancelled: true, skipped: skipped };
         var i = 0;
-        function done(extra) { return Object.assign({ saved: saved, folder: folder.name, cancelled: false }, extra || {}); }
+        function done(extra) { return Object.assign({ saved: saved, folder: folder.name, cancelled: false, skipped: skipped }, extra || {}); }
         function next() {
           if (i >= files.length) return Promise.resolve(done());
           if (opts.stop && opts.stop()) return Promise.resolve(done({ cancelled: true, stopped: true }));
@@ -129,14 +136,16 @@
             i++;
             return next();
           }, function (e) {
-            if (e === STOP) return done({ cancelled: true, stopped: true, partial: first ? null : f.name });
+            // whatever went wrong once it was to stop is the stopping
+            if (e === STOP || (opts.stop && opts.stop())) return done({ cancelled: true, stopped: true, partial: first ? null : f.name });
             var why = e && e.message || String(e);
+            if (e && e.skip && first) { skipped.push({ name: f.name, error: why }); i++; return next(); }
             // after files went in, the folder works: this one is in the way (a folder of its name, a
             // name the system refuses, a full drive), and the saving stops there
             if (saved.length) return done({ cancelled: true, failed: f.name, error: why });
             // the folder cannot be written: this file and the rest go through dialogs
             if (opts.warn) opts.warn(why + ': saving each file with its own dialog instead');
-            return dialogs(files.slice(i), opts, saved);
+            return dialogs(files.slice(i), opts, saved, skipped);
           });
         }
         return next();
