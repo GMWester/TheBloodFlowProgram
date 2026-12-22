@@ -252,16 +252,6 @@
     c.appendChild(b);
   }
 
-  var LANG = { eng: 'English', deu: 'German', ger: 'German', fra: 'French', fre: 'French', spa: 'Spanish', ita: 'Italian', jpn: 'Japanese', zho: 'Chinese', chi: 'Chinese', rus: 'Russian', por: 'Portuguese', nld: 'Dutch', dut: 'Dutch', swe: 'Swedish', dan: 'Danish', nor: 'Norwegian', fin: 'Finnish', pol: 'Polish', kor: 'Korean', ara: 'Arabic', tur: 'Turkish', hin: 'Hindi' };
-  function streamText(s) {
-    var kind = s.type === 'video' ? (s.cover ? 'Cover picture' : 'Video') : s.type === 'audio' ? 'Sound' : s.type === 'subtitle' ? 'Subtitles' : s.type === 'attachment' ? 'Attachment' : 'Data';
-    var bits = [s.codec];
-    if (s.width) bits.push(s.width + ' × ' + s.height);
-    if (s.fps && !s.cover) bits.push(Math.round(s.fps * 100) / 100 + ' fps');
-    if (s.rate) bits.push(s.rate + ' Hz');
-    if (s.channels) bits.push(s.channels);
-    return { title: kind + (s.title ? ': ' + s.title : '') + (s.language ? ' · ' + (LANG[s.language] || s.language) : ''), detail: bits.filter(Boolean).join(' · ') };
-  }
   function partRow(f, part) {
     var li = el('li', 'part'), cb = document.createElement('input');
     cb.type = 'checkbox'; cb.checked = !!part.on; cb.setAttribute('aria-label', 'Take out ' + part.title);
@@ -309,7 +299,7 @@
     var parts = f.parts = [];
     info.streams.forEach(function (s) {
       if (s.type === 'attachment') return;
-      var t = streamText(s), flags = Object.keys(s.disposition).filter(function (k) { return k !== 'attachedPic'; }).map(function (k) { return k.replace(/[A-Z]/g, function (x) { return ' ' + x.toLowerCase(); }); });
+      var t = Md.describe(s), flags = Object.keys(s.disposition).filter(function (k) { return k !== 'attachedPic'; }).map(function (k) { return k.replace(/[A-Z]/g, function (x) { return ' ' + x.toLowerCase(); }); });
       parts.push({ kind: 'stream', s: s, title: t.title, detail: t.detail, flags: flags, icon: s.type === 'video' ? (s.cover ? 'pic' : 'film') : s.type === 'audio' ? 'sound' : s.type === 'subtitle' ? 'subs' : 'file',
         choices: Md.choices(s), on: true, tray: s.cover ? null : function () { addTrack(f, s); } });
     });
@@ -732,7 +722,7 @@
     $('t-excess-field').hidden = !ref;
     tray.forEach(function (t, i) {
       var li = el('li', 'titem'), top = el('div', 'top2');
-      var name = t.kind === 'track' ? streamText(t.stream).title + ' — ' + t.file.name : (/font/.test(t.mime || '') || FONT.test(t.name) ? 'Font: ' : 'Attachment: ') + t.name;
+      var name = t.kind === 'track' ? Md.describe(t.stream).title + ' — ' + t.file.name : (/font/.test(t.mime || '') || FONT.test(t.name) ? 'Font: ' : 'Attachment: ') + t.name;
       top.appendChild(icon(t.kind === 'track' ? (t.stream.type === 'video' ? 'film' : t.stream.type === 'audio' ? 'sound' : 'subs') : 'font'));
       top.appendChild(el('span', 't', name));
       [['up', -1], ['down', 1]].forEach(function (d) {
@@ -776,8 +766,8 @@
           lb.appendChild(icon('lineup')); lb.appendChild(el('span', '', 'Line up'));
           lb.onclick = function () {
             root.LineUp.open({ engine: E, dialog: $('lineup'),
-              video: { file: ref.file, stream: ref.stream, title: streamText(ref.stream).title + ' — ' + ref.file.name },
-              track: { file: t.file, stream: t.stream, title: (t.title || streamText(t.stream).title) + ' — ' + t.file.name, start: t.delay || 0, speed: t.speed || 1, keepPitch: !!t.keepPitch } })
+              video: { file: ref.file, stream: ref.stream, title: Md.describe(ref.stream).title + ' — ' + ref.file.name },
+              track: { file: t.file, stream: t.stream, title: (t.title || Md.describe(t.stream).title) + ' — ' + t.file.name, start: t.delay || 0, speed: t.speed || 1, keepPitch: !!t.keepPitch } })
               .then(function (r) { if (r) { t.delay = r.start; t.speed = r.speed; t.keepPitch = r.keepPitch; drawTray(); } });
           };
           ch.appendChild(lb);

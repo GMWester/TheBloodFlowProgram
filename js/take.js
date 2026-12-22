@@ -17,7 +17,7 @@
     files[file.ffName] = file.ffInput;
     return engine.run(Md.extract(s, choice, file.ffName, out), files, { read: proof ? [out, proof] : [out], duration: file.info.duration, onProgress: onProgress }).then(function (r) {
       var b = r.files[out];
-      if (r.code === 0 && /Output file is empty, nothing was encoded/.test(r.log)) throw new Error('there is nothing in it that could be read');
+      if (r.code === 0 && (!b || !b.length || /Output file is empty, nothing was encoded/.test(r.log))) throw new Error('there is nothing in it that could be read');
       if (r.code !== 0 || !b || !b.length) throw new Error(engine.lastError(r.log) || 'FFmpeg could not take it out');
       if (choice === 'txt') return new Blob([Md.srtToText(new TextDecoder().decode(b))], { type: 'text/plain' });
       var blob = new Blob([b]);

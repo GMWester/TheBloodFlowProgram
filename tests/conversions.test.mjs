@@ -136,6 +136,21 @@ test('a track with nothing in it is an error, not an empty file', async () => {
   const f = await open(sound('wav', [tone(300)], { layout: 'mono', enc: ['-af', 'atrim=end_sample=0', '-c:a', 'pcm_s16le'] }), 'wav');
   for (const id of ['to-ac3', 'to-wav', 'to-thd', 'same']) await assert.rejects(Take.stream(engine, f, f.info.streams[0], id), /nothing in it that could be read/, id);
 });
+test('the chapters of an MP4 are not listed a second time as a data track', async () => {
+  const text = save(new TextEncoder().encode(';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=500\ntitle=One\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=500\nEND=1000\ntitle=Two\n'), 'txt');
+  const f = await open(make('mp4', ['-f', 'lavfi', '-i', 'testsrc2=size=64x48:rate=25:duration=1', '-f', 'lavfi', '-i', 'sine=duration=1', '-i', text, '-map', '0', '-map', '1', '-map_chapters', '2', '-c:v', 'libx264', '-c:a', 'aac']), 'mp4');
+  assert.deepEqual(f.info.streams.map((s) => s.type), ['video', 'audio', 'data'], 'FFmpeg shows it');
+  assert.deepEqual(Media.listed(f.info).map((s) => s.type), ['video', 'audio']);
+});
+test('a data track comes out as the bytes it is', async () => {
+  const data = new TextEncoder().encode('telemetry '.repeat(50));
+  const f = await open(make('ts', ['-f', 'lavfi', '-i', 'testsrc2=size=64x48:rate=25:duration=1', '-f', 'data', '-i', save(data, 'txt'), '-map', '0', '-map', '1', '-c:v', 'mpeg2video', '-c:d', 'copy']), 'ts');
+  const i = f.info.streams.findIndex((s) => s.type === 'data'), s = f.info.streams[i];
+  assert.ok(Media.listed(f.info).includes(s));
+  assert.deepEqual(Media.choices(s).map((c) => [c.id, c.ext, c.keep]), [['data', 'bin', true]]);
+  assert.deepEqual(await take(f, 'data', i), data);
+  assert.equal(Media.typesFor([s, s])[0].id, 'asis');
+});
 test('the statistics FFmpeg ends with are not taken for what went wrong', () => {
   const stats = 'video:0kB audio:4kB subtitle:0kB other streams:0kB global headers:0kB muxing overhead: unknown';
   assert.equal(Engine.lastError('[sup @ 0x1] Codec pcm_s24le not supported\n' + stats + '\n'), 'Codec pcm_s24le not supported');

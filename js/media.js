@@ -8,6 +8,9 @@
  *                   language, title, disposition: { default, forced, comment, ... }, metadata, width, height,
  *                   fps, rate, channels, sampleFmt, bits (8 to 32; none for floating point), cover, filename,
  *                   mimetype }] }
+ *   Media.describe(stream) -> { title, detail }           what a list says about it; Media.language('eng') -> 'English'
+ *   Media.listed(info) -> the streams worth listing: no attachments (they have rows of their own), and not the
+ *                   track in which an MP4 keeps the chapters it lists anyway
  *   Media.choices(stream) -> [{ id, label, ext, type, keep, mixed }]   the first one keeps the part exactly as it is
  *       type: the file type it gives, the same word whatever the stream is ('ac3' for an AC-3 track kept as it
  *       is and for any other converted to it); keep: not encoded again; mixed: down to 5.1
@@ -87,6 +90,24 @@
       if (!s.language && s.metadata.language) s.language = s.metadata.language;
     });
     return info;
+  };
+
+  M.listed = function (info) {
+    return info.streams.filter(function (s) { return s.type !== 'attachment' && !(s.type === 'data' && info.chapters.length && /^bin_data \(text \//.test(s.details)); });
+  };
+
+  // ------------------------------------------------------------------ what it is called
+  var LANG = { eng: 'English', deu: 'German', ger: 'German', fra: 'French', fre: 'French', spa: 'Spanish', ita: 'Italian', jpn: 'Japanese', zho: 'Chinese', chi: 'Chinese', rus: 'Russian', por: 'Portuguese', nld: 'Dutch', dut: 'Dutch', swe: 'Swedish', dan: 'Danish', nor: 'Norwegian', fin: 'Finnish', pol: 'Polish', kor: 'Korean', ara: 'Arabic', tur: 'Turkish', hin: 'Hindi' };
+  M.language = function (code) { return LANG[code] || code || ''; };
+  /** A stream in words: { title: 'Sound: Commentary · English', detail: 'ac3 · 48000 Hz · 5.1(side)' } */
+  M.describe = function (s) {
+    var kind = s.type === 'video' ? (s.cover ? 'Cover picture' : 'Video') : s.type === 'audio' ? 'Sound' : s.type === 'subtitle' ? 'Subtitles' : s.type === 'attachment' ? 'Attachment' : 'Data';
+    var bits = [s.codec];
+    if (s.width) bits.push(s.width + ' × ' + s.height);
+    if (s.fps && !s.cover) bits.push(Math.round(s.fps * 100) / 100 + ' fps');
+    if (s.rate) bits.push(s.rate + ' Hz');
+    if (s.channels) bits.push(s.channels);
+    return { title: kind + (s.title ? ': ' + s.title : '') + (s.language ? ' · ' + M.language(s.language) : ''), detail: bits.filter(Boolean).join(' · ') };
   };
 
   // ------------------------------------------------------------------ how a part can be saved
@@ -185,7 +206,7 @@
       return list;
     }
     if (s.type === 'attachment') { add('file', 'The file as it is (' + (s.filename || 'attachment') + ')', (/\.([a-z0-9]+)$/i.exec(s.filename || '') || [0, 'bin'])[1], 'file', true); return list; }
-    add('mkv', 'As it is, in Matroska (.mkv)', 'mkv', 'mkv', true);
+    add('data', 'The data as it is (.bin)', 'bin', 'data', true);
     return list;
   };
 
@@ -284,6 +305,7 @@
       case 'ass': return head.concat(c === 'ass' || c === 'ssa' ? copy : ['-c:s', 'ass'], ['-f', 'ass', '-y', outName]);
       case 'vtt': return head.concat(c === 'webvtt' ? copy : ['-c:s', 'webvtt'], ['-f', 'webvtt', '-y', outName]);
       case 'txt': return head.concat(['-c:s', 'srt', '-f', 'srt', '-y', outName]);
+      case 'data': return head.concat(copy, ['-f', 'data', '-y', outName]);
       case 'sup': return head.concat(copy, ['-f', 'sup', '-y', outName]);
       case 'mks': return head.concat(copy, ['-f', 'matroska', '-y', outName]);
     }
