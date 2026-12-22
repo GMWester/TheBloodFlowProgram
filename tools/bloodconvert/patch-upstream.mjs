@@ -14,6 +14,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { patchFFmpegHandler } from './ffmpeg-handler.mjs';
 import { fixX264 } from './x264-source.mjs';
 
 const root = process.argv[2];
@@ -156,28 +157,10 @@ edit('src/handlers/FFmpeg.ts', (s) => {
   return s;
 });
 
-// ====== several files: one conversion each ======
-// Upstream's FFmpeg handler joins every file it is given into one output (made for turning a
-// sequence of pictures into a video). Several videos or sounds then came out as one joined file,
-// and every input sat in one FFmpeg's memory at once, which crashed BloodConvert with big files.
-// Each file is converted on its own instead, unless still pictures become a video or animation.
+// ====== several files, DTS and TrueHD ======
+// one conversion per file, and what FFmpeg calls experimental allowed when it asks (ffmpeg-handler.mjs)
 
-edit('src/handlers/FFmpeg.ts', (s) => must(s,
-  /(async doConvert\([^)]*\)\s*:\s*Promise<FileData\[\]>\s*\{\n)([ \t]*)return this\.doConvertWithArgs\(inputFiles, inputFormat, outputFormat, undefined, ctx\);/,
-  (all, head, indent) => `${head}${indent}// BloodFlow: one conversion per file, unless still pictures become frames of a video or an animation
-${indent}const stills = inputFormat.mime === "image/png" || inputFormat.mime === "image/jpeg";
-${indent}const outCategories = Array.isArray(outputFormat.category) ? outputFormat.category : [outputFormat.category];
-${indent}const moving = outCategories.includes(Category.VIDEO) || ["image/gif", "image/apng", "image/webp"].includes(outputFormat.mime);
-${indent}if (inputFiles.length > 1 && !(stills && moving)) {
-${indent}  const out: FileData[] = [];
-${indent}  for (const [i, file] of inputFiles.entries()) {
-${indent}    ctx?.log(\`File \${i + 1} of \${inputFiles.length}: \${file.name}\`);
-${indent}    out.push(...(await this.doConvertWithArgs([file], inputFormat, outputFormat, undefined, ctx)));
-${indent}  }
-${indent}  return out;
-${indent}}
-${indent}return this.doConvertWithArgs(inputFiles, inputFormat, outputFormat, undefined, ctx);`,
-  'src/handlers/FFmpeg.ts: one conversion per file'));
+edit('src/handlers/FFmpeg.ts', (s) => patchFFmpegHandler(s, { warn }));
 
 // ====== Blood Media Multi Files ======
 // BloodFlow's own format (BloodExtractor): a handler between .bmmf and Matroska, so .bmmf converts
