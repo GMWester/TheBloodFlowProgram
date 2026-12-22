@@ -10,6 +10,10 @@ The BloodFlow Program: a small app hub. Install it, then add the modules you nee
   **Settings → Files → Right-click menu entries** turns them off, and removing a module removes its entries.
 - **.bfza archives** (Blood Flow Zip Archives) open in BloodZip by double-click on macOS, iPhone, iPad and Android too.
 - **New module (in Library): BloodZip 1.0** packs files and folders into .bfza archives as small as zstd makes them. Choose Fast, Balanced or Smallest; copies are stored once, small files are helped by BloodFlow's own dictionary, and an archive can be cut into parts by size or by number. It opens archives (and all their parts), takes out what you tick or everything, and checks every block.
+- **Module updates (in Library):**
+  - **BloodExtractor 1.4** takes the same out of many files at once: open twelve episodes, choose the formats once, and every file gives the same file types. Sound can now become AC-3, E-AC-3 (.eac3, .ec3), DTS, TrueHD (.thd) or WAV at its full depth, and Put together takes them into any new file. It also opens .bfza archives.
+  - **BloodReEncoder 1.6** looks at and repairs .bfza archives.
+- **Saving big files from modules:** a file a module writes into a folder in pieces is no longer copied whole for every piece.
 
 ## Which file do I download?
 
