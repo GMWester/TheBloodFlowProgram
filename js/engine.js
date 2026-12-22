@@ -8,6 +8,7 @@
  *   Engine.frame(name, bytes, { at, scale }) -> Promise<{ width, height, data }>   one frame, RGBA
  *   Engine.encodePixels(img, outName, args) -> Promise<Uint8Array>   RGBA pixels in, one file out
  *   Engine.cancel()   stops what runs (the next job starts a new FFmpeg)
+ *   Engine.rest()     ends the worker when nothing runs: what the last job used is free at once, not some time later
  *   Engine.available() -> Promise<boolean>
  */
 (function (root) {
@@ -58,6 +59,7 @@
     });
   };
   E.cancel = function () { fail('Stopped'); };
+  E.rest = function () { if (worker && !Object.keys(waiting).length) { worker.terminate(); worker = null; } };
 
   var availP = null;
   E.available = function () {

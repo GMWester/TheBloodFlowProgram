@@ -28,7 +28,7 @@
   // ------------------------------------------------------------------ which files belong together
   var SAME = { EC3: 'EAC3', MTS: 'M2TS', MPEG: 'MPG' }; // two endings of one format
   G.typeOf = function (f) {
-    var t = f.kind === 'archive' ? (f.archive.kind === 'zim' ? '' : f.archive.kind) : f.kind !== 'media' ? '' : f.bmmf ? 'bmmf' : f.ext || f.info.container.split(',')[0];
+    var t = f.kind === 'archive' && f.archive ? (f.archive.kind === 'zim' ? '' : f.archive.kind) : f.kind !== 'media' || !f.info ? '' : f.bmmf ? 'bmmf' : f.ext || f.info.container.split(',')[0];
     t = t.toUpperCase();
     return SAME[t] || t;
   };

@@ -1,5 +1,6 @@
 /*!
- * BloodExtractor FFmpeg worker (a module worker; the same as BloodReEncoder's, which reads .bmmf files too): runs FFmpeg 5.1, built without threads for
+ * BloodExtractor FFmpeg worker (a module worker; BloodReEncoder's, which hands files over by copy and has no fix for
+ * DTS): runs FFmpeg 5.1, built without threads for
  * BloodFlow (lib/ffmpeg, the same build as BloodConvert's), once per job with a fresh memory.
  * Licensed GPL-2.0-only.
  *
@@ -78,13 +79,22 @@ async function sources(files) {
   return out;
 }
 
+/**
+ * A file FFmpeg wrote, without copying it: its own array, whose memory ends with this job anyway (big videos would
+ * need twice their size otherwise). Small files may be kept in another form: those are read the usual way.
+ */
+function written(FS, name) {
+  const node = FS.lookupPath(name).node, c = node.contents;
+  return c instanceof Uint8Array && c.length > 1 << 20 && c.byteOffset === 0 ? c.subarray(0, node.usedBytes) : FS.readFile(name);
+}
+
 function run(job) {
   return Promise.all([wasm(), sources(job.files)]).then(([mod, inputs]) => new Promise((resolve, reject) => {
     let log = '', progress = {}, ff = null, last = 0;
     const collect = (code) => {
       const files = {};
       for (const name of job.read || []) {
-        try { files[name] = ff.FS.readFile(name); } catch (e) { /* not written */ }
+        try { files[name] = written(ff.FS, name); } catch (e) { /* not written */ }
       }
       for (const dir of job.dirs || []) {
         let names = [];

@@ -235,3 +235,10 @@ test('stopping while a file is being made ends as stopped', async () => {
     assert.deepEqual([r.saved, r.stopped, r.failed, r.partial || null], [['1.ac3'], true, undefined, null], folderWrite ? 'folder' : 'dialogs');
   }
 });
+
+test('a piece is handed over on its own, not as a view of everything it was cut from', async () => {
+  // the app gets it with postMessage, which copies the whole array behind a view: 20 MB for each of these three
+  const whole = new Uint8Array(20 * MB).fill(7), got = [];
+  await Save.pieces({ read: (a, b) => Promise.resolve(whole.subarray(a, b)) }, 0, whole.length, (b) => { got.push([b.length, b.buffer.byteLength, b[0]]); return Promise.resolve(); });
+  assert.deepEqual(got, [[8 * MB, 8 * MB, 7], [8 * MB, 8 * MB, 7], [4 * MB, 4 * MB, 7]]);
+});

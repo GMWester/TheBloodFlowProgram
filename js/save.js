@@ -32,7 +32,11 @@
     function next() {
       if (at >= to) return Promise.resolve();
       var b = Math.min(to, at + PIECE);
-      return reader.read(at, b).then(function (bytes) { at = b; return put(bytes); }).then(next);
+      return reader.read(at, b).then(function (bytes) {
+        at = b;
+        // apps before 1.2.9 post it as it is, which copies the whole array behind a view: a piece goes on its own
+        return put(bytes.byteLength < bytes.buffer.byteLength ? bytes.slice() : bytes);
+      }).then(next);
     }
     return next();
   };

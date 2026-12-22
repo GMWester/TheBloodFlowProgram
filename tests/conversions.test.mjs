@@ -14,7 +14,7 @@ async function open(bytes, ext) {
   return { ffName, ffInput: bytes, info: Media.parse(r.log) };
 }
 /** One stream taken out, as the page does it. */
-async function take(file, choice, i = 0) { return new Uint8Array(await (await Take.stream(engine, file, file.info.streams[i], choice)).arrayBuffer()); }
+const take = (file, choice, i = 0) => Take.stream(engine, file, file.info.streams[i], choice);
 /** One hash of every sample, at a depth that holds them all. */
 function samples(bytes, ext, pcm = 'pcm_s24le') {
   const r = spawnSync('ffmpeg', ['-v', 'error', '-i', save(bytes, ext), '-map', '0:a:0', '-c:a', pcm, '-f', 'md5', '-'], { encoding: 'utf8' });

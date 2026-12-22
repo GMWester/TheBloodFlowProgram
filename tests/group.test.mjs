@@ -37,6 +37,10 @@ test('files of one type belong together from two on', () => {
   assert.equal(Group.typeOf({ ...media('a.bin'), ext: '', info: { container: 'matroska,webm', streams: [] } }), 'MATROSKA', 'without an ending: what is in it');
 });
 
+test('a file that is still being opened belongs to no group yet', () => {
+  assert.deepEqual(Group.of([archive('p.zip', 'zip'), { kind: 'archive', name: 'q.zip', ext: 'zip' }, { kind: 'media', name: 'a.bmmf', ext: 'bmmf' }, { kind: 'opening', name: 'b.mkv' }]), []);
+});
+
 test('tracks are the same part when kind, language and flags are, and the row says which files lack it', () => {
   const files = [media('a.mkv', video(), audio('ac3', 'eng'), audio('ac3', 'jpn')), media('b.mkv', video(), audio('aac', 'jpn'), audio('aac', 'eng')), media('c.mkv', video(), audio('ac3', 'jpn'))], rows = rowsOf(files);
   assert.deepEqual(rows.map((r) => r.title), ['Video', 'Sound · English', 'Sound · Japanese']);

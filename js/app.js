@@ -5,7 +5,7 @@
  */
 (function (root) {
   'use strict';
-  var Md = root.Media, A = root.Archive, E = root.Engine, Src = root.Source, MK = root.Matroska, BM = root.BMMF, Mk = root.Make, Tm = root.Timing, Pt = root.Parts, Sv = root.Save, Tk = root.Take;
+  var Md = root.Media, A = root.Archive, E = root.Engine, Src = root.Source, MK = root.Matroska, BM = root.BMMF, Mk = root.Make, Tm = root.Timing, Pt = root.Parts, Sv = root.Save, Tk = root.Take, G = root.Group;
   // Blood Flow Zip Archives (BloodZip): zstd and BloodFlow's dictionary, fetched when the first one opens
   var zstdOnce = null;
   A.useZstd(function () {
@@ -22,7 +22,8 @@
   });
   var VERSION = '1.2.0';
   var $ = function (id) { return document.getElementById(id); };
-  var files = [], cur = null, seq = 0, busy = false, stopped = false, tray = [], chaptersFrom = -1;
+  // cur: the file that is shown, or the group (all files of one type)
+  var files = [], groups = [], cur = null, seq = 0, busy = false, stopped = false, tray = [], chaptersFrom = -1;
   var opts = { format: 'bmmf', chapters: 'ogm', tags: 'json', excess: 'cut', saveTo: null };
   /** The folder set with Save to (a folder document, found again at start), or null: ask each time. */
   var saveFolder = null, appInfo = {};
@@ -86,9 +87,10 @@
     return openFile(f);
   }
   function openFile(f) {
-    return open(f).then(function () { drawCard(f); if (cur === f) show(f); fillChapters(); }, function (e) {
+    f.parts = null;
+    return open(f).then(function () { drawCard(f); regroup(); if (cur === f) show(f); fillChapters(); }, function (e) {
       // a file of a kind that cannot be taken apart is no error: it can still be cut into parts
-      f.kind = e && e.plain ? 'plain' : 'error'; f.error = e.message || String(e); drawCard(f); if (cur === f) show(f);
+      f.kind = e && e.plain ? 'plain' : 'error'; f.error = e.message || String(e); drawCard(f); regroup(); if (cur === f) show(f);
     });
   }
   function open(f) {
@@ -149,6 +151,9 @@
     var rd = readerOf(f);
     return BM.read(rd).then(function (b) {
       f.bmmf = b;
+      // the picture's kind is its ending, wanted before it is taken out
+      return b.poster ? BM.poster(rd, b).then(function (x) { f.posterMime = x.mime; }, function () { /* named .png then */ }) : null;
+    }).then(function () {
       return BM.matroskaLayout(rd);
     }).then(function (lay) {
       f.kind = 'media';
@@ -179,7 +184,7 @@
     if (f.kind === 'error') return f.error;
     if (f.kind === 'font') return 'Font · ' + kb(f.size);
     if (f.kind === 'archive') return f.archive.kind.toUpperCase() + ' · ' + f.archive.count.toLocaleString() + ' entries · ' + kb(f.size);
-    if (f.kind === 'media') { var n = f.info.streams.filter(function (s) { return s.type !== 'attachment'; }).length; return (f.bmmf ? 'BMMF' : (f.ext || f.info.container.split(',')[0]).toUpperCase()) + ' · ' + n + ' part' + (n === 1 ? '' : 's') + (f.info.duration ? ' · ' + fmtTime(f.info.duration) : '') + ' · ' + kb(f.size); }
+    if (f.kind === 'media') { var n = Md.listed(f.info).length; return (f.bmmf ? 'BMMF' : (f.ext || f.info.container.split(',')[0]).toUpperCase()) + ' · ' + n + ' part' + (n === 1 ? '' : 's') + (f.info.duration ? ' · ' + fmtTime(f.info.duration) : '') + ' · ' + kb(f.size); }
     return kb(f.size);
   }
   function drawCard(f) {
@@ -200,14 +205,49 @@
     li.tabIndex = 0;
     li.onkeydown = function (e) { if (e.key === 'Enter') select(f); };
   }
-  function select(f) { cur = f; files.forEach(drawCard); show(f); }
+  function select(x) { cur = x; files.forEach(drawCard); groups.forEach(drawGroup); show(x); }
   function closeFile(f) {
     if (f.set) pool = pool.filter(function (p) { return f.set.parts.indexOf(p) < 0; });
     files = files.filter(function (x) { return x !== f; });
     tray = tray.filter(function (t) { return t.file !== f; });
     f.li.remove();
     if (cur === f) { cur = files[0] || null; if (cur) select(cur); else show(null); }
+    regroup();
     drawTray(); fillChapters();
+  }
+
+  // ------------------------------------------------------------------ groups: all files of one type
+  function groupOf(f) { return groups.filter(function (g) { return g.files.indexOf(f) >= 0; })[0] || null; }
+  /** "all 12 MKV files", "both ZIP files" */
+  function allOf(g) { return (g.files.length === 2 ? 'both ' : 'all ' + g.files.length + ' ') + g.type + ' files'; }
+  function upper(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+  /** The cards for the types two or more open files share. What was ticked and chosen stays when files come and go. */
+  function regroup() {
+    groups = G.of(files).map(function (n) {
+      var g = groups.filter(function (x) { return x.type === n.type && x.kind === n.kind; })[0] || { group: true, type: n.type, kind: n.kind, li: el('li'), files: [], rows: null, result: null };
+      if (g.files.length !== n.files.length || n.files.some(function (f, i) { return g.files[i] !== f; })) {
+        g.files = n.files; g.result = null;
+        if (g.kind === 'media') g.rows = G.rows(g.files, partsOf, g.rows);
+      }
+      return g;
+    });
+    var ul = $('group-list');
+    ul.textContent = '';
+    ul.hidden = !groups.length;
+    groups.forEach(function (g) { drawGroup(g); ul.appendChild(g.li); });
+    if (cur && cur.group) { if (groups.indexOf(cur) < 0) select(files[0]); else show(cur); }
+  }
+  function drawGroup(g) {
+    var li = g.li, t = el('div');
+    li.textContent = '';
+    li.className = 'fcard group' + (cur === g ? ' on' : '');
+    li.appendChild(icon('stack'));
+    t.appendChild(el('div', 'n', upper(allOf(g))));
+    t.appendChild(el('div', 'k', g.kind === 'archive' ? 'Take everything out at once' : 'Take the same out of each'));
+    li.appendChild(t);
+    li.onclick = function () { select(g); };
+    li.tabIndex = 0;
+    li.onkeydown = function (e) { if (e.key === 'Enter') select(g); };
   }
 
   // ------------------------------------------------------------------ what is inside
@@ -217,6 +257,7 @@
     c.hidden = !f;
     c.textContent = '';
     if (!f) return;
+    if (f.group) { groupView(f, c); return; }
     var head = el('div', 'vhead');
     head.appendChild(el('h2', '', f.name));
     if (f.set) {
@@ -252,27 +293,33 @@
     c.appendChild(b);
   }
 
-  function partRow(f, part) {
-    var li = el('li', 'part'), cb = document.createElement('input');
-    cb.type = 'checkbox'; cb.checked = !!part.on; cb.setAttribute('aria-label', 'Take out ' + part.title);
-    cb.onchange = function () { part.on = cb.checked; };
-    li.appendChild(cb);
+  function ticker(on, label, changed) {
+    var cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = !!on; cb.setAttribute('aria-label', label);
+    cb.onchange = function () { changed(cb.checked); };
+    return cb;
+  }
+  function chooser(choices, value, label, changed) {
+    var sel = document.createElement('select');
+    choices.forEach(function (c) { var o = el('option', '', c.label); o.value = c.id; sel.appendChild(o); });
+    sel.value = value;
+    sel.setAttribute('aria-label', label);
+    sel.onchange = function () { changed(sel.value); };
+    return sel;
+  }
+  function details(text, flags) {
+    var d = el('div', 'd', text || '');
+    if (flags && flags.length) { var fl = el('span', 'flags'); flags.forEach(function (x) { fl.appendChild(el('span', 'flag', x)); }); d.appendChild(document.createTextNode(' ')); d.appendChild(fl); }
+    return d;
+  }
+  function partRow(part) {
+    var li = el('li', 'part'), t = el('div');
+    li.appendChild(ticker(part.on, 'Take out ' + part.title, function (on) { part.on = on; }));
     li.appendChild(icon(part.icon));
-    var t = el('div');
     t.appendChild(el('div', 't', part.title));
-    var d = el('div', 'd', part.detail || '');
-    if (part.flags && part.flags.length) { var fl = el('span', 'flags'); part.flags.forEach(function (x) { fl.appendChild(el('span', 'flag', x)); }); d.appendChild(document.createTextNode(' ')); d.appendChild(fl); }
-    t.appendChild(d);
+    t.appendChild(details(part.detail, part.flags));
     li.appendChild(t);
-    if (part.choices && part.choices.length) {
-      var sel = document.createElement('select');
-      part.choices.forEach(function (c) { var o = el('option', '', c.label); o.value = c.id; sel.appendChild(o); });
-      sel.value = part.choice || part.choices[0].id;
-      part.choice = sel.value;
-      sel.setAttribute('aria-label', 'Format for ' + part.title);
-      sel.onchange = function () { part.choice = sel.value; if (part.remember) { opts[part.remember] = sel.value; save(); } };
-      li.appendChild(sel);
-    } else li.appendChild(el('span'));
+    li.appendChild(chooser(part.choices, part.choice, 'Format for ' + part.title, function (id) { part.choice = id; if (part.remember) { opts[part.remember] = id; save(); } }));
     var add = el('button', 'iconbtn add');
     add.title = 'Add to Put together'; add.setAttribute('aria-label', 'Add ' + part.title + ' to Put together');
     add.appendChild(icon('plus'));
@@ -281,27 +328,33 @@
     li.appendChild(add);
     return li;
   }
+  /** One part of all files of a group: ticked once, its type chosen once. */
+  function groupRow(row, changed) {
+    var li = el('li', 'part'), t = el('div'), note = el('div', 'd note', G.note(row));
+    li.appendChild(ticker(row.on, 'Take out ' + row.title, function (on) { row.on = on; changed(); }));
+    li.appendChild(icon(row.icon));
+    t.appendChild(el('div', 't', row.title));
+    t.appendChild(details(row.detail, row.flags));
+    t.appendChild(note);
+    li.appendChild(t);
+    li.appendChild(chooser(row.choices, row.choice, 'Format for ' + row.title, function (id) { row.choice = id; note.textContent = G.note(row); changed(); }));
+    li.appendChild(el('span'));
+    return li;
+  }
   var CONTAINERS = { 'matroska,webm': 'Matroska', 'mov,mp4,m4a,3gp,3g2,mj2': 'MP4 / QuickTime', avi: 'AVI', wav: 'WAV', mp3: 'MP3', flac: 'FLAC', ogg: 'Ogg', mpegts: 'MPEG transport stream', mpeg: 'MPEG program stream', flv: 'Flash video', asf: 'Windows Media', aiff: 'AIFF', webvtt: 'WebVTT subtitles', srt: 'SRT subtitles', ass: 'ASS subtitles', aac: 'AAC (ADTS)', w64: 'Wave64', caf: 'Core Audio', ape: "Monkey's Audio", wv: 'WavPack', tta: 'TTA', nut: 'NUT', mxf: 'MXF', ivf: 'IVF', h264: 'Bare H.264', hevc: 'Bare HEVC', sup: 'Blu-ray subtitles (.sup)' };
   function containerName(c, ext) {
     if (c === 'matroska,webm') return ext === 'webm' ? 'WebM' : ext === 'mka' ? 'Matroska sound' : ext === 'mks' ? 'Matroska subtitles' : 'Matroska';
     if (c === 'mov,mp4,m4a,3gp,3g2,mj2') return ext === 'mov' ? 'QuickTime' : ext === 'm4a' ? 'MP4 sound (.m4a)' : /^3g/.test(ext) ? '3GP' : 'MP4';
     return CONTAINERS[c] || c;
   }
-  function mediaView(f, c) {
-    var info = f.info, dl = el('dl', 'info'), b = f.bmmf;
-    var add = function (k, v) { if (!v) return; dl.appendChild(el('dt', '', k)); dl.appendChild(el('dd', '', v)); };
-    add('Title', (b && b.title) || info.metadata.title);
-    add('Kind', b ? 'Blood Media Multi File (' + b.kind + '), version ' + b.version + (b.complete ? '' : ' — not finished (a recording that stopped): everything up to there is readable') : containerName(info.container, f.ext));
-    add('Length', fmtTime(info.duration));
-    if (f.hidden) add('Note', hiddenText(f.hidden));
-    Object.keys(info.metadata).forEach(function (k) { if (!/^(title|encoder|major_brand|minor_version|compatible_brands|creation_time|ENCODER)$/i.test(k)) add(k, info.metadata[k]); });
-    if (dl.children.length) c.appendChild(dl);
-    var parts = f.parts = [];
-    info.streams.forEach(function (s) {
-      if (s.type === 'attachment') return;
+  /** What a file has, as rows: made once, so ticks and formats stay while other files are looked at. */
+  function partsOf(f) {
+    if (f.parts) return f.parts;
+    var info = f.info, parts = f.parts = [], b = f.bmmf;
+    Md.listed(info).forEach(function (s) {
       var t = Md.describe(s), flags = Object.keys(s.disposition).filter(function (k) { return k !== 'attachedPic'; }).map(function (k) { return k.replace(/[A-Z]/g, function (x) { return ' ' + x.toLowerCase(); }); });
       parts.push({ kind: 'stream', s: s, title: t.title, detail: t.detail, flags: flags, icon: s.type === 'video' ? (s.cover ? 'pic' : 'film') : s.type === 'audio' ? 'sound' : s.type === 'subtitle' ? 'subs' : 'file',
-        choices: Md.choices(s), on: true, tray: s.cover ? null : function () { addTrack(f, s); } });
+        choices: Md.choices(s), on: s.type !== 'data', tray: s.cover || s.type === 'data' ? null : function () { addTrack(f, s); } });
     });
     var atts = f.mk && f.mk.attachments && f.mk.attachments.length ? f.mk.attachments.map(function (a, i) { return { a: a, i: i }; }) : info.streams.filter(function (s) { return s.type === 'attachment'; }).map(function (s) { return { s: s }; });
     atts.forEach(function (x) {
@@ -317,14 +370,28 @@
     var tagKeys = Object.keys(info.metadata);
     if (tagKeys.length || info.streams.some(function (s) { return Object.keys(s.metadata).length; })) parts.push({ kind: 'tags', title: 'Tags and information', detail: tagKeys.slice(0, 5).join(', '), icon: 'list',
       choices: [{ id: 'json', label: 'JSON (.json)' }, { id: 'txt', label: 'Text (.txt)' }], choice: opts.tags, remember: 'tags', on: false });
+    parts.forEach(function (p) { if (!p.choices.some(function (c) { return c.id === p.choice; })) p.choice = p.choices[0].id; });
+    return parts;
+  }
+  function mediaView(f, c) {
+    var info = f.info, dl = el('dl', 'info'), b = f.bmmf, parts = partsOf(f), g = groupOf(f);
+    var add = function (k, v) { if (!v) return; dl.appendChild(el('dt', '', k)); dl.appendChild(el('dd', '', v)); };
+    add('Title', (b && b.title) || info.metadata.title);
+    add('Kind', b ? 'Blood Media Multi File (' + b.kind + '), version ' + b.version + (b.complete ? '' : ' — not finished (a recording that stopped): everything up to there is readable') : containerName(info.container, f.ext));
+    add('Length', fmtTime(info.duration));
+    if (f.hidden) add('Note', hiddenText(f.hidden));
+    Object.keys(info.metadata).forEach(function (k) { if (!/^(title|encoder|major_brand|minor_version|compatible_brands|creation_time|ENCODER)$/i.test(k)) add(k, info.metadata[k]); });
+    if (dl.children.length) c.appendChild(dl);
     var ul = el('ul', 'parts');
-    parts.forEach(function (p) { ul.appendChild(partRow(f, p)); });
+    parts.forEach(function (p) { ul.appendChild(partRow(p)); });
     c.appendChild(ul);
     var acts = el('div', 'actions');
     var go = el('button', 'bf-btn primary');
     go.appendChild(icon('out')); go.appendChild(el('span', '', 'Take out the ticked parts'));
-    go.setAttribute('data-busy', '1');
+    go.setAttribute('data-busy', '1'); go.disabled = busy;
     go.onclick = function () { takeOut(f, parts.filter(function (p) { return p.on; })); };
+    acts.appendChild(go);
+    if (g) acts.appendChild(groupButton('The same from ' + allOf(g), function () { G.adopt(g.rows, f); select(g); }));
     var addAll = el('button', 'bf-btn');
     addAll.appendChild(icon('plus')); addAll.appendChild(el('span', '', 'Add every track to Put together'));
     addAll.onclick = function () {
@@ -334,15 +401,65 @@
       if (info.chapters.length && chaptersFrom < 0) { chaptersFrom = files.indexOf(f); fillChapters(); }
       openTray();
     };
-    acts.appendChild(go); acts.appendChild(addAll);
+    acts.appendChild(addAll);
     c.appendChild(acts);
+  }
+  function groupButton(text, act) {
+    var b = el('button', 'bf-btn');
+    b.appendChild(icon('stack')); b.appendChild(el('span', '', text));
+    b.onclick = act;
+    return b;
+  }
+
+  /** All files of one type: what they have in common, chosen once. */
+  function groupView(g, c) {
+    var n = g.files.length, head = el('div', 'vhead'), where = el('p', 'muted small'), go = el('button', 'bf-btn primary');
+    head.appendChild(el('h2', '', upper(allOf(g))));
+    c.appendChild(head);
+    c.appendChild(el('div', 'vmeta', kb(g.files.reduce(function (t, f) { return t + f.size; }, 0)) + (g.kind === 'archive' ? '' : ' · ' + g.files.slice(0, 4).map(function (f) { return f.name; }).join(', ') + (n > 4 ? ' …' : ''))));
+    go.appendChild(icon('out'));
+    go.setAttribute('data-busy', '1'); go.disabled = busy;
+    if (g.kind === 'archive') {
+      var list = el('ul', 'glist'), left = 0;
+      g.files.forEach(function (f) {
+        list.appendChild(el('li', '', f.name + ' · ' + f.archive.count.toLocaleString() + (f.archive.count === 1 ? ' entry · ' : ' entries · ') + kb(f.size)));
+        left += f.archive.entries.filter(function (e) { return e.note; }).length;
+      });
+      c.appendChild(list);
+      go.appendChild(el('span', '', 'Take everything out of ' + allOf(g)));
+      go.onclick = function () { unpackGroup(g); };
+      where.textContent = 'Each archive gets a folder of its own.' + (left ? ' ' + left.toLocaleString() + (left === 1 ? ' entry' : ' entries') + ' cannot be read here and will be left out.' : '');
+    } else {
+      c.appendChild(el('p', 'muted small', 'Choose once: every file gives the same file types. What already is the type you choose stays as it is, the rest is converted.'));
+      var ul = el('ul', 'parts'), tell = function () {
+        var p = G.plan(g, g.rows, NAMES), k = p.jobs.length;
+        where.textContent = !k ? 'Tick the parts to take out.' : k.toLocaleString() + (k === 1 ? ' file' : ' files') + (p.together ? ', all in one folder: “' + p.together + '”.' : ', in a folder for every ' + g.type + ' file.');
+      };
+      g.rows.forEach(function (row) { ul.appendChild(groupRow(row, tell)); });
+      c.appendChild(ul);
+      go.appendChild(el('span', '', 'Take out of ' + allOf(g)));
+      go.onclick = function () { takeGroup(g); };
+      tell();
+    }
+    var acts = el('div', 'actions');
+    acts.appendChild(go);
+    c.appendChild(acts); c.appendChild(where);
+    if (g.result) {
+      var res = el('div', 'gresult' + (g.result.bad ? ' bad' : '')), lines = g.result.lines, ol = el('ul');
+      res.setAttribute('role', 'status');
+      res.appendChild(el('div', '', g.result.text));
+      lines.slice(0, 50).forEach(function (t) { ol.appendChild(el('li', '', t)); });
+      if (lines.length > 50) ol.appendChild(el('li', '', '… and ' + (lines.length - 50).toLocaleString() + ' more'));
+      if (lines.length) res.appendChild(ol);
+      c.appendChild(res);
+    }
   }
 
   // ------------------------------------------------------------------ taking parts out
   function partName(f, p) {
     var b = baseName(f.name);
     if (p.kind === 'attachment') return safe(p.name);
-    if (p.kind === 'poster') return b + '.poster.' + ({ 'image/jpeg': 'jpg', 'image/webp': 'webp' }[f.bmmfPosterMime] || 'png');
+    if (p.kind === 'poster') return b + '.poster.' + ({ 'image/jpeg': 'jpg', 'image/webp': 'webp' }[f.posterMime] || 'png');
     if (p.kind === 'chapters') return b + '.chapters.' + ({ xml: 'xml', cue: 'cue', json: 'json' }[p.choice] || 'txt');
     if (p.kind === 'tags') return b + '.tags.' + p.choice;
     var s = p.s, ch = Md.choices(s).filter(function (x) { return x.id === p.choice; })[0];
@@ -350,18 +467,17 @@
     var same = f.info.streams.filter(function (x) { return x.type === s.type; }).length > 1;
     return b + '.' + what + (same ? '-' + (s.index + 1) : '') + (s.language ? '-' + s.language : '') + (s.title && same ? '-' + safe(s.title).slice(0, 30) : '') + '.' + (ch ? ch.ext : 'bin');
   }
-  function partBlob(f, p) {
+  /** One part, as bytes or a Blob; say(0..1 or -1) hears how far it is. */
+  function partBlob(f, p, say) {
     if (p.kind === 'chapters') return Promise.resolve(new Blob([Md.chaptersAs(Object.assign({ name: f.name }, f.info), p.choice)], { type: 'text/plain' }));
     if (p.kind === 'tags') {
       var all = { file: f.info.metadata, chapters: f.info.chapters, streams: f.info.streams.map(function (s) { return { index: s.index, type: s.type, codec: s.codec, language: s.language, title: s.title, disposition: s.disposition, metadata: s.metadata }; }) };
       var text = p.choice === 'json' ? JSON.stringify(all, null, 2) : Object.keys(f.info.metadata).map(function (k) { return k + ': ' + f.info.metadata[k]; }).join('\n');
       return Promise.resolve(new Blob([text + '\n'], { type: 'text/plain' }));
     }
-    if (p.kind === 'poster') return BM.poster(readerOf(f), f.bmmf).then(function (x) { f.bmmfPosterMime = x.mime; return new Blob([x.data], { type: x.mime }); });
+    if (p.kind === 'poster') return BM.poster(readerOf(f), f.bmmf).then(function (x) { return new Blob([x.data], { type: x.mime }); });
     if (p.kind === 'attachment') return attachmentBytes(f, p.att).then(function (d) { return new Blob([d], { type: p.mime }); });
-    return Tk.stream(E, f, p.s, p.choice, function (x) { status('Taking out ' + p.title + (x >= 0 ? ' · ' + Math.round(x * 100) + '%' : '')); }).catch(function (e) {
-      throw stopped ? e : new Error(p.title + ': ' + (e.message || e));
-    });
+    return Tk.stream(E, f, p.s, p.choice, say);
   }
   function attachmentBytes(f, x) {
     if (x.a && x.a.data) return Promise.resolve(x.a.data);
@@ -376,8 +492,7 @@
   }
   function blobReader(b) { return { read: function (x, y) { return b.slice(x, y).arrayBuffer().then(function (a) { return new Uint8Array(a); }); } }; }
   function bytesReader(d) { var u = d instanceof Uint8Array ? d : new Uint8Array(d); return { size: u.length, read: function (x, y) { return Promise.resolve(u.subarray(x, y)); } }; }
-  /** Files made here, saved: into the Save to folder (in `sub`, a folder of their own, when given),
-   * else one file through a save dialog, or several as one ZIP. */
+  /** Files made here, saved: into the Save to folder (in `sub`, a folder of their own, when given), else with a dialog. */
   function saveBlobs(list, zipName, sub) {
     if (!list.length) return Promise.resolve();
     var folder = intoFolder();
@@ -386,32 +501,114 @@
       return Sv.many(list.map(function (o) { return { name: dir + o.name, size: o.blob.size, write: function (put) { return Sv.pieces(blobReader(o.blob), 0, o.blob.size, put); } }; }), saveOpts(null, { folder: folder }))
         .then(function (r) { savedText(r, list.length === 1 ? list[0].name : list.length + ' files', sub); });
     }
+    return saveDialog(list, zipName).then(function (name) { if (name) toast('Saved ' + name); status(name ? 'Saved ' + name : 'Not saved'); });
+  }
+  /** One save dialog: for the file, or for a ZIP of several. -> the name it got, null when nothing was saved */
+  function saveDialog(list, zipName) {
     var one = list.length === 1;
-    var p = one ? Promise.resolve({ name: list[0].name, blob: list[0].blob }) : A.zip(list.map(function (x) { return { path: x.name, data: x.blob }; })).then(function (z) { return { name: zipName, blob: z }; });
+    var p = one ? Promise.resolve({ name: bare(list[0].name), blob: list[0].blob }) : A.zip(list.map(function (x) { return { path: x.name, data: x.blob }; })).then(function (z) { return { name: zipName, blob: z }; });
     return p.then(function (o) { return saveable(o.blob).then(function (data) { return BloodFlow.files.saveAs(data, { name: o.name, types: [{ name: one ? 'File' : 'ZIP archive', extensions: [extOf(o.name) || 'bin'] }] }); }); })
-      .then(function (d) { if (d) toast('Saved ' + d.name); status(d ? 'Saved ' + d.name : 'Not saved'); });
+      .then(function (d) { return d ? d.name : null; });
   }
   function saveable(blob) {
     // apps before 1.2.1 take bytes, not Blobs (an app not known yet counts as old)
     var p = String(appInfo.version || '0').split('.').map(Number), old = BloodFlow.inApp && (p[0] < 1 || (p[0] === 1 && (p[1] < 2 || (p[1] === 2 && (p[2] || 0) < 1))));
     return old ? blob.arrayBuffer() : Promise.resolve(blob);
   }
-  function takeOut(f, parts) {
-    if (busy || !parts.length) { if (!parts.length) toast('Tick the parts to take out'); return; }
-    setBusy(true); stopped = false;
-    var out = [], k = 0;
-    parts.reduce(function (p, part) {
+  var BIG = 64 << 20;
+  /** Gives the memory of a big array back now and not at some later clean-up, where the browser can. */
+  function release(u) { try { if (u.buffer.transfer) u.buffer.transfer(0); } catch (e) { /* later then */ } }
+  /**
+   * Takes things out one after another: each is made when its turn comes, saved, and let go before the next, so that
+   * big files never add up in memory. One that cannot be made does not stop the others.
+   * jobs = [{ path (folder/name), title (while it is made), label (what to call it afterwards), make(say) -> Promise<Blob or bytes>,
+   *          own (the bytes are nobody else's: they may be thrown away once saved) }]
+   * o = { ask (the title of the folder dialog; without one, things go into the Save to folder or through save dialogs),
+   *       zip (its name where no folder can be written), flat (no folders inside it) }
+   * Resolves as Save.many does, `saved` and `skipped` with the paths; `as`: the one file it went into with a dialog.
+   */
+  function takeAll(jobs, o) {
+    var folder = folderOk() ? intoFolder() : null;
+    function make(job) {
+      status('Taking out ' + job.title);
+      return job.make(function (x) { status('Taking out ' + job.title + (x >= 0 ? ' · ' + Math.round(x * 100) + '%' : '')); }).then(function (b) {
+        // a big part was in FFmpeg's memory too: given back before the next one (a new FFmpeg starts in half a second)
+        if ((b instanceof Blob ? b.size : b.length) > BIG) E.rest();
+        return b;
+      });
+    }
+    if (folder || (o.ask && folderOk())) {
+      return Sv.folder(saveOpts(o.ask, { folder: folder })).then(function (dir) {
+        if (!dir) return { saved: [], cancelled: true, skipped: [] };
+        return Sv.many(jobs.map(function (job) {
+          return { name: job.path, size: 0, write: function (put) {
+            return make(job).then(function (b) {
+              var r = b instanceof Blob ? Object.assign(blobReader(b), { size: b.size }) : bytesReader(b);
+              return Sv.pieces(r, 0, r.size, put).then(function () { if (job.own && b.length > BIG) release(b); });
+            },
+              function (e) { throw Object.assign(new Error(e && e.message || String(e)), { skip: true }); });
+          } };
+        }), saveOpts(null, { folder: dir, onFile: null }));
+      });
+    }
+    var out = [], skipped = [];
+    return jobs.reduce(function (p, job) {
       return p.then(function () {
-        if (stopped) return;
-        status('Taking out ' + part.title + ' (' + (++k) + ' of ' + parts.length + ')');
-        return partBlob(f, part).then(function (b) { out.push({ name: partName(f, part), blob: b }); });
+        if (stopped) return null;
+        return make(job).then(function (b) { out.push({ path: job.path, name: o.flat ? bare(job.path) : job.path, blob: b instanceof Blob ? b : new Blob([b]) }); },
+          function (e) { if (!stopped) skipped.push({ name: job.path, error: e && e.message || String(e) }); });
       });
     }, Promise.resolve()).then(function () {
-      if (stopped) { status('Stopped'); return; }
-      var used = {};
-      out.forEach(function (o) { var n = o.name, i = 2; while (used[n]) n = o.name.replace(/(\.[^.]+)$/, ' (' + i++ + ')$1'); used[n] = 1; o.name = n; });
-      return saveBlobs(out, baseName(f.name) + ' (parts).zip', outFolder(f));
+      if (stopped) return { saved: [], stopped: true, cancelled: true, skipped: skipped };
+      if (!out.length) return { saved: [], cancelled: false, skipped: skipped };
+      status('Saving');
+      return saveDialog(out, o.zip).then(function (name) { return { saved: name ? out.map(function (x) { return x.path; }) : [], as: name, cancelled: !name, skipped: skipped }; });
+    });
+  }
+  function takeOut(f, parts) {
+    if (busy || !parts.length) { if (!parts.length) toast('Tick the parts to take out'); return; }
+    var dir = safe(outFolder(f)) + '/', used = {};
+    setBusy(true); stopped = false;
+    takeAll(parts.map(function (p, k) {
+      return { path: dir + G.free(used, partName(f, p), true), title: p.title + (parts.length > 1 ? ' (' + (k + 1) + ' of ' + parts.length + ')' : ''), label: p.title, own: p.kind === 'stream', make: function (say) { return partBlob(f, p, say); } };
+    }), { zip: baseName(f.name) + ' (parts).zip', flat: true }).then(function (r) {
+      savedText(r, r.as || (r.saved.length === 1 ? bare(r.saved[0]) : r.saved.length + ' files'), outFolder(f));
     }).catch(failed).then(function () { setBusy(false); });
+  }
+
+  // ------------------------------------------------------------------ taking the same out of many files
+  var NAMES = { name: partName, folder: function (f) { return safe(outFolder(f)); } };
+  function takeGroup(g) {
+    if (busy) return;
+    var plan = G.plan(g, g.rows, NAMES), n = g.files.length;
+    if (!plan.jobs.length) { toast('Tick the parts to take out'); return; }
+    runGroup(g, plan.jobs.map(function (j) {
+      return { path: j.path, label: j.file.name + ' · ' + j.title, title: j.file.name + ' (' + (g.files.indexOf(j.file) + 1) + ' of ' + n + '): ' + j.title, note: j.note, own: j.part.kind === 'stream', make: function (say) { return partBlob(j.file, j.part, say); } };
+    }), { zip: (plan.together || n + ' ' + g.type + ' files (parts)') + '.zip', flat: !!plan.together, sub: plan.together });
+  }
+  function unpackGroup(g) {
+    if (busy) return;
+    var folders = {}, jobs = [], n = g.files.length;
+    g.files.forEach(function (f, k) {
+      var a = f.archive, dir = G.free(folders, safe(outFolder(f))) + '/';
+      a.entries.forEach(function (e) {
+        if (!e.dir && !e.note) jobs.push({ path: dir + entryName(a, e), label: f.name + ' · ' + e.path, title: f.name + ' (' + (k + 1) + ' of ' + n + '): ' + e.path, make: function () { return a.read(e); } });
+      });
+    });
+    if (!jobs.length) { toast('There is nothing in them that can be taken out'); return; }
+    runGroup(g, jobs, { zip: n + ' ' + g.type + ' files (taken out).zip' });
+  }
+  /** Runs a group's jobs and says in its view what became of them. */
+  function runGroup(g, jobs, o) {
+    setBusy(true); stopped = false; g.result = null;
+    if (cur === g) show(g);
+    takeAll(jobs, Object.assign({ ask: 'Folder for what comes out of ' + allOf(g) }, o)).then(function (r) {
+      var labels = {}, text = savedText(r, r.saved.length.toLocaleString() + (r.saved.length === 1 ? ' file' : ' files') + (r.as ? ' as ' + r.as : ''), o.sub, true);
+      jobs.forEach(function (j) { labels[j.path] = j.label; });
+      var lines = r.skipped.map(function (x) { return labels[x.name] + ': ' + x.error; });
+      jobs.forEach(function (j) { if (j.note && r.saved.indexOf(j.path) >= 0) lines.push(j.label + ' ' + j.note); });
+      g.result = { text: text, lines: lines, bad: !!(r.failed || r.skipped.length) };
+    }).catch(failed).then(function () { setBusy(false); if (cur === g) show(g); });
   }
   /** The folder of its own for what is taken out of a file: its name without the extension. */
   function outFolder(f) { var b = baseName(f.name); return b === f.name ? f.name + ' files' : b; }
@@ -451,15 +648,18 @@
       stop: function () { return stopped; }
     }, extra || {});
   }
-  /** What became of a save, in the status line (and a toast): where it went, or why it stopped. */
-  function savedText(r, what, sub) {
-    var where = r.folder ? ' in ' + r.folder + (sub ? ' › ' + safe(sub) : '') : '', t;
+  /** What became of a save, in the status line (and a toast): where it went, or why it stopped. -> the text
+   *  (listed: what could not be taken out is listed elsewhere, one by one) */
+  function savedText(r, what, sub, listed) {
+    var where = r.folder ? ' in ' + r.folder + (sub ? ' › ' + safe(sub) : '') : '', lost = r.skipped || [], t;
     if (r.stopped) t = 'Stopped' + (r.saved.length ? ' after saving ' + r.saved.length.toLocaleString() + where : '') + (r.partial ? '; ' + bare(r.partial) + ' is not finished' : '');
     else if (r.failed) t = (r.saved.length ? 'Saved ' + r.saved.length.toLocaleString() + where + ', then ' : '') + bare(r.failed) + ' could not be saved: ' + r.error;
-    else if (r.cancelled && !r.saved.length) { status('Not saved'); return; }
-    else t = 'Saved ' + what + where;
+    else if (r.cancelled && !r.saved.length) t = 'Not saved';
+    else if (!r.saved.length && lost.length) t = 'Nothing could be taken out' + (listed ? '' : ': ' + bare(lost[0].name) + ': ' + lost[0].error);
+    else t = 'Saved ' + what + where + (lost.length ? '; ' + lost.length.toLocaleString() + ' could not be taken out' + (lost.length === 1 && !listed ? ': ' + bare(lost[0].name) + ': ' + lost[0].error : '') : '');
     status(t);
-    toast(t, !!r.failed);
+    if (t !== 'Not saved') toast(t, !!(r.failed || lost.length));
+    return t;
   }
   function failed(e) { toast(e.message || String(e), true); status(e.message || String(e)); }
   /** The parts saved joined as one file (ZIP volumes as one ordinary ZIP). */
@@ -566,6 +766,7 @@
     var outSel = el('button', 'bf-btn primary'); outSel.appendChild(icon('out')); outSel.appendChild(el('span', '', 'Take out the ticked entries')); outSel.setAttribute('data-busy', '1');
     var outAll = el('button', 'bf-btn'); outAll.appendChild(icon('out')); outAll.appendChild(el('span', '', a.kind === 'zim' ? 'Take out everything shown' : intoFolder() ? 'Take out everything' : 'Take out everything (.zip)')); outAll.setAttribute('data-busy', '1');
     acts.appendChild(outSel); acts.appendChild(outAll);
+    if (groupOf(f)) acts.appendChild(groupButton('Everything from ' + allOf(groupOf(f)), function () { select(groupOf(f)); }));
     if (a.kind !== 'zim') {
       var re = el('button', 'bf-btn'); re.appendChild(icon('box')); re.appendChild(el('span', '', 'Pack again as TAR')); re.setAttribute('data-busy', '1');
       re.onclick = function () { packAll(f, 'tar'); };
@@ -950,7 +1151,7 @@
     if (BloodFlow.files && BloodFlow.files.onOpen) BloodFlow.files.onOpen(addDocs);
     drawTray(); formatNote();
   }
-  root.__bloodextractor = { files: function () { return files; }, tray: function () { return tray; }, add: function (name, bytes) { return addSource(Src.ofBytes(name, bytes)); }, addFiles: addFiles,
+  root.__bloodextractor = { files: function () { return files; }, groups: function () { return groups; }, tray: function () { return tray; }, add: function (name, bytes) { return addSource(Src.ofBytes(name, bytes)); }, addFiles: addFiles,
     select: function (i) { select(files[i]); }, takeOut: takeOut, merge: merge, busy: function () { return busy; }, result: function () { return lastResult; }, saveFolder: function () { return saveFolder; }, version: VERSION };
 
   BloodFlow.ready().then(function () {
