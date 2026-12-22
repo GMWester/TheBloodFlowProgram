@@ -16,7 +16,9 @@
  *   Timing.pieceArgs(track, { from, take }, { container, out }) -> FFmpeg arguments, or null for text subtitles
  *     track = { name, stream (index), type, codec, rate, sampleFmt, speed, keepPitch }
  *   Timing.speedFilter(speed, rate, keepPitch) -> filter ('' at speed 1)
- *   Timing.codecFor(container, codec, sampleFmt) -> encoder arguments for a re-timed sound
+ *   Timing.codecFor(container, codec, sampleFmt, channels) -> encoder arguments for sound that is encoded again
+ *   Timing.holdsArgs(name, stream, container, out) -> FFmpeg arguments that write only the beginning of such a file:
+ *       they fail when it cannot hold the stream as it is
  *   Timing.textKind(codec) -> 'ass' | 'vtt' | 'srt' | null (picture subtitles)
  *   Timing.textArgs(name, stream, kind, out) -> FFmpeg arguments writing the subtitles as text
  *   Timing.retime(text, kind, { start, speed, shift, length, excess }) -> text
@@ -28,6 +30,7 @@
  *   Timing.clipArgs(name, stream, at, seconds, out, codec) -> FFmpeg arguments: a small clip of the video (H.264 MP4, or VP8 WebM)
  *   Timing.prepare(engine, items, { container, excess, chapters }) -> Promise<{ inputs, files, infos,
  *       tracks, shift, chaptersFrom, chaptersDelay, metadataFrom, report }>   what Media.merge and Make.bmmf take
+ *     (sound the new file cannot hold as it is has an encode: MP4 gets AAC, MOV ALAC, WebM Opus)
  *     items: Put together's tracks in order, { file: { ffName, ffInput, info }, stream (Media.parse's),
  *       title, language, flags, stem, start, speed, keepPitch }; the reference video is the first video
  */
@@ -79,10 +82,11 @@
     var r = rate || 48000;
     return 'asetrate=' + Math.round(r * speed) + ',aresample=' + r;
   };
-  T.codecFor = function (container, codec, sampleFmt) {
-    if (container === 'mp4') return ['-c:a', 'aac', '-b:a', '256k'];
-    if (container === 'mov') return ['-c:a', 'alac'];
-    if (container === 'webm') return ['-c:a', 'libopus', '-b:a', '192k'];
+  T.codecFor = function (container, codec, sampleFmt, channels) {
+    if (container === 'mp4') return ['-c:a', 'aac', '-b:a', channels > 2 ? '448k' : '256k'];
+    // ALAC has its own idea of 7.1: uncompressed keeps every channel in its place
+    if (container === 'mov') return ['-c:a', channels > 6 ? 'pcm_s24le' : 'alac'];
+    if (container === 'webm') return ['-c:a', 'libopus', '-b:a', channels > 2 ? '320k' : '192k'];
     // .bmmf and Matroska: lossless; 24 bits for sound that had more than 16 without loss
     var hi = root.Media && root.Media.packableAudio(codec || '') && /^(s32|flt|dbl)/.test(sampleFmt || '');
     return ['-c:a', 'flac', '-compression_level', '8'].concat(hi ? ['-sample_fmt', 's32', '-bits_per_raw_sample', '24'] : ['-sample_fmt', 's16']);
@@ -100,11 +104,12 @@
     }
     if (v === 1) {
       // copied untouched: cut on the output side, packet by packet (input seeks land on index points)
-      return head.concat(['-i', t.name], map, p.from > 0 ? ['-ss', num(p.from)] : [], p.take !== null ? ['-t', num(p.take)] : [], ['-c', 'copy'], tail);
+      return head.concat(['-i', t.name], map, p.from > 0 ? ['-ss', num(p.from)] : [], p.take !== null ? ['-t', num(p.take)] : [],
+        root.Media.inMatroska(t.codec) ? ['-c', 'copy'] : ['-c:a', root.Media.wavCodec(t)], tail);
     }
     // a new speed: decoded (an input seek is exact then), played faster or slower, encoded again
     return head.concat(p.from > 0 ? ['-ss', num(p.from)] : [], p.take !== null ? ['-t', num(p.take)] : [], ['-i', t.name], map,
-      ['-af', T.speedFilter(v, t.rate, t.keepPitch)], T.codecFor(o.container, t.codec, t.sampleFmt), tail);
+      ['-af', T.speedFilter(v, t.rate, t.keepPitch) + (o.container === 'webm' ? ',' + root.Media.vorbisLayouts(t) : '')], T.codecFor(o.container, t.codec, t.sampleFmt, root.Media.channelCount(t)), tail);
   };
 
   // ------------------------------------------------------------------ subtitles as text
@@ -221,7 +226,12 @@
 
   // ------------------------------------------------------------------ putting together
   function span(x) { return x < 60 ? x.toFixed(1) + ' s' : Math.floor(x / 60) + ':' + String(Math.round(x % 60)).padStart(2, '0'); }
-  var CODEC_NAMES = { flac: 'FLAC', aac: 'AAC', alac: 'ALAC', opus: 'Opus' };
+  var NEW = { mp4: ['mp4', 'MP4'], mov: ['mov', 'MOV'], webm: ['webm', 'WebM'] }; // FFmpeg's name, and ours; the others are Matroska
+  T.holdsArgs = function (name, stream, container, out) {
+    return ['-hide_banner', '-nostdin', '-i', name, '-map', '0:' + stream, '-c', 'copy', '-t', '0', '-f', NEW[container] ? NEW[container][0] : 'matroska', '-y', out];
+  };
+  /** Encoder arguments for one track of the new file, as Media.merge takes them ({k}: its number there). */
+  function forTrack(args) { return args.map(function (a) { return /^-/.test(a) ? a.replace(/:a$/, '') + ':{k}' : a; }); }
   T.prepare = function (engine, items, o) {
     o = o || {};
     var inputs = [], files = {}, infos = [], report = [], tracks = [];
@@ -259,7 +269,7 @@
       if (lay.shift > 0 && ref) report.push('The video starts ' + span(lay.shift) + ' later in the file, so the parts that start before it keep their beginning');
       return items.reduce(function (p, it, k) {
         return p.then(function () {
-          var s = it.stream, base = { type: s.type, codec: s.codec, title: it.title, language: it.language, flags: it.flags || {}, stem: it.stem || '' };
+          var s = it.stream, base = { type: s.type, codec: s.codec, name: label(it), title: it.title, language: it.language, flags: it.flags || {}, stem: it.stem || '' };
           if (s.type !== 'audio' && s.type !== 'subtitle') {
             tracks.push(Object.assign(base, { input: inputOf(it.file), stream: s.index, delay: (it === ref ? 0 : it.start || 0) + lay.shift }));
             return;
@@ -281,11 +291,27 @@
           }
           if (!T.needsPiece(it, at)) { tracks.push(Object.assign(base, { input: inputOf(it.file), stream: s.index, delay: at.outStart })); return; }
           var piece = 'piece' + k + (s.type === 'audio' ? '.mka' : '.mks');
-          var t = { name: it.file.ffName, stream: s.index, type: s.type, codec: s.codec, rate: s.rate, sampleFmt: s.sampleFmt, speed: v, keepPitch: !!it.keepPitch };
+          var t = { name: it.file.ffName, stream: s.index, type: s.type, codec: s.codec, rate: s.rate, channels: s.channels, sampleFmt: s.sampleFmt, bits: s.bits, speed: v, keepPitch: !!it.keepPitch };
           return run(T.pieceArgs(t, at, { container: o.container, out: piece }), it.file, piece).then(function (b) { return made(piece, b); }).then(function (m) {
             var c = m.info.streams[0].codec;
-            if (v !== 1) report.push(name + ': played at ' + +(v * 100).toFixed(3) + ' %' + (s.type === 'audio' ? (it.keepPitch ? ', pitch kept' : '') + ', re-encoded as ' + (CODEC_NAMES[c] || c) : ''));
+            if (v !== 1) report.push(name + ': played at ' + +(v * 100).toFixed(3) + ' %' + (s.type === 'audio' ? (it.keepPitch ? ', pitch kept' : '') + ', re-encoded as ' + root.Media.codecName(c) : ''));
             tracks.push(Object.assign(base, { input: m.input, stream: 0, codec: c, delay: at.outStart }));
+          });
+        });
+      }, Promise.resolve());
+    }).then(function () {
+      // sound the new file cannot hold as it is: FFmpeg itself is asked, track by track
+      return tracks.reduce(function (p, t) {
+        return p.then(function () {
+          if (t.type !== 'audio') return null;
+          var s = infos[t.input].streams.filter(function (x) { return x.index === t.stream; })[0], name = inputs[t.input], f = {}, to = NEW[o.container];
+          if (!to) { if (!root.Media.inMatroska(s.codec)) t.encode = ['-c:{k}', root.Media.wavCodec(s)]; return null; }
+          f[name] = files[name];
+          return engine.run(T.holdsArgs(name, t.stream, o.container, 'begin'), f).then(function (r) {
+            if (r.code === 0) return;
+            var enc = T.codecFor(o.container, s.codec, s.sampleFmt, root.Media.channelCount(s));
+            t.encode = forTrack((o.container === 'webm' ? ['-filter', root.Media.vorbisLayouts(s)] : []).concat(enc));
+            report.push(t.name + ': converted to ' + root.Media.codecName(enc[1].replace(/^lib/, '')) + ' (' + to[1] + ' cannot hold ' + root.Media.codecName(s.codec) + ')');
           });
         });
       }, Promise.resolve());

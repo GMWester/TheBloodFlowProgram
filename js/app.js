@@ -802,8 +802,9 @@
   function formatNote() {
     var f = $('t-format').value, n = '';
     if (f === 'bmmf') n = 'Everything is kept exactly; uncompressed or lossless pictures and sound are packed as small as they can be without losing anything. Fonts, chapters, names and languages are kept.';
-    if (f === 'mp4' || f === 'mov') n = 'Subtitles become MP4 text subtitles; fonts are left out.';
-    if (f === 'webm') n = 'Only VP8, VP9 or AV1 video and Opus or Vorbis sound can go in; subtitles become WebVTT; fonts are left out.';
+    if (f === 'mp4') n = 'Sound MP4 cannot hold (WAV, TrueHD, FLAC …) becomes AAC; subtitles become MP4 text subtitles; fonts are left out.';
+    if (f === 'mov') n = 'Sound QuickTime cannot hold (TrueHD, FLAC, Opus …) becomes ALAC, without loss; subtitles become MP4 text subtitles; fonts are left out.';
+    if (f === 'webm') n = 'Only VP8, VP9 or AV1 video can go in; sound becomes Opus (Opus and Vorbis stay as they are), subtitles become WebVTT; fonts are left out.';
     if (f === 'mkv') n = 'Every kind of part fits: several sound and subtitle tracks, fonts, chapters.';
     $('t-format-note').textContent = n;
   }

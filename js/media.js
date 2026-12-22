@@ -13,7 +13,7 @@
  *       is and for any other converted to it); keep: not encoded again; mixed: down to 5.1
  *   Media.choiceFor(stream, type) -> id | null            the choice that gives this type ('asis': the first one)
  *   Media.typesFor(streams) -> [{ id: type, label }]      what several streams of one kind can be saved as
- *   Media.channelCount(stream), Media.wavCodec(stream), Media.codecName(codec)
+ *   Media.channelCount(stream), Media.wavCodec(stream), Media.codecName(codec), Media.inMatroska(codec), Media.vorbisLayouts(stream)
  *   Media.extract(stream, choiceId, inName, outName) -> FFmpeg arguments
  *   Media.chaptersAs(info, kind) -> text                  'ogm' | 'xml' | 'ffmetadata' | 'cue' | 'json'
  *   Media.merge(plan) -> { args, out }                    see the description of plan below
@@ -126,6 +126,8 @@
     return s.bits > 24 ? 'pcm_s32le' : s.bits > 16 ? 'pcm_s24le' : s.bits === 8 ? 'pcm_u8' : 'pcm_s16le';
   };
   var NAMES = { ac3: 'AC-3', eac3: 'E-AC-3', dts: 'DTS', truehd: 'TrueHD', mlp: 'MLP', flac: 'FLAC', alac: 'ALAC', aac: 'AAC', mp3: 'MP3', mp2: 'MP2', opus: 'Opus', vorbis: 'Vorbis', wavpack: 'WavPack', tta: 'TTA', wmav1: 'Windows Media sound', wmav2: 'Windows Media sound', wmapro: 'Windows Media sound' };
+  /** Matroska can hold a sound as it is; otherwise Media.wavCodec has the same samples in a form it takes. */
+  M.inMatroska = function (codec) { return !PCM.test(codec) || MKA_HOLDS.test(codec); };
   M.codecName = function (codec) { return PCM.test(codec) ? 'uncompressed sound' : NAMES[codec] || codec; };
 
   /** The type a sound stream is already: ALAC shares .m4a with AAC but is not what "AAC (.m4a)" promises. */
@@ -267,7 +269,7 @@
       case 'frame': return head.concat(['-frames:v', '1', '-c:v', 'png', '-f', 'image2', '-update', '1', '-y', outName]);
       case 'same': return head.concat(PCM.test(c) && !WAV_HOLDS.test(c) ? ['-c:a', M.wavCodec(s)] : copy, ['-f', ownSound(s)[1], '-y', outName]);
       case 'same-ec3': return head.concat(copy, ['-f', 'eac3', '-y', outName]);
-      case 'mka': return head.concat(PCM.test(c) && !MKA_HOLDS.test(c) ? ['-c:a', M.wavCodec(s)] : copy, ['-f', 'matroska', '-y', outName]);
+      case 'mka': return head.concat(M.inMatroska(c) ? copy : ['-c:a', M.wavCodec(s)], ['-f', 'matroska', '-y', outName]);
       case 'to-flac': return head.concat(['-c:a', 'flac', '-compression_level', '8', '-f', 'flac', '-y', outName]);
       case 'to-wav': return head.concat(['-c:a', M.wavCodec(s), '-f', 'wav', '-y', outName]);
       case 'to-thd': a = af(thdFilter(s)); return head.concat(a, ['-c:a', 'truehd', '-strict', '-2', '-f', 'truehd', '-y', outName, '-map', '0:' + s.index], a, ['-c:a', 'pcm_s24le', '-f', 'md5', '-y', outName + '.md5']);
