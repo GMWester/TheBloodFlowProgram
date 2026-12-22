@@ -1,7 +1,8 @@
 # Keeps the BloodConvert module (branch `bloodconvert`) in step with https://github.com/p2r3/convert:
 # every day, when upstream's main branch has a new commit, this builds it for BloodFlow
 # (tools/bloodconvert/: single-threaded FFmpeg, the BloodFlow bridge) and publishes the next
-# version, so BloodFlow's Library offers the update. A failed build publishes nothing.
+# version, so BloodFlow's Library offers the update. A build that fails, or that does not convert
+# (check-module.mjs), publishes nothing.
 name: BloodConvert from p2r3/convert
 
 on:
@@ -128,6 +129,12 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           node main/tools/bloodconvert/assemble-module.mjs upstream/dist out --version "$VERSION" --commit "$SHA" --date "$DATE"
           node main/scripts/validate-module.mjs out
+
+      - name: Check that the module converts
+        if: steps.check.outputs.build == 'true'
+        run: |
+          export PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          node main/tools/bloodconvert/check-module.mjs out upstream
 
       - name: Publish on the bloodconvert branch
         if: steps.check.outputs.build == 'true'
