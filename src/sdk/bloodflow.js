@@ -280,7 +280,11 @@
     if (typeof Blob !== 'undefined' && data instanceof Blob) return data.arrayBuffer().then(function (b) { return new Uint8Array(b); });
     if (typeof data === 'string') return Promise.resolve(new TextEncoder().encode(data));
     if (data instanceof ArrayBuffer) return Promise.resolve(new Uint8Array(data));
-    if (ArrayBuffer.isView(data)) return Promise.resolve(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+    if (ArrayBuffer.isView(data)) {
+      // postMessage copies the whole array behind a view: a piece of a big one goes on its own
+      var u = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      return Promise.resolve(u.byteLength < data.buffer.byteLength ? u.slice() : u);
+    }
     return Promise.resolve(new TextEncoder().encode(JSON.stringify(data)));
   }
 
