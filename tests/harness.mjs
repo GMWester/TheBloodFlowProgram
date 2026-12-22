@@ -78,9 +78,18 @@ let wasmMod = null;
 export async function moduleFFmpeg(args, files = {}, opts = {}) {
   const dir = join(ROOT, 'lib/ffmpeg/');
   const { default: FFmpeg } = await import(join(dir, 'ffmpeg-core.js'));
-  if (!wasmMod) wasmMod = await WebAssembly.compile(readFileSync(join(dir, 'ffmpeg-core.wasm')));
+  if (!wasmMod) {
+    // as js/ffmpeg-worker.js loads it, with the one mistake put right
+    load('js/ffmpeg-fix.js');
+    const bytes = readFileSync(join(dir, 'ffmpeg-core.wasm'));
+    globalThis.FFmpegFix.dtsBass(bytes);
+    wasmMod = await WebAssembly.compile(bytes);
+  }
   let log = '';
   let ff = null, prog = {};
+  // { blob } as the worker takes it: here read whole
+  const given = {};
+  for (const [name, f] of Object.entries(files)) given[name] = f && f.blob ? new Uint8Array(await f.blob.arrayBuffer()) : f;
   const keepExit = process.exitCode;
   const code = await new Promise((resolve, reject) => {
     FFmpeg({
@@ -97,7 +106,7 @@ export async function moduleFFmpeg(args, files = {}, opts = {}) {
       onExit(c) { resolve(c); }, onAbort(r) { reject(new Error('FFmpeg stopped: ' + r)); },
     }).then((m) => {
       ff = m;
-      for (const [name, bytes] of Object.entries(files)) m.FS.writeFile(name, bytes);
+      for (const [name, bytes] of Object.entries(given)) m.FS.writeFile(name, bytes);
       // inputs read in pieces: { size, read(from, to) -> bytes } (js/lazyfile.js)
       for (const [name, src] of Object.entries(opts.mount || {})) opts.LazyFile.mount(m.FS, name, src);
       for (const d of opts.dirs || []) { try { m.FS.mkdir(d); } catch (e) { /* there */ } }

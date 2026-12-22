@@ -10,4 +10,9 @@ FFmpeg is built with Emscripten 6.0.10 by the `bloodconvert-sync` workflow of th
 (`bun run build:prebuild ffmpeg` on the patched recipe); the build is published on the `ffmpeg-single-thread`
 branch of the BloodFlow repository and copied here, `ffmpeg-core.wasm` unpacked. It is loaded by
 `js/ffmpeg-worker.js` only when a video or sound file is opened.
+
+**One mistake in it is put right when it is loaded** (`js/ffmpeg-fix.js`, one byte): FFmpeg's DTS writer spoils
+the bass channel of 5.1 sound, because `channel_reorder_lfe[9]` in `libavcodec/dcaenc.h` has no entry for it.
+The file here stays the same as in the other modules; the BloodFlow repository's `bloodflow.patch` has the
+fix in the source, so the next build no longer needs it (`dtsBass` then finds nothing to do).
 Licences and notices: `THIRD_PARTY.md`.

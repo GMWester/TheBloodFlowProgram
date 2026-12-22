@@ -17,6 +17,7 @@
  */
 import FFmpeg from '../lib/ffmpeg/ffmpeg-core.js';
 import './lazyfile.js';
+import './ffmpeg-fix.js';
 import '../lib/fflate.js';
 import '../lib/ebml.js';
 import '../lib/bmmf.js';
@@ -28,7 +29,10 @@ function wasm() {
     wasmP = fetch(new URL('../lib/ffmpeg/ffmpeg-core.wasm', import.meta.url)).then((r) => {
       if (!r.ok) throw new Error('FFmpeg is missing from the module (' + r.status + ')');
       return r.arrayBuffer();
-    }).then((ab) => WebAssembly.compile(ab));
+    }).then((ab) => {
+      self.FFmpegFix.dtsBass(new Uint8Array(ab));
+      return WebAssembly.compile(ab);
+    });
     wasmP.catch(() => { wasmP = null; });
   }
   return wasmP;
