@@ -216,7 +216,7 @@
   var UNKNOWN = 'What kind of file this is could not be recognised from its contents, so it was not changed';
   function repairers() {
     var A = root.RepairArchives;
-    return { zip: root.RepairZip, pdf: root.RepairPDF, gzip: A && A.gzip, tar: A && A.tar, text: root.RepairText };
+    return { zip: root.RepairZip, pdf: root.RepairPDF, gzip: A && A.gzip, tar: A && A.tar, text: root.RepairText, bfza: root.RepairBfza };
   }
   function cap(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
   /** A list of numbers (BloodFlow 1.2.1 on Android) only when its first numbers are a known kind of file. */

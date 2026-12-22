@@ -5,7 +5,7 @@
  */
 (function (root) {
   'use strict';
-  var F = root.Formats, Md = root.Media, E = root.Engine, Src = root.Source, VERSION = '1.5.1';
+  var F = root.Formats, Md = root.Media, E = root.Engine, Src = root.Source, VERSION = '1.6.0';
   F.VERSION = VERSION;
   var $ = function (id) { return document.getElementById(id); };
   var items = [], seq = 0, busy = false, mobile = false, engineOk = null;
@@ -15,6 +15,22 @@
   // lossless or lossy is chosen per group: pictures default to lossless, moving pictures to lossy
   var opts = { task: 'convert', repair: { deep: true, reencode: true, where: 'copy' }, format: 'jxl', mode: 'lossless', modes: { picture: 'lossless', animation: 'lossy', video: 'lossy', audio: 'lossy' }, quality: 90, vquality: 75, effort: 7, look: 'smooth', scale: 1, alpha: true, background: '#ffffff', check: true, fo: {}, mo: {} };
   var Rp = root.Repair;
+  // Blood Flow Zip Archives (BloodZip): zstd and BloodFlow's dictionary, fetched when the first one is repaired
+  if (root.RepairBfza) {
+    var zstdOnce = null;
+    root.RepairBfza.useZstd(function () {
+      if (!zstdOnce) {
+        var base = new URL('.', location.href).href;
+        zstdOnce = Promise.all([root.ZSTD.load(base + 'lib/zstd.wasm'), fetch(base + 'lib/bfza.dict').then(function (r) { if (!r.ok) throw new Error('lib/bfza.dict could not be loaded'); return r.arrayBuffer(); })])
+          .then(function (r) {
+            var z = r[0], dict = z.dictionary(new Uint8Array(r[1]));
+            return { unpack: function (data, size, d) { return z.decompress(data, size, d ? dict : undefined); } };
+          });
+        zstdOnce.catch(function () { zstdOnce = null; });
+      }
+      return zstdOnce;
+    });
+  }
   function repairing() { return opts.task === 'repair'; }
   // shapes of drawings (.bgsi): smooth (colours blend, no pixels when zoomed in) or flat colours
   var LOOKS_LOSSLESS = [['smooth', 'Smooth: no pixels when zoomed in'], ['exact', 'Flat colour squares (exact pixels)']];

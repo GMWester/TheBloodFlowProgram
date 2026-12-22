@@ -7,7 +7,7 @@
  *   RepairKinds.identify(head, name) -> null (media: left to js/repair.js) | Kind
  *     Kind = { id, label, article, ext, exts, group, repair, danger, at, wrongName, encoding }
  *     group: archive | document | program | font | database | picture | model | disk | sound | text | other
- *     repair: 'zip' | 'pdf' | 'gzip' | 'tar' | 'text' | null (only checked)
+ *     repair: 'zip' | 'pdf' | 'gzip' | 'tar' | 'text' | 'bfza' | null (only checked)
  *   RepairKinds.check(file, kind) -> Promise<[problem]>   file = { size, read(from, to) }
  *   RepairKinds.named(kind)  -> 'a Word document'
  *   RepairKinds.namedExt(ext) -> 'a PDF document' | 'a .xyz file'
@@ -79,6 +79,7 @@
 
   // archives
   row('gzip', 'gzip archive', 'gz', 'gz gzip tgz taz svgz emz wmz', 'archive', bytes([0x1f, 0x8b, 0x08]), { repair: 'gzip' });
+  row('bfza', 'Blood Flow Zip Archive', 'bfza', 'bfza', 'archive', bytes([0x89, 0x42, 0x46, 0x5a, 0x41, 0x0d, 0x0a, 0x1a]), { repair: 'bfza' });
   row('bzip2', 'bzip2 archive', 'bz2', 'bz2 bzip2 tbz tbz2', 'archive', function (b) { return str(b, 0, 3) === 'BZh' && b[3] >= 0x31 && b[3] <= 0x39 && bytes([0x31, 0x41, 0x59, 0x26, 0x53, 0x59], 4)(b); }, { check: bz2Check });
   row('xz', 'xz archive', 'xz', 'xz txz', 'archive', bytes([0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00]), { article: 'an', check: xzCheck });
   row('7z', '7-Zip archive', '7z', '7z cb7', 'archive', bytes([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]), { check: sevenCheck });

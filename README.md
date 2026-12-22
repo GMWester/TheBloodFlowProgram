@@ -68,6 +68,11 @@ kinds, so a wrong name is put right ("it is a PDF document but was named .docx")
   it is ended properly too).
 - **Text** with zero bytes from a crash (at the end of a file that was being saved, or in the middle
   of a log): the zeros are taken off; UTF-16 keeps the zeros of its characters.
+- **Blood Flow Zip Archives** (.bfza, made by BloodZip): every block whose checksums still match is
+  kept byte for byte with the files lying wholly in it, reading picks up again after damage, names
+  come from the index or, when that is damaged, from the lists of names along the way; the archive
+  gets a new index and end, and the files that were lost are named. The result reads back in BloodZip
+  with every block checked.
 - **Every other kind** (7z, RAR, SQLite, programs, fonts, ISO images, Photoshop, camera RAW, MIDI …)
   is identified and checked where a cheap check exists (cut off, header damaged), then left alone:
   Repair says plainly that the kind can be checked but not repaired.

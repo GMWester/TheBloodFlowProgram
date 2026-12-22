@@ -5,6 +5,7 @@
  *   LazyFile.mount(FS, path, source, { piece, keep })   adds a read-only file to Emscripten's FS
  *       source = { size, read(from, to) -> Uint8Array }   synchronous (FFmpeg runs synchronously)
  *   LazyFile.blobSource(blob)          a File or Blob, read with FileReaderSync (workers)
+ *   LazyFile.partsSource([source])     a file cut into parts: the sources read in order as one
  *   LazyFile.urlSource(url, size)      an address answering HTTP Range requests (BloodFlow's
  *                                      document addresses), read with synchronous requests
  * At most `keep` pieces of `piece` bytes are kept (16 × 1 MB by default), the most recently used.
@@ -73,6 +74,25 @@
     var first = get(0, 1);
     if (!size || first.length !== 1) throw new Error('unknown size');
     return { size: size, read: get };
+  };
+
+  L.partsSource = function (list) {
+    var starts = [], size = 0;
+    list.forEach(function (p) { starts.push(size); size += p.size; });
+    return {
+      size: size,
+      read: function (from, to) {
+        to = Math.min(to, size);
+        var out = new Uint8Array(Math.max(0, to - from));
+        for (var i = 0; i < list.length; i++) {
+          var s = starts[i], e = s + list[i].size;
+          if (e <= from || s >= to) continue;
+          var a = Math.max(from, s), b = Math.min(to, e);
+          out.set(list[i].read(a - s, b - s), a - from);
+        }
+        return out;
+      }
+    };
   };
 
   root.LazyFile = L;
