@@ -149,7 +149,7 @@
   };
   /** The last line of a log that says what went wrong. */
   function lastError(log) {
-    var lines = String(log || '').split('\n').filter(function (l) { return l && !/^\s/.test(l) && !/^(Input|Output|Stream|Press|Conversion failed)/.test(l); });
+    var lines = String(log || '').split('\n').filter(function (l) { return l && !/^\s/.test(l) && !/^(Input|Output|Stream|Press|Conversion failed|video:\S+ audio:)/.test(l); });
     var bad = lines.filter(function (l) { return /error|invalid|unknown|not supported|could not|cannot|failed|no such|unsupported|incorrect|too large|out of memory/i.test(l); });
     return (bad.pop() || lines.pop() || '').replace(/^\[[^\]]+\] /, '').trim();
   }

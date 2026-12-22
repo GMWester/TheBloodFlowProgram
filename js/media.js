@@ -6,8 +6,14 @@
  *   Media.parse(log) -> { container, duration, bitrate, metadata, chapters: [{ start, end, title }],
  *       streams: [{ index, type: 'video' | 'audio' | 'subtitle' | 'attachment' | 'data', codec, details,
  *                   language, title, disposition: { default, forced, comment, ... }, metadata, width, height,
- *                   fps, rate, channels, cover, filename, mimetype }] }
- *   Media.choices(stream) -> [{ id, label, ext }]        the first one keeps the part exactly as it is
+ *                   fps, rate, channels, sampleFmt, bits (8 to 32; none for floating point), cover, filename,
+ *                   mimetype }] }
+ *   Media.choices(stream) -> [{ id, label, ext, type, keep, mixed }]   the first one keeps the part exactly as it is
+ *       type: the file type it gives, the same word whatever the stream is ('ac3' for an AC-3 track kept as it
+ *       is and for any other converted to it); keep: not encoded again; mixed: down to 5.1
+ *   Media.choiceFor(stream, type) -> id | null            the choice that gives this type ('asis': the first one)
+ *   Media.typesFor(streams) -> [{ id: type, label }]      what several streams of one kind can be saved as
+ *   Media.channelCount(stream), Media.wavCodec(stream), Media.codecName(codec)
  *   Media.extract(stream, choiceId, inName, outName) -> FFmpeg arguments
  *   Media.chaptersAs(info, kind) -> text                  'ogm' | 'xml' | 'ffmetadata' | 'cue' | 'json'
  *   Media.merge(plan) -> { args, out }                    see the description of plan below
@@ -49,9 +55,13 @@
           if (d && !s.width) { s.width = +d[1]; s.height = +d[2]; }
           else if (f) s.fps = +f[1];
           else if (hz) s.rate = +hz[1];
-          else if (/^(mono|stereo|[\d.]+(\([^)]*\))?|quad|[\d.]+ channels|\d+\.\d(\(\w+\))?)$/.test(p) && !s.channels) s.channels = p;
+          else if (/^(mono|stereo|downmix|[\d.]+(\([^)]*\))?|quad(\(side\))?|hexagonal|octagonal|[\d.]+ channels|\d+\.\d(\(\w+\))?)$/.test(p) && !s.channels) s.channels = p;
           else if (m[3] === 'Video' && !s.pixfmt && /^[a-z][a-z0-9_]*(\(|$)/.test(p) && !/kb\/s|tb[rnc]/.test(p)) s.pixfmt = p.split('(')[0];
-          else if (m[3] === 'Audio' && !s.sampleFmt && /^(u8|s16|s32|s64|flt|dbl)p?$/.test(p)) s.sampleFmt = p;
+          else if (m[3] === 'Audio' && !s.sampleFmt && (d = /^(u8|s16|s32|s64|flt|dbl)(p?)(?: \((\d+) bit\))?$/.exec(p))) {
+            // "s32 (24 bit)": 24-bit sound, which FFmpeg keeps in 32
+            s.sampleFmt = d[1] + d[2];
+            if (d[3] || /^[us]\d/.test(d[1])) s.bits = d[3] ? +d[3] : +d[1].slice(1);
+          }
         });
         s.cover = !!s.disposition.attachedPic;
         info.streams.push(s); ctx = s; meta = null; return;
@@ -85,54 +95,166 @@
   var VIDEO_RAW = { h264: ['h264', 'h264', 'h264_mp4toannexb'], hevc: ['hevc', 'hevc', 'hevc_mp4toannexb'], av1: ['ivf', 'ivf'], vp8: ['ivf', 'ivf'], vp9: ['ivf', 'ivf'], mpeg2video: ['m2v', 'mpeg2video'], mpeg1video: ['m1v', 'mpeg1video'], mjpeg: ['mjpeg', 'mjpeg'] };
   var MP4_VIDEO = /^(h264|hevc|av1|vp9|mpeg4|mpeg2video|mjpeg|prores)$/, WEBM_VIDEO = /^(vp8|vp9|av1)$/;
   var TEXT_SUBS = /^(subrip|srt|ass|ssa|webvtt|mov_text|text|microdvd|subviewer|subviewer1|sami|realtext|jacosub|mpl2|pjs|stl|vplayer|eia_608)$/;
+  var PICTURE = { mjpeg: 'jpg', png: 'png', webp: 'webp', gif: 'gif', bmp: 'bmp' };
   M.isTextSub = function (s) { return TEXT_SUBS.test(s.codec); };
+
+  // Uncompressed sound, and what of it .wav and Matroska hold as it is; the rest (Blu-rays, broadcasts, some QuickTime
+  // files) becomes the same samples in the usual order
+  var PCM = /^(pcm_\w+|s302m)$/, WAV_HOLDS = /^pcm_(u8|s16le|s24le|s32le|f32le|f64le|alaw|mulaw)$/, MKA_HOLDS = /^pcm_(u8|s(16|24|32)(le|be)|f(32|64)le|alaw|mulaw)$/;
+  function lossless(codec) { return M.packableAudio(codec) || /^(shorten|tak|mp4als|wmalossless|ralf)$/.test(codec); }
+  function floating(s) { return lossless(s.codec) && /^(flt|dbl)/.test(s.sampleFmt || ''); }
+  // The sound types that are made here, in the order they are offered; their endings are the types themselves.
+  // most: the channels FFmpeg's writer stops at, more are mixed down.
+  var SOUND = [
+    { type: 'flac', name: 'FLAC', note: 'lossless' }, { type: 'wav', name: 'WAV', note: 'uncompressed' }, { type: 'thd', name: 'TrueHD', note: 'lossless', most: 6 },
+    { type: 'ac3', name: 'AC-3, Dolby Digital', most: 6 }, { type: 'eac3', name: 'E-AC-3, Dolby Digital Plus', most: 6 }, { type: 'ec3', name: 'E-AC-3, Dolby Digital Plus', most: 6 },
+    { type: 'dts', name: 'DTS', most: 6 }, { type: 'mp3', name: 'MP3' }, { type: 'm4a', name: 'AAC' }, { type: 'opus', name: 'Opus' }, { type: 'ogg', name: 'Ogg Vorbis' }
+  ];
+  var THD_RATES = [44100, 48000, 88200, 96000, 176400, 192000];
+
+  M.channelCount = function (s) {
+    var c = String(s.channels || ''), m;
+    if ((m = /^(\d+) channels/.exec(c))) return +m[1];
+    if ((m = /^(\d+)\.(\d+)/.exec(c))) return +m[1] + +m[2];
+    return { mono: 1, stereo: 2, downmix: 2, quad: 4, hexagonal: 6, octagonal: 8 }[c.replace(/\(.*$/, '')] || 0;
+  };
+  /** The sound inside a .wav that loses nothing of a stream; 16 bits for what was compressed with loss. */
+  M.wavCodec = function (s) {
+    if (floating(s)) return /^dbl/.test(s.sampleFmt) ? 'pcm_f64le' : 'pcm_f32le';
+    // DTS is lossless only as Master Audio, which FFmpeg hands over in whole numbers
+    if (!lossless(s.codec) && !(s.codec === 'dts' && s.bits)) return 'pcm_s16le';
+    return s.bits > 24 ? 'pcm_s32le' : s.bits > 16 ? 'pcm_s24le' : s.bits === 8 ? 'pcm_u8' : 'pcm_s16le';
+  };
+  var NAMES = { ac3: 'AC-3', eac3: 'E-AC-3', dts: 'DTS', truehd: 'TrueHD', mlp: 'MLP', flac: 'FLAC', alac: 'ALAC', aac: 'AAC', mp3: 'MP3', mp2: 'MP2', opus: 'Opus', vorbis: 'Vorbis', wavpack: 'WavPack', tta: 'TTA', wmav1: 'Windows Media sound', wmav2: 'Windows Media sound', wmapro: 'Windows Media sound' };
+  M.codecName = function (codec) { return PCM.test(codec) ? 'uncompressed sound' : NAMES[codec] || codec; };
+
+  /** The type a sound stream is already: ALAC shares .m4a with AAC but is not what "AAC (.m4a)" promises. */
+  function ownSound(s) { return PCM.test(s.codec) ? ['wav', 'wav', 'wav'] : AUDIO_AS_IS[s.codec] ? AUDIO_AS_IS[s.codec].slice(0, 2).concat(s.codec === 'alac' ? 'alac' : AUDIO_AS_IS[s.codec][0]) : null; }
+  function soundLabel(t, s) {
+    var over = !!(s && t.most && M.channelCount(s) > t.most), note = t.note;
+    // FLAC and TrueHD hold 24 bits, TrueHD only the usual rates
+    if (note === 'lossless' && s && (over || s.bits > 24 || floating(s) || (t.type === 'thd' && s.rate && THD_RATES.indexOf(s.rate) < 0))) note = '';
+    return t.name + ' (.' + t.type + (note ? ', ' + note : '') + ')' + (over ? ', mixed down to 5.1' : '');
+  }
+
   M.choices = function (s) {
     var c = s.codec, list = [];
+    function add(id, label, ext, type, keep) { list.push({ id: id, label: label, ext: ext, type: type, keep: !!keep, mixed: false }); return list[list.length - 1]; }
     if (s.type === 'video' && s.cover) {
-      var img = c === 'mjpeg' ? 'jpg' : c === 'png' ? 'png' : c === 'webp' ? 'webp' : c === 'gif' ? 'gif' : c === 'bmp' ? 'bmp' : 'png';
-      list.push({ id: 'pic', label: 'Picture as it is (.' + img + ')', ext: img });
-      if (img !== 'png') list.push({ id: 'pic-png', label: 'PNG picture', ext: 'png' });
+      var img = PICTURE[c] || 'png';
+      add('pic', 'Picture as it is (.' + img + ')', img, img, true);
+      if (img !== 'png') add('pic-png', 'PNG picture (.png)', 'png', 'png');
+      if (img !== 'jpg') add('pic-jpg', 'JPEG picture (.jpg)', 'jpg', 'jpg');
       return list;
     }
     if (s.type === 'video') {
-      list.push({ id: 'mkv', label: 'Video as it is, in Matroska (.mkv)', ext: 'mkv' });
-      if (MP4_VIDEO.test(c)) list.push({ id: 'mp4', label: 'Video as it is, in MP4 (.mp4)', ext: 'mp4' });
-      if (WEBM_VIDEO.test(c)) list.push({ id: 'webm', label: 'Video as it is, in WebM (.webm)', ext: 'webm' });
-      if (VIDEO_RAW[c]) list.push({ id: 'raw', label: 'The bare stream (.' + VIDEO_RAW[c][0] + ')', ext: VIDEO_RAW[c][0] });
-      list.push({ id: 'to-h264', label: 'Converted: MP4 (H.264), plays everywhere', ext: 'mp4' }, { id: 'to-vp9', label: 'Converted: WebM (VP9)', ext: 'webm' },
-        { id: 'to-ffv1', label: 'Converted: lossless FFV1 (.mkv)', ext: 'mkv' }, { id: 'to-gif', label: 'Converted: animated GIF', ext: 'gif' }, { id: 'frame', label: 'One picture (the first frame, .png)', ext: 'png' });
+      add('mkv', 'Video as it is, in Matroska (.mkv)', 'mkv', 'mkv', true);
+      if (MP4_VIDEO.test(c)) add('mp4', 'Video as it is, in MP4 (.mp4)', 'mp4', 'mp4', true);
+      if (WEBM_VIDEO.test(c)) add('webm', 'Video as it is, in WebM (.webm)', 'webm', 'webm', true);
+      if (VIDEO_RAW[c]) add('raw', 'The bare stream (.' + VIDEO_RAW[c][0] + ')', VIDEO_RAW[c][0], 'raw', true);
+      add('to-h264', 'Converted: MP4 (H.264), plays everywhere', 'mp4', 'h264');
+      add('to-vp9', 'Converted: WebM (VP9)', 'webm', 'vp9');
+      add('to-ffv1', 'Converted: lossless FFV1 (.mkv)', 'mkv', 'ffv1');
+      add('to-gif', 'Converted: animated GIF', 'gif', 'gif');
+      add('frame', 'One picture (the first frame, .png)', 'png', 'frame');
       return list;
     }
     if (s.type === 'audio') {
-      var a = AUDIO_AS_IS[c] || (/^pcm_/.test(c) ? ['wav', 'wav'] : null);
-      if (a) list.push({ id: 'same', label: 'Sound as it is (.' + a[0] + ')', ext: a[0] });
-      list.push({ id: 'mka', label: 'Sound as it is, in Matroska (.mka)', ext: 'mka' });
-      list.push({ id: 'to-flac', label: 'Converted: FLAC (lossless)', ext: 'flac' }, { id: 'to-wav', label: 'Converted: WAV (uncompressed)', ext: 'wav' }, { id: 'to-mp3', label: 'Converted: MP3', ext: 'mp3' },
-        { id: 'to-m4a', label: 'Converted: M4A (AAC)', ext: 'm4a' }, { id: 'to-opus', label: 'Converted: Opus', ext: 'opus' }, { id: 'to-ogg', label: 'Converted: Ogg Vorbis', ext: 'ogg' });
+      var own = ownSound(s);
+      if (own) add('same', 'Sound as it is (.' + own[0] + ')', own[0], own[2], true);
+      if (c === 'eac3') add('same-ec3', 'Sound as it is (.ec3)', 'ec3', 'ec3', true);
+      add('mka', 'Sound as it is, in Matroska (.mka)', 'mka', 'mka', true);
+      SOUND.forEach(function (t) {
+        if (list.some(function (x) { return x.type === t.type; })) return;
+        add('to-' + t.type, 'Converted: ' + soundLabel(t, s), t.type, t.type).mixed = !!t.most && M.channelCount(s) > t.most;
+      });
       return list;
     }
     if (s.type === 'subtitle') {
       if (TEXT_SUBS.test(c)) {
-        var own = c === 'ass' || c === 'ssa' ? 'ass' : c === 'webvtt' ? 'vtt' : 'srt';
-        list.push({ id: own, label: (own === 'ass' ? 'ASS subtitles with their styles' : own === 'vtt' ? 'WebVTT subtitles' : 'SRT subtitles') + ' (.' + own + ')', ext: own });
-        ['srt', 'ass', 'vtt'].forEach(function (x) { if (x !== own) list.push({ id: x, label: (x === 'ass' ? 'ASS subtitles' : x === 'vtt' ? 'WebVTT subtitles' : 'SRT subtitles (plain text)') + ' (.' + x + ')', ext: x }); });
-        list.push({ id: 'txt', label: 'Only the text (.txt)', ext: 'txt' });
+        var kind = c === 'ass' || c === 'ssa' ? 'ass' : c === 'webvtt' ? 'vtt' : 'srt';
+        add(kind, (kind === 'ass' ? 'ASS subtitles with their styles' : kind === 'vtt' ? 'WebVTT subtitles' : 'SRT subtitles') + ' (.' + kind + ')', kind, kind, true);
+        ['srt', 'ass', 'vtt'].forEach(function (x) { if (x !== kind) add(x, (x === 'ass' ? 'ASS subtitles' : x === 'vtt' ? 'WebVTT subtitles' : 'SRT subtitles (plain text)') + ' (.' + x + ')', x, x); });
+        add('txt', 'Only the text (.txt)', 'txt', 'txt');
       } else {
-        if (c === 'hdmv_pgs_subtitle') list.push({ id: 'sup', label: 'Blu-ray picture subtitles as they are (.sup)', ext: 'sup' });
-        list.push({ id: 'mks', label: 'Picture subtitles as they are, in Matroska (.mks)', ext: 'mks' });
+        if (c === 'hdmv_pgs_subtitle') add('sup', 'Blu-ray picture subtitles as they are (.sup)', 'sup', 'sup', true);
+        add('mks', 'Picture subtitles as they are, in Matroska (.mks)', 'mks', 'mks', true);
       }
       return list;
     }
-    if (s.type === 'attachment') return [{ id: 'file', label: 'The file as it is (' + (s.filename || 'attachment') + ')', ext: (/\.([a-z0-9]+)$/i.exec(s.filename || '') || [0, 'bin'])[1] }];
-    return [{ id: 'mkv', label: 'As it is, in Matroska (.mkv)', ext: 'mkv' }];
+    if (s.type === 'attachment') { add('file', 'The file as it is (' + (s.filename || 'attachment') + ')', (/\.([a-z0-9]+)$/i.exec(s.filename || '') || [0, 'bin'])[1], 'file', true); return list; }
+    add('mkv', 'As it is, in Matroska (.mkv)', 'mkv', 'mkv', true);
+    return list;
   };
 
-  /** FFmpeg arguments that take stream s out in the chosen way. */
+  M.choiceFor = function (s, type) {
+    var list = M.choices(s);
+    function of(t) { return list.filter(function (c) { return c.type === t; })[0]; }
+    // a video MP4 or WebM cannot hold as it is becomes one of the kind they are made for
+    var hit = type === 'asis' ? list[0] : of(type) || (s.type === 'video' && !s.cover ? of({ mp4: 'h264', webm: 'vp9' }[type]) : null);
+    return hit ? hit.id : null;
+  };
+
+  M.typesFor = function (streams) {
+    var first = streams[0], video = first.type === 'video' && !first.cover, lists = streams.map(M.choices), out = [];
+    var order = video ? ['mkv', 'mp4', 'webm', 'raw', 'h264', 'vp9', 'ffv1', 'gif', 'frame'] : first.type === 'video' ? ['png', 'jpg']
+      : first.type === 'audio' ? ['mka'].concat(SOUND.map(function (t) { return t.type; })) : first.type === 'subtitle' ? ['srt', 'ass', 'vtt', 'txt', 'sup', 'mks'] : [];
+    function endings(pick) { return lists.map(pick).map(function (c) { return '.' + c.ext; }).filter(function (x, i, all) { return all.indexOf(x) === i; }); }
+    if (!video) {
+      var own = endings(function (l) { return l[0]; });
+      out.push({ id: 'asis', label: own.length > 1 ? 'Each as it is (' + own.join(', ') + ')' : lists[0][0].label });
+    }
+    order.forEach(function (type) {
+      var hits = lists.map(function (l) { return l.filter(function (c) { return c.type === type; })[0]; }), can = hits.filter(Boolean);
+      // not what all of them are already; and what keeps each stream in its own form only when all of them have it
+      if (!can.length || (!video && lists.every(function (l) { return l[0].type === type; })) || (/^(raw|sup|mks)$/.test(type) && can.length < lists.length)) return;
+      var t = first.type === 'audio' && SOUND.filter(function (x) { return x.type === type; })[0], ends = type === 'raw' ? endings(function (l) { return l.filter(function (c) { return c.type === 'raw'; })[0]; }) : [];
+      out.push({ id: type, label: t ? soundLabel(t) : ends.length > 1 ? 'The bare streams (' + ends.join(', ') + ')' : can[0].label });
+    });
+    return out;
+  };
+
+  // 7.1 and 6.1 down to 5.1 with every channel at its own level (FFmpeg's own mix makes all of it 4.6 dB quieter)
+  var TO_51 = {
+    '7.1': 'pan=5.1(side)|FL=FL|FR=FR|FC=FC|LFE=LFE|SL=0.707*SL+0.707*BL|SR=0.707*SR+0.707*BR',
+    '6.1': 'pan=5.1(side)|FL=FL|FR=FR|FC=FC|LFE=LFE|SL=0.707*SL+0.5*BC|SR=0.707*SR+0.5*BC'
+  };
+  // TrueHD's writer knows stereo, 5.0 and 5.1, Opus and Ogg have no 2.1 or 3.1: such sound goes into the next layout
+  // unmixed, and the channels it does not have stay silent
+  var IN_51 = { '2.1': 'pan=5.1|FL=FL|FR=FR|LFE=LFE', '3.1': 'pan=5.1|FL=FL|FR=FR|FC=FC|LFE=LFE' };
+  var THD_PLACE = { mono: 'pan=stereo|c0=c0|c1=c0', '2.1': IN_51['2.1'], '3.1': IN_51['3.1'], '3.0': 'pan=5.0|FL=FL|FR=FR|FC=FC', quad: 'pan=5.0|FL=FL|FR=FR|BL=BL|BR=BR', 'quad(side)': 'pan=5.0|FL=FL|FR=FR|BL=SL|BR=SR' };
+  // The filter DTS has for its bass channel softens it, more the higher it goes, once in writing and once in every
+  // player: made this much louder before (dB at Hz, for 48 kHz) it comes out level.
+  var DTS_BASS = 'entry(0,0);entry(20,0.3);entry(30,0.7);entry(40,1.27);entry(55,2.36);entry(70,3.85);entry(80,5.05);entry(90,6.37);entry(100,7.89);entry(110,9.58);entry(120,11.45);entry(150,11.45);entry(200,0)';
+
+  function thdFilter(s) {
+    var to = THD_RATES.filter(function (r) { return r >= s.rate; })[0] || 192000;
+    // it names the surrounds of 5.1 "back": under any other name FFmpeg converts once more, and rounds
+    var mix = TO_51[s.channels] && TO_51[s.channels].replace('5.1(side)', '5.1').replace('|SL=', '|BL=').replace('|SR=', '|BR=');
+    return [M.channelCount(s) === 1 ? THD_PLACE.mono : THD_PLACE[s.channels] || mix, s.rate && to !== s.rate ? 'aresample=' + to : '',
+      'aformat=sample_fmts=s32:channel_layouts=stereo|5.0|5.1'].filter(Boolean).join(',');
+  }
+  function dtsFilter(s) {
+    var rate = !s.rate || /^(32000|44100|48000)$/.test(s.rate) ? s.rate || 48000 : s.rate % 11025 ? 48000 : 44100, resample = s.rate && rate !== s.rate ? 'aresample=' + rate : '';
+    if (!TO_51[s.channels] && !/^5\.1/.test(s.channels || '')) return resample;
+    // the bass channel alone goes through the filter and is joined to the others again, which stay untouched
+    return ['asetpts=PTS-STARTPTS', TO_51[s.channels], resample, 'aformat=sample_fmts=s32:channel_layouts=5.1(side)', 'asplit=2[a][b];[b]pan=mono|c0=c3',
+      "firequalizer=zero_phase=on:delay=0.08:accuracy=4:gain_entry='" + DTS_BASS + "':gain='cubic_interpolate(f*48000/" + rate + ")'", 'atrim=start=0',
+      'aformat=sample_fmts=s32:channel_layouts=mono[l];[a][l]amerge=inputs=2', 'pan=5.1(side)|c0=c0|c1=c1|c2=c2|c3=c6|c4=c4|c5=c5'].filter(Boolean).join(',');
+  }
+  /** Opus and Ogg Vorbis know these layouts only: 5.1 with its surrounds at the side (AC-3, DTS) is refused as it is. */
+  M.vorbisLayouts = function (s) { return (IN_51[s.channels] ? IN_51[s.channels] + ',' : '') + 'aformat=channel_layouts=mono|stereo|3.0|quad|5.0|5.1|6.1|7.1'; };
+  function af(filter) { return filter ? ['-af', filter] : []; }
+  function kbps(s, one, two, more) { var n = M.channelCount(s); return (n === 1 ? one : n > 2 ? more : two) + 'k'; }
+
+  /** FFmpeg arguments that take stream s out in the chosen way. TrueHD also writes outName + '.md5', a hash of the
+   *  sound handed to its writer: Media.proof reads the file back, js/take.js compares the two. */
   M.extract = function (s, choice, inName, outName) {
     var head = ['-hide_banner', '-nostdin', '-nostats', '-progress', 'pipe:1', '-stats_period', '0.5', '-i', inName, '-map', '0:' + s.index], c = s.codec, a;
     var copy = ['-c', 'copy'];
     switch (choice) {
-      case 'pic': return head.concat(copy, ['-frames:v', '1', '-f', 'image2', '-update', '1', '-y', outName]);
+      case 'pic': return head.concat(PICTURE[c] ? copy : ['-c:v', 'png'], ['-frames:v', '1', '-f', 'image2', '-update', '1', '-y', outName]);
+      case 'pic-jpg': return head.concat(['-c:v', 'mjpeg', '-q:v', '2', '-frames:v', '1', '-f', 'image2', '-update', '1', '-y', outName]);
       case 'pic-png': return head.concat(['-c:v', 'png', '-frames:v', '1', '-f', 'image2', '-update', '1', '-y', outName]);
       case 'mkv': return head.concat(copy, ['-f', 'matroska', '-y', outName]);
       case 'mp4': return head.concat(copy, ['-movflags', '+faststart', '-f', 'mp4', '-y', outName]);
@@ -143,14 +265,19 @@
       case 'to-ffv1': return head.concat(['-c:v', 'ffv1', '-level', '3', '-f', 'matroska', '-y', outName]);
       case 'to-gif': return head.concat(['-filter_complex', '[0:' + s.index + ']split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a:diff_mode=rectangle', '-f', 'gif', '-y', outName]);
       case 'frame': return head.concat(['-frames:v', '1', '-c:v', 'png', '-f', 'image2', '-update', '1', '-y', outName]);
-      case 'same': a = AUDIO_AS_IS[c] || ['wav', 'wav']; return head.concat(copy, ['-f', a[1], '-y', outName]);
-      case 'mka': return head.concat(copy, ['-f', 'matroska', '-y', outName]);
+      case 'same': return head.concat(PCM.test(c) && !WAV_HOLDS.test(c) ? ['-c:a', M.wavCodec(s)] : copy, ['-f', ownSound(s)[1], '-y', outName]);
+      case 'same-ec3': return head.concat(copy, ['-f', 'eac3', '-y', outName]);
+      case 'mka': return head.concat(PCM.test(c) && !MKA_HOLDS.test(c) ? ['-c:a', M.wavCodec(s)] : copy, ['-f', 'matroska', '-y', outName]);
       case 'to-flac': return head.concat(['-c:a', 'flac', '-compression_level', '8', '-f', 'flac', '-y', outName]);
-      case 'to-wav': return head.concat(['-c:a', 'pcm_s16le', '-f', 'wav', '-y', outName]);
+      case 'to-wav': return head.concat(['-c:a', M.wavCodec(s), '-f', 'wav', '-y', outName]);
+      case 'to-thd': a = af(thdFilter(s)); return head.concat(a, ['-c:a', 'truehd', '-strict', '-2', '-f', 'truehd', '-y', outName, '-map', '0:' + s.index], a, ['-c:a', 'pcm_s24le', '-f', 'md5', '-y', outName + '.md5']);
+      case 'to-ac3': return head.concat(af(TO_51[s.channels]), ['-c:a', 'ac3', '-b:a', kbps(s, 192, 320, 640), '-f', 'ac3', '-y', outName]);
+      case 'to-eac3': case 'to-ec3': return head.concat(af(TO_51[s.channels]), ['-c:a', 'eac3', '-b:a', kbps(s, 192, 384, s.rate && s.rate < 44100 ? 640 : 768), '-f', 'eac3', '-y', outName]);
+      case 'to-dts': return head.concat(af(dtsFilter(s)), ['-c:a', 'dca', '-strict', '-2', '-b:a', kbps(s, 384, 768, 1509), '-f', 'dts', '-y', outName]);
       case 'to-mp3': return head.concat(['-c:a', 'libmp3lame', '-q:a', '0', '-f', 'mp3', '-y', outName]);
       case 'to-m4a': return head.concat(['-c:a', 'aac', '-b:a', '256k', '-f', 'ipod', '-y', outName]);
-      case 'to-opus': return head.concat(['-c:a', 'libopus', '-b:a', '160k', '-f', 'opus', '-y', outName]);
-      case 'to-ogg': return head.concat(['-c:a', 'libvorbis', '-q:a', '6', '-f', 'ogg', '-y', outName]);
+      case 'to-opus': return head.concat(['-af', M.vorbisLayouts(s), '-c:a', 'libopus', '-b:a', kbps(s, 160, 160, 320), '-f', 'opus', '-y', outName]);
+      case 'to-ogg': return head.concat(['-af', M.vorbisLayouts(s), '-c:a', 'libvorbis', '-q:a', '6', '-f', 'ogg', '-y', outName]);
       case 'srt': return head.concat(['-c:s', 'srt', '-f', 'srt', '-y', outName]);
       case 'ass': return head.concat(c === 'ass' || c === 'ssa' ? copy : ['-c:s', 'ass'], ['-f', 'ass', '-y', outName]);
       case 'vtt': return head.concat(c === 'webvtt' ? copy : ['-c:s', 'webvtt'], ['-f', 'webvtt', '-y', outName]);
@@ -160,6 +287,8 @@
     }
     throw new Error('Unknown choice ' + choice);
   };
+  /** FFmpeg arguments that hash the sound in a TrueHD file, for the comparison with what Media.extract hashed. */
+  M.proof = function (name, out) { return ['-hide_banner', '-nostdin', '-i', name, '-map', '0:0', '-af', 'aformat=sample_fmts=s32', '-c:a', 'pcm_s24le', '-f', 'md5', '-y', out]; };
   /** SRT text without numbers and times: the words only. */
   M.srtToText = function (srt) {
     return srt.replace(/\r/g, '').split(/\n\n+/).map(function (b) { return b.split('\n').filter(function (l) { return l && !/^\d+$/.test(l) && !/-->/.test(l); }).join('\n').replace(/<[^>]+>/g, ''); }).filter(Boolean).join('\n\n') + '\n';

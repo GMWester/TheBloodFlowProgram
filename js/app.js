@@ -5,7 +5,7 @@
  */
 (function (root) {
   'use strict';
-  var Md = root.Media, A = root.Archive, E = root.Engine, Src = root.Source, MK = root.Matroska, BM = root.BMMF, Mk = root.Make, Tm = root.Timing, Pt = root.Parts, Sv = root.Save;
+  var Md = root.Media, A = root.Archive, E = root.Engine, Src = root.Source, MK = root.Matroska, BM = root.BMMF, Mk = root.Make, Tm = root.Timing, Pt = root.Parts, Sv = root.Save, Tk = root.Take;
   // Blood Flow Zip Archives (BloodZip): zstd and BloodFlow's dictionary, fetched when the first one opens
   var zstdOnce = null;
   A.useZstd(function () {
@@ -369,13 +369,8 @@
     }
     if (p.kind === 'poster') return BM.poster(readerOf(f), f.bmmf).then(function (x) { f.bmmfPosterMime = x.mime; return new Blob([x.data], { type: x.mime }); });
     if (p.kind === 'attachment') return attachmentBytes(f, p.att).then(function (d) { return new Blob([d], { type: p.mime }); });
-    var out = 'out.' + (Md.choices(p.s).filter(function (x) { return x.id === p.choice; })[0] || { ext: 'bin' }).ext, fl = {};
-    fl[f.ffName] = f.ffInput;
-    return E.run(Md.extract(p.s, p.choice, f.ffName, out), fl, { read: [out], duration: f.info.duration, onProgress: function (x) { status('Taking out ' + p.title + (x >= 0 ? ' · ' + Math.round(x * 100) + '%' : '')); } }).then(function (r) {
-      var b = r.files[out];
-      if (r.code !== 0 || !b || !b.length) throw new Error(p.title + ': ' + (E.lastError(r.log) || 'FFmpeg could not take it out'));
-      if (p.choice === 'txt') return new Blob([Md.srtToText(new TextDecoder().decode(b))], { type: 'text/plain' });
-      return new Blob([b]);
+    return Tk.stream(E, f, p.s, p.choice, function (x) { status('Taking out ' + p.title + (x >= 0 ? ' · ' + Math.round(x * 100) + '%' : '')); }).catch(function (e) {
+      throw stopped ? e : new Error(p.title + ': ' + (e.message || e));
     });
   }
   function attachmentBytes(f, x) {

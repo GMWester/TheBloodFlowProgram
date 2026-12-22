@@ -128,6 +128,23 @@ export const nodeEngine = {
   available: () => Promise.resolve(true),
 };
 
+/** Sound made by one expression per channel ("0.2*sin(55*2*PI*t)"), 24 bits unless told otherwise. */
+export const sound = (ext, exprs, { layout, rate = 48000, seconds = 2, enc = ['-c:a', 'pcm_s24le'] }) =>
+  make(ext, ['-f', 'lavfi', '-i', `aevalsrc=${exprs.join('|')}:c=${layout}:s=${rate}:d=${seconds}`, ...enc]);
+export const tone = (freq, level = 0.2) => `${level}*sin(${freq}*2*PI*t)`;
+/** What a file's sound decodes to: every sample of every channel, one after another. */
+export function decode(bytes, ext) {
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-i', save(bytes, ext), '-map', '0:a:0', '-f', 'f64le', '-c:a', 'pcm_f64le', '-'], { maxBuffer: 1 << 29 });
+  return new Float64Array(r.stdout.buffer.slice(r.stdout.byteOffset, r.stdout.byteOffset + (r.stdout.length & ~7)));
+}
+/** How loud one tone is in channel c of n, over one second that starts half a second in. */
+export function level(x, n, c, freq, rate = 48000) {
+  let re = 0, im = 0;
+  const from = rate >> 1;
+  for (let i = 0; i < rate; i++) { const v = x[(from + i) * n + c], w = 2 * Math.PI * freq * i / rate; re += v * Math.cos(w); im += v * Math.sin(w); }
+  return 2 * Math.hypot(re, im) / rate;
+}
+
 export function bytesOf(s) { return new TextEncoder().encode(s); }
 export function ascii(b, at, len) { return String.fromCharCode(...b.subarray(at, at + len)); }
 export function u32(b, o) { return ((b[o] << 24) >>> 0) + (b[o + 1] << 16) + (b[o + 2] << 8) + b[o + 3]; }
