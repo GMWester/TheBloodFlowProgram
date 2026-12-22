@@ -23,7 +23,7 @@ export function extOf(name) {
 const KINDS = {
   image: 'png apng jpg jpeg jpe jfif gif webp bmp dib ico cur svg svgz avif heic heif hif jxl jxr wdp hdp tif tiff tga psd qoi dds exr hdr pbm pgm ppm pnm pam pfm pcx xbm xpm jp2 j2k jpf jpx sgi rgb ras dng cr2 cr3 crw nef nrw arw srf sr2 orf rw2 raf srw pef erf 3fr kdc mrw x3f iiq raw bgsi',
   video: 'mp4 m4v mov qt webm mkv avi wmv asf flv f4v ogv mpg mpeg mpe m1v m2v ts m2ts mts 3gp 3g2 vob mxf divx rm rmvb dv y4m ivf h264 h265 hevc av1 mjpeg mjpg',
-  audio: 'mp3 wav wave ogg oga opus flac aac m4a m4b wma aif aiff aifc mid midi amr ac3 eac3 ape wv mka caf au snd spx dts tta',
+  audio: 'mp3 wav wave ogg oga opus flac aac m4a m4b wma aif aiff aifc mid midi amr ac3 eac3 ec3 ape wv mka caf au snd spx dts thd tta',
   model: 'glb gltf vrm obj mtl stl ply fbx dae 3ds 3mf amf blend usdz usd usda usdc wrl vrml x3d off lwo md2 pcd vtk vtp xyz vox kmz ifc step stp gcode bvh pmx pmd bgmm',
 };
 const KIND_OF = new Map(Object.entries(KINDS).flatMap(([k, list]) => list.split(' ').map((e) => [e, k])));
