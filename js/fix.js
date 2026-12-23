@@ -108,8 +108,8 @@
         return `${e.name}: took ${hit.file.name}`;
       }
       if (fix.action === 'build') {
-        const b = builds().find((x) => meets(fix.specs, x.version));
-        if (!b) throw new Error(`There is no build${wanted(fix.specs)} for ${setup.game}`);
+        const b = builds().find((x) => meets(fix.specs, x.version) && !(fix.not || []).some((s) => meets([s], x.version)));
+        if (!b) throw new Error(`There is no build${wanted(fix.specs) || ' that fits'} for ${setup.game}`);
         await setBuild(b.version);
         return `The setup has build ${b.version} now`;
       }

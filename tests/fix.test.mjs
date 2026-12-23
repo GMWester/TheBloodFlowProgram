@@ -107,6 +107,8 @@ test('another build of the loader: the newest that everyone takes', async () => 
   assert.match(await w.fix.run({ keys: ['a'], fix: { action: 'build', specs: [{ spec: '[47.2.0,47.4)', style: 'maven' }] } }), /47\.3\.0/);
   assert.deepEqual(w.done, ['build 47.3.0']);
   await assert.rejects(w.fix.run({ keys: ['a'], fix: { action: 'build', specs: [{ spec: '[48,)', style: 'maven' }] } }), /no build/i);
+  await w.fix.run({ keys: ['a'], fix: { action: 'build', specs: [], not: [{ spec: '[47.3,)', style: 'maven' }] } });
+  assert.equal(w.done[1], 'build 47.2.0', 'one that is not refused');
 });
 
 test('Java cannot be changed here', async () => {

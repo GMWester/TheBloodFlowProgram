@@ -44,10 +44,18 @@
   P.set = function (found, { check, have = [] }) {
     const out = { take: [], there: [], left: [] }, taken = [], known = root.Known.roles.flatMap((r) => r.mods).map((m) => m.id);
     const file = (x) => ({ key: x.project.id, about: x.about, games: x.file.games, loaders: x.file.loaders });
-    /** Why a mod cannot join what is there and taken, '' when it can. What it requires the list brings along. */
+    const findings = (more) => check(have.concat(taken, more).map((y) => (y.file ? file(y) : y)));
+    // mostly the best of each job go together: then one look at all of them is enough
+    const best = root.Known.roles.filter(({ mods }) => !have.some((f) => holds(f, mods))).map(({ mods }) => mods.map((m) => found.find((y) => is(m, y.project))).find(Boolean)).filter(Boolean);
+    const together = best.length > 0 && !findings(best).some((f) => best.some((x) => speaks(f, x)));
+    /** Whether a finding speaks against a mod. What it requires the list brings along, unless that does a job already taken. */
+    function speaks(f, x) {
+      return f.keys.includes(x.project.id) && (f.kind === 'missing' ? !!f.fix && known.includes(String(f.fix.id).toLowerCase()) : f.level === 'stop' || f.kind === 'breaks' || f.kind === 'known');
+    }
+    /** Why a mod cannot join what is there and taken, '' when it can. */
     function against(x) {
-      const f = check(have.concat(taken, [x]).map((y) => (y.file ? file(y) : y))).find((y) => y.keys.includes(x.project.id)
-        && (y.kind === 'missing' ? !!y.fix && known.includes(String(y.fix.id).toLowerCase()) : y.level === 'stop' || y.kind === 'breaks' || y.kind === 'known'));
+      if (together && best.includes(x)) return '';
+      const f = findings([x]).find((y) => speaks(y, x));
       return f ? f.text : '';
     }
     for (const { role, what, mods } of root.Known.roles) {

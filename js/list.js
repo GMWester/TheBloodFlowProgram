@@ -249,8 +249,11 @@
         const my = ++turn, Hash = root.Hash, inside = [], files = pack.files.filter((f) => f.side !== 'server');
         for (const j of pack.jars) {
           if (stop() || my !== turn) return null;
-          const b = await pack.read(j), source = { size: b.length, read: async (x, y) => b.slice(x, y) };
-          inside.push({ jar: j, name: j.name, size: b.length, sha1: await Hash.sha1Of(source), about: await describe(source, j.name) });
+          let b = null, why = '';
+          try { b = await pack.read(j); } catch (x) { why = x.message; }
+          const source = b && { size: b.length, read: async (x, y) => b.slice(x, y) };
+          if (b) inside.push({ jar: j, name: j.name, size: b.length, sha1: await Hash.sha1Of(source), about: await describe(source, j.name) });
+          else inside.push({ name: j.name, path: j.path, size: 0, sha1: '', about: { name: j.name, size: 0, kind: 'broken', why, loaders: [], mods: [], inside: [], mixins: [], packages: [] } });
           onProgress(inside.length, pack.jars.length);
         }
         const next = await decide(inside.map((x) => x.about)), all = files.filter((f) => f.sha1).concat(inside);
@@ -265,6 +268,8 @@
           const e = f.project ? entry({ key: `curseforge:${f.project}`, name: `CurseForge mod ${f.project}`, from: 'curseforge', wants: f.file, project: { site: 'curseforge', id: f.project, slug: '', name: '', author: '', summary: '', icon: '', downloads: 0, page: `https://www.curseforge.com/projects/${f.project}`, side: '', source: '' } })
             : project ? Object.assign(of(project, null), { file, about: f.about || null, state: 'ok' }) : own(f, f.about || null);
           e.asIs = true;
+          if (!f.sha1 && !f.project) e.key = 'file:' + f.path; // damaged: it has no sum to go by
+          if (f.host && !project) e.note = `The pack takes it from ${f.host}; BloodCraft does not load files from there`;
           for (let n = 2, key = e.key; fresh.some((x) => x.key === e.key); n++) e.key = `${key}#${n}`;
           if (f.jar && !project) try { await keep.put(held(f.sha1), await pack.read(f.jar)); e.held = f.sha1; took.push(f.sha1); } catch (x) { e.note = 'This file could not be kept: there is no room for it'; }
           fresh.push(e);
@@ -286,8 +291,8 @@
             const e = todo[next++], file = e.file;
             try {
               const about = await describe(isHeld(e) ? await keep.source(held(e.held)) : await open(file), file.name);
-              if (e.file === file) { e.about = about; settle(e); }
-            } catch (x) { if (e.file === file) e.note = x.message; }
+              if (e.file === file) { Object.assign(e, { about }, e.unread ? { note: '', unread: false } : {}); settle(e); }
+            } catch (x) { if (e.file === file) Object.assign(e, { note: x.message, unread: true }); }
             onProgress(++done, total);
             changed();
           }

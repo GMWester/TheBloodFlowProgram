@@ -128,3 +128,14 @@ test('class files: the Java they were made for, their name and their annotations
   assert.deepEqual(ClassFile.read(classFile({ major: 52 })).annotations, []);
   for (const wrong of [new Uint8Array(0), new Uint8Array([1, 2, 3, 4, 5]), classFile({ annotations: [{ type: 'a', values: { b: 'c' } }] }).slice(0, 60)]) assert.equal(ClassFile.read(wrong), null);
 });
+
+test('a small file that claims to be huge is refused before any room is made for it', async () => {
+  const b = jar({ 'a.txt': 'x'.repeat(5000), 'b.txt': 'fine' }), v = new DataView(b.buffer, b.byteOffset);
+  for (let i = b.length - 60; i > 0; i--) if (v.getUint32(i, true) === 0x02014b50 && v.getUint16(i + 28, true) === 5 && b[i + 46] === 97) v.setUint32(i + 24, 400e6, true); // a.txt's size in the list
+  const z = await Zip.open(Zip.source(b)), before = process.memoryUsage().arrayBuffers;
+  await assert.rejects(z.read(z.find('a.txt')), /a\.txt is damaged/);
+  assert.ok(process.memoryUsage().arrayBuffers - before < 50e6);
+  const huge = z.find('a.txt'); huge.size = 3e9; await assert.rejects(z.read(huge), /a\.txt is too big/);
+  assert.equal(await z.text('b.txt'), 'fine');
+  await assert.rejects(z.text('b.txt', 3), /b\.txt is too big/, 'texts have a limit of their own');
+});

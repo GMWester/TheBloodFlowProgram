@@ -15,7 +15,7 @@
  */
 (function (root) {
   'use strict';
-  const J = {}, WHOLE = 64 << 20;
+  const J = {}, WHOLE = 64 << 20, TEXT = 4 << 20, INSIDE = 300; // a description of 4 MB, 300 jars inside each other: more is no mod
   const list = (v) => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
   const str = (v) => (v === undefined || v === null ? '' : String(v));
 
@@ -161,18 +161,22 @@
     const out = [];
     for (const p of paths) {
       const e = z.find(p);
-      if (!e) continue;
-      try { out.push(await J.describe(root.Zip.source(await z.read(e)), p.split('/').pop(), Object.assign({}, opts, { depth: opts.depth + 1 }))); } catch (x) { /* a damaged part: the rest still counts */ }
+      if (!e || opts.room.left-- <= 0) continue;
+      try { out.push(await describe(root.Zip.source(await z.read(e)), p.split('/').pop(), Object.assign({}, opts, { depth: opts.depth + 1 }))); } catch (x) { /* a damaged part: the rest still counts */ }
     }
     return out;
   }
 
   J.describe = async function (source, name, opts) {
-    opts = Object.assign({ old: true, deep: true, depth: 0 }, opts);
+    try { return await describe(source, name, Object.assign({ old: true, deep: true, depth: 0 }, opts, { room: { left: INSIDE } })); } catch (e) {
+      return { name, size: source.size, kind: 'broken', why: 'This file cannot be read', loaders: [], java: 0, mods: [], inside: [], language: '', languageSpec: '', brings: false, core: false, shallow: false, mixins: [], packages: [] };
+    }
+  };
+  async function describe(source, name, opts) {
     const f = { name, size: source.size, kind: 'library', why: '', loaders: [], java: 0, mods: [], inside: [], language: '', languageSpec: '', brings: false, core: false, shallow: false, mixins: [], packages: [] };
     let z;
     try { z = await root.Zip.open(source); } catch (e) { return Object.assign(f, { kind: 'broken', why: str(e && e.message) }); }
-    const has = (p) => !!z.find(p), text = async (p) => { try { return await z.text(p); } catch (e) { return null; } };
+    const has = (p) => !!z.find(p), text = async (p) => { try { return await z.text(p, TEXT); } catch (e) { return null; } };
     let failed = '', jars = [], entry = '';
     const lost = (p) => { failed = failed || `Its description (${p}) cannot be read`; };
 
@@ -248,7 +252,7 @@
     else if (failed) Object.assign(f, { kind: 'broken', why: failed });
     else if (!classes.length && !f.inside.length) Object.assign(f, { kind: 'other', why: has('pack.mcmeta') ? (z.entries.some((e) => e.path.startsWith('data/')) && !z.entries.some((e) => e.path.startsWith('assets/')) ? 'This is a data pack, not a mod' : 'This is a resource pack, not a mod') : 'There is no mod in this file' });
     return f;
-  };
+  }
 
   root.Jar = J;
 })(typeof self !== 'undefined' ? self : globalThis);

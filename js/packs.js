@@ -5,7 +5,8 @@
  *
  *   Packs.read(zip, fileName) -> Promise<{ kind: 'mrpack' | 'curseforge' | 'instance' | 'folder', name,
  *       game, loader, build (null when the pack does not say), files, jars: [{ name, path }], reports: [{ name, path }], read(jar or report) -> bytes }>
- *     files = [{ path, name, url, sha1, sha512, size, side: 'both' | 'client' | 'server', project, file }]   mods to download
+ *     files = [{ path, name, url, host, sha1, sha512, size, side: 'both' | 'client' | 'server', project, file }]   mods to download;
+ *             url null: from a place (host) the format does not allow
  *   Packs.ofFiles(name, [source]) -> the same for a folder of files     Packs.served(file) -> whether Modrinth serves it
  *   Packs.guess([ModFile], releases (newest first)) -> { game, loader }   what most of the mods are made for
  *   Packs.make({ name, game, loader, build, entries: [{ name, url, sha1, sha512, size, side, data }] }) -> Promise<Blob>, a .mrpack;
@@ -13,6 +14,9 @@
  */
 (function (root) {
   'use strict';
+  // where the files of a .mrpack may come from (Modrinth's description of the format)
+  const HOSTS = ['cdn.modrinth.com', 'github.com', 'raw.githubusercontent.com', 'gitlab.com'];
+  const where = (u) => { try { const x = new URL(u); return x.protocol === 'https:' ? x.hostname : ''; } catch (e) { return ''; } };
   const P = {}, MODRINTH = /^https:\/\/cdn\.modrinth\.com\//;
   const PRISM = { 'net.minecraftforge': 'forge', 'net.neoforged': 'neoforge', 'net.fabricmc.fabric-loader': 'fabric', 'org.quiltmc.quilt-loader': 'quilt', 'com.mumfrey.liteloader': 'liteloader' };
   const INDEX = { forge: 'forge', neoforge: 'neoforge', 'fabric-loader': 'fabric', 'quilt-loader': 'quilt' };
@@ -37,7 +41,8 @@
       for (const f of Array.isArray(j.files) ? j.files : []) {
         const path = str(f && f.path).replace(/\\/g, '/'), env = (f && f.env) || {};
         if (!/^mods\/[^/]+\.(jar|litemod)$/i.test(path)) continue;
-        p.files.push({ path, name: base(path), url: (f.downloads && f.downloads[0]) || null, sha1: str(f.hashes && f.hashes.sha1).toLowerCase(), sha512: str(f.hashes && f.hashes.sha512).toLowerCase(), size: Number(f.fileSize) || 0,
+        const from = (Array.isArray(f.downloads) ? f.downloads : []).map(str), url = from.find((u) => HOSTS.includes(where(u))) || null;
+        p.files.push({ path, name: base(path), url, host: url ? '' : where(from[0]) || 'nowhere', sha1: str(f.hashes && f.hashes.sha1).toLowerCase(), sha512: str(f.hashes && f.hashes.sha512).toLowerCase(), size: Number(f.fileSize) || 0,
           side: env.server === 'unsupported' ? 'client' : env.client === 'unsupported' ? 'server' : 'both', project: null, file: null });
       }
       jars(['overrides/mods/', 'client-overrides/mods/']);

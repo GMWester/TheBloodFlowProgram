@@ -184,3 +184,13 @@ test('from a site only a small part of a big mod is read', async () => {
   assert.ok(src.bytes < 300000, `read ${src.bytes} of ${src.size} bytes`);
   assert.deepEqual(f.packages, ['com/big'], 'packages are named as short as they can be');
 });
+
+test('hostile files do not freeze it: folders without end, jars in jars in jars, a description of many megabytes', async () => {
+  const deep = await Jar.describe(Zip.source(jar({ ['a/'.repeat(20000) + 'X.class']: 'x' })), 'deep.jar');
+  assert.ok(['broken', 'library'].includes(deep.kind), 'described or refused, never thrown');
+  const leaf = jar({ 'fabric.mod.json': { schemaVersion: 1, id: 'leaf', version: '1' } }), many = (inner, n) => jar({ 'fabric.mod.json': { schemaVersion: 1, id: 'm', version: '1', jars: Array.from({ length: n }, (_, i) => ({ file: `j/${i}.jar` })) }, ...Object.fromEntries(Array.from({ length: n }, (_, i) => [`j/${i}.jar`, inner])) });
+  const a = await Jar.describe(Zip.source(many(many(leaf, 30), 30)), 'many.jar'); let n = 0; (function count(x) { n++; x.inside.forEach(count); })(a);
+  assert.ok(n > 250 && n <= 301, `${n} of 931 looked into`);
+  const fat = await Jar.describe(Zip.source(jar({ 'fabric.mod.json': `{ "id": "fat", "version": "1", "x": "${'y'.repeat(5 << 20)}" }` })), 'fat.jar');
+  assert.deepEqual([fat.kind, /fabric\.mod\.json/.test(fat.why)], ['broken', true]);
+});

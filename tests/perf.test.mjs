@@ -106,3 +106,9 @@ test('the list itself is in order: each mod once, with a project and an id, each
   for (const r of Known.roles) assert.ok(r.what && r.mods.length, r.role);
   assert.ok(Sites.best);
 });
+
+test('when all go together, one look at all of them is enough', () => {
+  let looks = 0; const counting = (files) => { looks++; return check(files); };
+  assert.deepEqual(brief(Perf.set([hit('sodium'), hit('lithium'), hit('ferrite-core'), hit('embeddium')], { check: counting })).take, ['sodium', 'lithium', 'ferrite-core']);
+  assert.equal(looks, 1);
+});

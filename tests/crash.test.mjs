@@ -205,3 +205,10 @@ test('of an endless log only the start and the end are looked at', () => {
   const r = Crash.read(text);
   assert.deepEqual([r.game, r.suspects.map((s) => s.id)], ['1.21.1', ['end']]);
 });
+
+test('lines made to take for ever do not', () => {
+  const t = Date.now();
+  Crash.read(`java.lang.RuntimeException: x\n\tat ${'/'.repeat(5000)}x\n\tat ${'a/'.repeat(5000)}x`);
+  Crash.read(`Quilt Loader\n${'A requires version 1 '.repeat(60000)}\nMod 'x' (${'('.repeat(20000)}`);
+  assert.ok(Date.now() - t < 1500, `${Date.now() - t} ms`);
+});

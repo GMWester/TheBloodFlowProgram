@@ -97,7 +97,7 @@
     U.fill(box, el('p', {}, el('strong', { text: U.count(w.length, 'file') }), ` can only be downloaded on ${w.length === 1 ? 'its page' : 'their pages'}, because the authors want it so: ${U.some(w.map((x) => x.name), 3)}.`),
       watching ? el('p', { class: 'muted', role: 'status', text: `Watching ${watching.name}: a file that arrives there is taken at once.` }) : el('p', { class: 'muted', text: canWatch ? 'Open the pages and press download there; BloodCraft takes the files from your Downloads folder.' : 'Open the pages, press download there, then add the files here.' }),
       el('div', { class: 'actions' }, el('button', { type: 'button', class: 'bf-btn small primary', text: w.length === 1 ? 'Open the page' : 'Open the pages', onclick: async () => { for (const x of w) await BF.openUrl(x.page); if (canWatch) watch(); } }),
-        canWatch && (watching ? el('button', { type: 'button', class: 'bf-btn small', text: 'Stop watching', onclick: () => { watching = null; drawWaiting(); } }) : el('button', { type: 'button', class: 'bf-btn small', text: 'Watch my Downloads folder', onclick: () => watch() })), el('button', { type: 'button', class: 'bf-btn small', text: 'Add files', onclick: () => A.pickFiles() })));
+        canWatch && (watching ? [el('button', { type: 'button', class: 'bf-btn small', text: 'Another folder', onclick: async () => { await BF.files.forget(watching).catch(() => { /* not kept */ }); await A.store.set('downloads', ''); watching = null; watch(); } }), el('button', { type: 'button', class: 'bf-btn small', text: 'Stop watching', onclick: () => { watching = null; drawWaiting(); } })] : el('button', { type: 'button', class: 'bf-btn small', text: 'Watch my Downloads folder', onclick: () => watch() })), el('button', { type: 'button', class: 'bf-btn small', text: 'Add files', onclick: () => A.pickFiles() })));
   }
   /** Looks into the Downloads folder every two seconds until every file is there. */
   async function watch() {
@@ -106,7 +106,7 @@
     let folder = kept && folders.find((f) => f.folder && f.name === kept);
     if (!folder) {
       [folder] = (await BF.files.pick({ folder: true, title: 'Choose your Downloads folder' })) || [];
-      if (!folder) return;
+      if (!folder) { drawWaiting(); return; }
       await BF.files.remember(folder).catch(() => { /* asked again next time */ });
       await A.store.set('downloads', folder.name);
     }

@@ -292,5 +292,18 @@ test('while some files could not be looked into, nothing is claimed that one of 
   assert.deepEqual(kinds(Check.partial(all, [{ name: 'GeckoLib', slug: '' }])), ['architectury', 'loader', 'java']);
   assert.deepEqual(kinds(Check.partial(all, [{ name: 'Sinytra Connector', slug: 'connector' }])), ['architectury', 'geckolib', 'java'], 'with it Forge runs Fabric mods');
   assert.deepEqual(kinds(Check.partial(all, Array.from({ length: 12 }, (_, i) => ({ name: 'M' + i, slug: 'm' + i })))), ['java'], 'too much is unknown');
-  assert.deepEqual(kinds(Check.partial(all, [{ name: 'my-mods-file.jar', slug: '' }])), ['java'], 'a file without a page can be anything');
+  assert.deepEqual(kinds(Check.partial(all, [{ name: 'my-mods-file.jar', slug: '', unknown: true }])), ['java'], 'a file without a page can be anything');
+  assert.deepEqual(kinds(Check.partial(all, [{ name: 'CurseForge mod 12', slug: '', unknown: true }])), ['java'], 'and so can a number');
+});
+
+test('a loader build that a mod refuses: the way out is one it does not refuse', () => {
+  const r = run(FABRIC, mod('a', 'fabric', { breaks: [{ id: 'fabricloader', spec: '<=0.16.10', style: 'fabric' }] }));
+  assert.deepEqual([short(r), r[0].fix], [['stop build a declared'], { action: 'build', specs: [], not: [{ spec: '<=0.16.10', style: 'fabric' }] }]);
+});
+
+test('a pack of hundreds of mods with thousands of jars inside is judged in a moment', () => {
+  const lib = (i, j) => mod(`lib${(i * 7 + j) % 900}`, 'fabric', { version: `1.${i % 5}.0`, needs: [f('minecraft', '>=1.21'), f(`lib${(i * 7 + j + 1) % 900}`, '>=1.0'), f('fabricloader', '>=0.15')] }).about;
+  const files = Array.from({ length: 250 }, (_, i) => mod('m' + i, 'fabric', { needs: [f('minecraft', '~1.21'), f(`lib${(i * 7) % 900}`, '*')], inside: Array.from({ length: 20 }, (_, j) => lib(i, j)) }));
+  const t = performance.now(); run(FABRIC, ...files); const ms = performance.now() - t;
+  assert.ok(ms < 700, `${Math.round(ms)} ms`);
 });

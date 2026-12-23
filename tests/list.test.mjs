@@ -446,3 +446,27 @@ test('the file of a mod that another one takes the place of is given back', asyn
   await w.list.addFile(loose('m-1.jar', 'mine@1')); await w.list.addFile(loose('m-2.jar', 'mine@2'));
   assert.deepEqual(Array.from(w.kept.keys()), [`mods/${sha('mine@2')}.jar`]);
 });
+
+test('a damaged jar in a pack is named, the rest of the pack opens', async () => {
+  const w = await make({}), p = pack([], { 'good.jar': 'good@1', 'bad.jar': 'x' }), read = p.read;
+  p.read = async (j) => { if (j.name === 'bad.jar') throw new Error('mods/bad.jar is damaged'); return read(j); };
+  await w.list.open(p, decide);
+  assert.deepEqual(w.list.entries().map((e) => [e.name, e.about.kind, e.about.why || '']), [['good', 'mod', ''], ['bad.jar', 'broken', 'mods/bad.jar is damaged']]);
+  assert.deepEqual(Array.from(w.kept.keys()), [`mods/${sha('good@1')}.jar`]);
+});
+
+test('a file a pack wants from a foreign place is not loaded, and that is said', async () => {
+  const w = await make({}), p = pack([{ name: 'odd.jar', sha1: 'e'.repeat(40), size: 9 }]);
+  p.files[0].host = 'evil.example';
+  await w.list.open(p, decide);
+  assert.match(w.list.entries()[0].note, /evil\.example/);
+});
+
+test('when a file can be read at the second try, the trouble of the first is forgotten', async () => {
+  let down = true; const kept = [];
+  const w = await make({ a: {} }, { hands: { download: async (url) => { if (down) throw new Error('No connection'); kept.push(url); return bytesOf(decodeURIComponent(url.split('/').pop())); } } });
+  await w.list.add(w.project('a')); await w.list.describeAll({});
+  assert.equal(w.at('a').note, 'No connection');
+  down = false; await w.list.describeAll({});
+  assert.deepEqual([w.at('a').note, !!w.at('a').about], ['', true]);
+});

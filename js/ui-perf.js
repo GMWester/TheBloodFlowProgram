@@ -5,7 +5,7 @@
   const PLAIN = 'Plain Minecraft runs no mods. Choose a loader above to see its performance mods.';
 
   // ---------------------------------------------------------------- the set
-  let turn = 0, found = null, trouble = '', shown = '', adding = '';
+  let turn = 0, found = null, trouble = '', shown = '', adding = '', last = null; // last: the set as it was before "Add all" began
   async function load() {
     const my = ++turn, s = A.setup;
     found = null; trouble = '';
@@ -24,7 +24,7 @@
     if (trouble) { U.fill(text, `${trouble}. `, el('button', { type: 'button', class: 'link', text: 'Try again', onclick: load })); return; }
     if (!found) { text.textContent = `Looking for the best ones for ${A.text()}…`; return; }
     if (!found.length) { text.textContent = `BloodCraft knows no performance mod for ${A.text()}. The sites may have some, below.`; return; }
-    const r = Perf.set(found, { check: (files) => Check.run(A.setup, files), have: A.files() });
+    const r = (adding && last) || (last = Perf.set(found, { check: (files) => Check.run(A.setup, files), have: A.files() }));
     text.textContent = `One mod for each job, the best one there is for ${A.text()}, checked against each other and against your list.`;
     U.rows($('set'), Known.roles.map(({ role }) => {
       const t = r.take.find((x) => x.role === role), h = r.there.find((x) => x.role === role);
@@ -43,7 +43,7 @@
   }
   async function addAll(projects) {
     let done = 0;
-    const say = () => { adding = `Adding ${done} of ${projects.length}`; drawSet(); };
+    const say = () => { adding = $('set-add').textContent = `Adding ${done} of ${projects.length}`; $('set-add').disabled = true; };
     say();
     const failed = [];
     await Promise.all(projects.map(async (p) => { const e = await A.list.add(p); if (e.state !== 'ok') failed.push(p.name); done++; say(); }));

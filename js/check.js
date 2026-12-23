@@ -5,12 +5,13 @@
  *   Check.run(setup, files) -> [Finding], the worst first
  *     setup = { game, normal (Versions.normal), loader, build | null, java }
  *     files = [{ key, about: ModFile (js/jar.js) | null, games, loaders }]   games: what the mod's page says
- *   Check.partial(findings, unread = [{ name, slug }]) -> those that hold although some files were not looked into
+ *   Check.partial(findings, unread = [{ name, slug, unknown }]) -> those that hold although some files were not looked
+ *           into; unknown: nobody can say which mod it is
  *   Check.ancient(game)   whether it is 1.12.2 or older, when Forge read other descriptions
  *   Finding = { level: 'stop' (it will not start) | 'warn', kind, keys, text, how: 'declared' | 'files' | 'known', fix }
  *     kind: loader, game, java, build, missing, needs, twice, breaks, known, broken, nomod
  *     fix:  { action: 'other' } a file for this setup; { action: 'add', id, specs }; { action: 'version', key, id, specs };
- *           { action: 'remove', key }; { action: 'java', java }; { action: 'build', specs }; null
+ *           { action: 'remove', key }; { action: 'java', java }; { action: 'build', specs, not: specs it must not meet }; null
  */
 (function (root) {
   'use strict';
@@ -24,7 +25,7 @@
   C.ancient = ancient;
   C.partial = function (findings, unread) {
     if (!unread.length) return findings;
-    const blind = unread.length > 10 || unread.some((u) => !u.slug && /\.jar$/i.test(u.name)); // then any of them may be what is missing
+    const blind = unread.length > 10 || unread.some((u) => u.unknown); // then any of them may be what is missing
     const known = root.Known.slugs, names = new Set(unread.flatMap((u) => [flat(u.name), flat(u.slug || '')]));
     const connector = unread.some((u) => /connector/i.test(u.name + (u.slug || '')));
     return findings.filter((f) => (f.kind === 'missing' ? !blind && !names.has(flat(f.fix.id)) && !names.has(flat(known[String(f.fix.id).toLowerCase()] || '')) : f.kind === 'loader' ? !blind && !connector : true));
@@ -92,22 +93,24 @@
 
     // ---------------------------------------------------------------- jars inside Fabric mods: which of them fit
     const idsOf = (m) => [{ id: m.id, version: m.version }].concat(m.provides);
-    const inside = (id, set) => set.reduce((all, l) => all.concat(idsOf(l.mod).filter((x) => norm(x.id) === norm(id))), []);
-    /** Whether a demand is met: by the setup, by what is there anyway, or by one of these jars. */
-    function met(n, set) {
+    const byId = (set) => { const m = new Map(); for (const l of set) for (const x of idsOf(l.mod)) { const k = norm(x.id); if (m.has(k)) m.get(k).push(x); else m.set(k, [x]); } return m; };
+    /** Whether a demand is met: by the setup, by what is there anyway, or by one of these jars (byId). */
+    function met(n, more) {
       const id = String(n.id).toLowerCase();
       if (id === 'minecraft') return game(n);
       if (own[id] === '') return true;
-      const there = (present.get(norm(id)) || []).concat(inside(id, set));
-      if (!there.length) return own[id] !== undefined ? meets(n, own[id]) : id === 'fabric' ? met({ id: 'fabric-api', spec: n.spec, style: n.style }, set) : !!n.optional;
+      const k = norm(id), there = (present.get(k) || []).concat(more.get(k) || []);
+      if (!there.length) return own[id] !== undefined ? meets(n, own[id]) : id === 'fabric' ? met({ id: 'fabric-api', spec: n.spec, style: n.style }, more) : !!n.optional;
       return there.some((t) => !t.version || meets(n, t.version));
     }
     const hits = (b, id, version) => norm(b.id) === norm(id) && (!version || meets(b, version));
-    const fits = (l, set) => l.mod.needs.every((n) => n.side === 'server' || met(n, set))
+    const refused = new Map(); // what the mods in the folder do not go with: id -> [demand]
+    for (const t of live) if (t.top) for (const b of t.mod.breaks) if (!b.soft) { const k = norm(b.id); if (refused.has(k)) refused.get(k).push(b); else refused.set(k, [b]); }
+    const fits = (l, more) => l.mod.needs.every((n) => n.side === 'server' || met(n, more))
       && !l.mod.breaks.some((b) => !b.soft && (b.id === 'minecraft' ? meets(b, setup.normal) : own[b.id] ? meets(b, own[b.id]) : (present.get(norm(b.id)) || []).some((t) => t.top && t.file !== l.file && hits(b, b.id, t.version))))
-      && !live.some((t) => t.top && t.mod.breaks.some((b) => !b.soft && idsOf(l.mod).some((x) => hits(b, x.id, x.version))));
+      && !idsOf(l.mod).some((x) => (refused.get(norm(x.id)) || []).some((b) => hits(b, x.id, x.version)));
     const all = spare;
-    for (;;) { const left = spare.filter((l) => fits(l, spare)); if (left.length === spare.length) break; spare = left; }
+    for (;;) { const more = byId(spare), left = spare.filter((l) => fits(l, more)); if (left.length === spare.length) break; spare = left; }
     const lost = all.filter((l) => !spare.includes(l));
     for (const l of spare) for (const x of idsOf(l.mod)) add(x.id, x.version, l.file, l.mod.name, false);
     // Fabric API was once called "fabric"
@@ -116,7 +119,7 @@
     // Fabric and Quilt need only one mod of an id: one that does not fit is left out when another takes its place
     const pushed = new Set();
     for (const l of live.filter((x) => x.top && (x.mod.loader === 'fabric' || x.mod.loader === 'quilt'))) {
-      const good = (x) => x.mod.needs.every((n) => n.side === 'server' || met(n, []));
+      const good = (x) => x.mod.needs.every((n) => n.side === 'server' || met(n, new Map()));
       const other = live.find((x) => x.top && x.file !== l.file && !pushed.has(x) && idsOf(x.mod).some((y) => norm(y.id) === norm(l.mod.id)) && good(x));
       if (!other || good(l)) continue;
       pushed.add(l);
@@ -193,7 +196,7 @@
       const id = String(b.id).toLowerCase(), level = b.soft ? 'warn' : 'stop', why = b.reason ? ` ${b.reason}` : '';
       if (id === 'minecraft') { if (meets(b, b.style === 'fabric' ? setup.normal : setup.game)) find(level, 'game', [file.key], `${mod.name} does not work with Minecraft ${setup.game}.${why}`, 'declared', { action: 'other', key: file.key }); continue; }
       const there = (present.get(norm(id)) || []).filter((t) => t.file !== file);
-      if (!there.length && own[id]) { if (meets(b, own[id])) find(level, 'build', [file.key], `${mod.name} does not work with ${loaderName} ${own[id]}.${why}`, 'declared', { action: 'build', specs: [] }); continue; }
+      if (!there.length && own[id]) { if (meets(b, own[id])) find(level, 'build', [file.key], `${mod.name} does not work with ${loaderName} ${own[id]}.${why}`, 'declared', { action: 'build', specs: [], not: [{ spec: b.spec, style: b.style }] }); continue; }
       for (const t of there) {
         const k = pair(file.key, t.file.key);
         if (fought.has(k) || !(t.version ? meets(b, t.version) : R.say(b.spec, b.style) === 'any version')) continue;

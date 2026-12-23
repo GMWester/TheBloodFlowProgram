@@ -1,7 +1,7 @@
 /*! BloodCraft page "Check": what does not fit together, with a way out of it, and crash reports. Licensed GPL-2.0-only. */
 (function (root) {
   'use strict';
-  const U = root.UI, A = root.App, { Crash } = root, el = U.el, $ = (id) => document.getElementById(id);
+  const U = root.UI, A = root.App, BF = root.BloodFlow, { Crash } = root, el = U.el, $ = (id) => document.getElementById(id);
   const HOW = { declared: 'The mods say so themselves.', files: 'Found in the files.', known: 'Known to BloodCraft; the mods do not say it.' };
   const nameOf = (key) => { const e = A.list.entries().find((x) => x.key === key); return e ? e.name : ''; };
   const fileOf = (key) => { const e = A.list.entries().find((x) => x.key === key); return e && e.file ? e.file.name : nameOf(key); };
@@ -41,11 +41,12 @@
     if (!all.length) U.fill(v, el('h2', { text: 'Nothing to check yet' }), el('p', { class: 'muted', text: 'Add mods, or open a modpack: BloodCraft looks into every file and says what does not fit together.' }), el('div', { class: 'actions', style: 'margin-top:.6rem' }, el('button', { type: 'button', class: 'bf-btn small', text: 'Open a modpack', onclick: () => A.pickFiles().catch((e) => A.toast(e.message, true)) })));
     else if (plain) U.fill(v, el('h2', { text: 'Plain Minecraft runs no mods' }), el('p', { class: 'muted', text: 'Choose a loader above to check the list with it.' }));
     else {
-      const still = A.unread(), why = Array.from(new Set(still.map((e) => e.note).filter(Boolean)));
+      const still = A.blind(), why = Array.from(new Set(still.map((e) => e.note).filter(Boolean))), key = still.some((e) => e.state === 'failed') && !A.key();
+      if (A.failed && !busy) { U.fill(v, el('h2', { class: 'bad', text: 'The check broke off' }), el('p', { class: 'small', text: `Something in these mods is more than BloodCraft can handle: ${A.failed}` })); U.fill($('findings')); if (report) drawReport(); return; }
       const head = busy ? 'Checking…' : stops.length ? `${U.count(stops.length, 'problem')} will stop the game` : warns.length ? 'Nothing here stops the game' : still.length ? 'Nothing found so far' : 'Nothing speaks against this setup';
       const text = `Looked into ${looked === all.length ? `all ${U.count(all.length, 'mod')}` : `${looked} of ${U.count(all.length, 'mod')}`}: version of the game, loader and its build, Java, what the mods need and what they do not get along with, doubled and damaged files.`;
       U.fill(v, el('h2', { class: busy ? '' : stops.length ? 'bad' : !warns.length && !still.length ? 'good' : '' }, !busy && !stops.length && !warns.length && !still.length && U.icon('check'), head), el('p', { class: 'muted small', text: `${text}${!stops.length && !busy ? ' What only shows while playing cannot be seen this way.' : ''}` }),
-        !busy && still.length > 0 && el('p', { class: 'small' }, A.stopped() ? 'Stopped, so what is missing cannot be said yet. ' : `${U.some(still.map((e) => e.name), 3)} could not be looked into${why.length ? ` (${why[0]})` : ''}. `, el('button', { type: 'button', class: 'link', text: A.stopped() ? 'Go on' : 'Try again', onclick: () => A.read(true) })));
+        !busy && still.length > 0 && el('p', { class: 'small' }, A.stopped() ? 'Stopped, so what is missing cannot be said yet. ' : `${U.some(still.map((e) => e.name), 3)} could not be looked into${why.length ? ` (${why[0]})` : ''}. `, key && !A.stopped() ? el('button', { type: 'button', class: 'link', text: 'Enter one', onclick: () => BF.settings.open() }) : el('button', { type: 'button', class: 'link', text: A.stopped() ? 'Go on' : 'Try again', onclick: () => A.again() })));
     }
     U.rows($('findings'), plain || busy ? [] : [stops.length > 0 && el('div', { class: 'findings' }, el('h3', { text: 'Will not start' }), stops.map(finding)), warns.length > 0 && el('div', { class: 'findings' }, el('h3', { text: 'Worth a look' }), warns.map(finding))]);
     if (report) drawReport();

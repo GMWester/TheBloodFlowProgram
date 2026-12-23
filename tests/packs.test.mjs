@@ -11,7 +11,7 @@ test('a Modrinth pack: version, loader, mods from the index and jars inside', as
   const p = await read({ 'modrinth.index.json': index({ files: [file('mods/a.jar', { client: 'required', server: 'unsupported' }), file('mods/s.jar', { client: 'unsupported', server: 'required' }), file('mods/o.jar', { client: 'optional', server: 'optional' }), file('mods/off.jar.disabled'), file('resourcepacks/x.zip'), file('mods\\win.jar')] }), 'overrides/mods/own.jar': J, 'client-overrides/mods/c.jar': J, 'server-overrides/mods/srv.jar': J, 'overrides/config/a.jar': J, 'overrides/crash-reports/crash-1.txt': 'x', 'overrides/logs/latest.log': 'y' }, 'pack.mrpack');
   assert.deepEqual([p.kind, p.name, p.game, p.loader, p.build], ['mrpack', 'Nice Pack', '1.21.1', 'fabric', '0.16.10']);
   assert.deepEqual(p.files.map((f) => [f.path, f.side]), [['mods/a.jar', 'client'], ['mods/s.jar', 'server'], ['mods/o.jar', 'both'], ['mods/win.jar', 'both']]);
-  assert.deepEqual(p.files[0], { path: 'mods/a.jar', name: 'a.jar', url: 'https://cdn.modrinth.com/mods/a.jar', sha1: 'ab'.repeat(20), sha512: 'c'.repeat(128), size: 1234, side: 'client', project: null, file: null });
+  assert.deepEqual(p.files[0], { path: 'mods/a.jar', name: 'a.jar', url: 'https://cdn.modrinth.com/mods/a.jar', host: '', sha1: 'ab'.repeat(20), sha512: 'c'.repeat(128), size: 1234, side: 'client', project: null, file: null });
   assert.deepEqual(p.jars.map((x) => x.name), ['own.jar', 'c.jar']);
   assert.deepEqual(p.reports.map((x) => x.path), ['overrides/crash-reports/crash-1.txt', 'overrides/logs/latest.log']);
 });
@@ -97,4 +97,13 @@ test('a folder of jars is a pack too', async () => {
   assert.deepEqual(p.jars.map((x) => x.name), ['a.jar', 'b.litemod']);
   assert.equal(new TextDecoder().decode(await p.read(p.jars[0])), 'AAA');
   assert.throws(() => Packs.ofFiles('empty', [src('x.txt', 'no')]), /no mods/);
+});
+
+test('downloads only from where the format allows it', async () => {
+  const one = (...downloads) => ({ ...file('mods/a.jar'), downloads }), url = async (...d) => (await read({ 'modrinth.index.json': index({ files: [one(...d)] }) })).files[0];
+  assert.equal((await url('https://cdn.modrinth.com/x.jar')).url, 'https://cdn.modrinth.com/x.jar');
+  for (const h of ['github.com', 'raw.githubusercontent.com', 'gitlab.com']) assert.equal((await url(`https://${h}/x.jar`)).url, `https://${h}/x.jar`);
+  for (const bad of ['http://cdn.modrinth.com/x.jar', 'https://evil.example/x.jar', 'http://192.168.0.1/x', 'https://cdn.modrinth.com.evil.example/x', 'file:///etc/passwd', 'nonsense', 7]) assert.equal((await url(bad)).url, null, String(bad));
+  assert.equal((await url('https://evil.example/x.jar', 'https://github.com/x.jar')).url, 'https://github.com/x.jar', 'the first that is allowed');
+  assert.equal((await url('https://evil.example/x.jar')).host, 'evil.example');
 });

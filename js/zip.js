@@ -5,12 +5,12 @@
  *
  *   Zip.source(bytes | Blob | { size, read })  -> { size, read(from, to) -> Promise<Uint8Array> }
  *   Zip.open(source) -> Promise<{ entries: [{ path, size, packed, method, offset, dir }], find(path),
- *                       read(entry) -> Promise<Uint8Array>, text(path) -> Promise<string | null> }>
+ *                       read(entry) -> Promise<Uint8Array>, text(path, most bytes) -> Promise<string | null> }>
  *   Zip.make([{ path, data: Uint8Array | Blob }]) -> Promise<Blob>   nothing is packed: jars are already
  */
 (function (root) {
   'use strict';
-  const Z = {}, TAIL = 65536;
+  const Z = {}, TAIL = 65536, MOST = 1 << 30, MOST_TEXT = 64 << 20;
   const le16 = (b, o) => b[o] | (b[o + 1] << 8), le32 = (b, o) => (le16(b, o) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
   const le64 = (b, o) => le32(b, o) + le32(b, o + 4) * 4294967296;
   const utf8 = (b) => new TextDecoder().decode(b);
@@ -53,6 +53,8 @@
 
     async function read(e) {
       if (e.secret) throw new Error(`${e.path} is locked with a password`);
+      if (e.packed > MOST || e.size > MOST) throw new Error(`${e.path} is too big`);
+      if (e.method === 8 && e.size > e.packed * 1040 + 1024) throw new Error(`${e.path} is damaged`); // more than packing can do
       const room = 30 + e.path.length * 3 + 64; // the file's own header: usually this long at most
       let b = await src.read(e.offset, Math.min(src.size, e.offset + room + e.packed));
       if (b.length < 30 || le32(b, 0) !== 0x04034b50) throw new Error(`${e.path} is damaged`);
@@ -68,7 +70,7 @@
       return out;
     }
     const find = (path) => byPath.get(path) || null;
-    return { entries, find, read, text: async (path) => { const e = find(path); return e ? utf8(await read(e)) : null; } };
+    return { entries, find, read, text: async (path, most) => { const e = find(path); if (e && e.size > (most || MOST_TEXT)) throw new Error(`${path} is too big`); return e ? utf8(await read(e)) : null; } };
   };
   function findEnd(b) {
     for (let i = b.length - 22; i >= 0; i--) if (b[i] === 0x50 && le32(b, i) === 0x06054b50 && i + 22 + le16(b, i + 20) <= b.length) return i;

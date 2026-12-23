@@ -130,17 +130,20 @@
   const files = () => A.list.entries().filter((e) => e.file).map((e) => ({ key: e.key, name: e.name, project: e.project, about: e.about, games: e.file.games, loaders: e.file.loaders }));
   A.files = files;
   /** Only when nothing is waiting to be read: a file whose turn has not come is not missing. */
+  A.failed = '';
   function judge() {
     if (!A.setup || A.pending()) return;
     const none = A.list.entries().filter((e) => e.state === 'none').map((e) => ({ level: 'warn', kind: 'nofile', keys: [e.key], how: 'declared', text: `${e.name} has no file for ${A.text()}, so it will not be there`, fix: { action: 'remove', key: e.key } }));
-    const blind = unread().map((e) => ({ name: e.name, slug: e.project ? e.project.slug : '' }));
-    A.findings = (A.setup.loader ? Check.partial(Check.run(A.setup, files()), blind) : []).concat(none);
+    const blind = A.blind().map((e) => ({ name: e.name, slug: e.project ? e.project.slug : '', unknown: !(e.project && e.project.slug) }));
+    A.failed = '';
+    try { A.findings = (A.setup.loader ? Check.partial(Check.run(A.setup, files()), blind) : []).concat(none); } catch (e) { console.error(e); A.findings = none; A.failed = e.message; }
     A.emit('findings');
   }
   const unread = () => A.list.entries().filter((e) => e.file && !e.about && (e.file.url || e.held));
-  A.unread = unread;
-  /** Whether there are files still to be looked into. */
-  A.pending = () => reading || (!stopped && unread().some((e) => !tried.has(mark(e))));
+  /** The mods nobody has looked into, for whatever reason; one without a file for the setup is a finding of its own. */
+  A.blind = () => A.list.entries().filter((e) => !e.about && e.state !== 'none');
+  /** Whether something is still to be looked up or looked into. */
+  A.pending = () => reading || A.list.entries().some((e) => e.state === 'looking') || (!stopped && unread().some((e) => !tried.has(mark(e))));
   A.stopReading = () => { stopped = true; };
   /** Looks into the files nobody has looked into yet; again: also into those that failed. */
   A.read = async function (again) {
@@ -157,6 +160,8 @@
     } finally { reading = false; A.emit('reading', null); judge(); }
   };
   A.stopped = () => stopped;
+  /** Once more: what could not be looked up, then what could not be looked into. */
+  A.again = async function () { stopped = false; tried.clear(); if (A.list.entries().some((e) => e.state === 'failed')) await A.list.setSetup(A.setup); await A.read(true); };
 
   // ---------------------------------------------------------------- files from the user
   const KINDS = [['pack', /\.(mrpack|zip)$/i], ['jar', /\.(jar|litemod)$/i], ['log', /\.(txt|log)$/i]];

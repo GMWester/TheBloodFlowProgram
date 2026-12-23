@@ -12,7 +12,7 @@
  */
 (function (root) {
   'use strict';
-  const C = {}, KEEP = 4 << 20;
+  const C = {}, KEEP = 4 << 20, LINE = 2000;
   // the game, Java and the libraries that come with them: never at fault by themselves
   const COMMON = /^(java|javax|jdk|sun|com\.sun|net\.minecraft|com\.mojang|net\.minecraftforge|net\.neoforged|cpw\.mods|net\.fabricmc\.(loader|api\.EnvType)|org\.quiltmc\.loader|org\.spongepowered|org\.lwjgl|com\.google|org\.apache|io\.netty|it\.unimi|org\.objectweb|com\.llamalad7|org\.slf4j|joptsimple|oshi|org\.joml|kotlin|scala|org\.prismlauncher|org\.multimc|net\.fabricmc\.devlaunchinjector|knot)\./;
   const line = (s) => s.trim().slice(0, 300), base = (p) => p.trim().split(/[\\/]/).pop();
@@ -20,6 +20,7 @@
   C.read = function (input) {
     let text = String(input || '').replace(/\r\n?/g, '\n').replace(/§[0-9a-fk-or]/gi, '');
     if (text.length > KEEP) text = text.slice(0, 200000) + '\n' + text.slice(-KEEP); // the start names the version, the end the crash
+    text = text.split('\n').map((l) => (l.length > LINE ? l.slice(0, LINE) : l)).join('\n'); // no line that says something is longer
     const r = { kind: null, cause: '', game: null, loader: null, java: 0, needsJava: 0, memory: false, mods: [], suspects: [], missing: [], absent: [] };
     const seen = new Set();
     const suspect = (s) => { const k = `${s.id || ''}|${s.file || ''}|${s.config || ''}|${s.class || ''}`; if (!seen.has(k)) { seen.add(k); r.suspects.push(s); } };
@@ -70,7 +71,7 @@
     re = /Could not execute entrypoint stage '[^']*' due to errors, provided by '([^']+)'[^\n]*/g;
     while ((m = re.exec(text))) suspect({ id: m[1], why: 'It fails while it starts', line: line(m[0]), sure: true });
     re = /^-- MOD (\S+) --$/gm;
-    while ((m = re.exec(text))) suspect({ id: m[1], why: 'It fails while it loads', line: line((/Failure message: [^\n]*/.exec(text.slice(m.index)) || m)[0]), sure: true });
+    while ((m = re.exec(text))) suspect({ id: m[1], why: 'It fails while it loads', line: line((/Failure message: [^\n]*/.exec(text.substr(m.index, 20000)) || m)[0]), sure: true });
     re = /^[^\n]*\(([\w-]+)\) (?:encountered an error (?:during|while|processing)|has failed to load|has class loading errors|is missing a feature)[^\n]*/gm;
     while ((m = re.exec(text))) suspect({ id: m[1], why: 'It fails while it loads', line: line(m[0]), sure: true });
     re = /^[^\n]*(?:Mixin apply (?:for mod \S+ )?failed|Mixin \[[^\]]+\][^\n]*FAILED)[^\n]*/gm;
@@ -98,7 +99,7 @@
     if (blocks.length) { let i = head ? 0 : blocks.length - 1; if (head) { while (blocks[i + 1] && blocks[i + 1].caused) i++; } chain = [blocks[i]]; while (blocks[i].caused && i > 0) chain.push(blocks[--i]); }
     if (chain.length) r.cause = line(chain[0].head);
     for (const b of chain) for (const l of b.at) {
-      const f = /^\s+at (?:[\w.-]+\/(?:[\w-]+@[^/]*\/)?|\w+\/\/|\/+)*([\w.$<>-]+)\(/.exec(l);
+      const f = /^\s+at (?:[\w.-]+\/(?:[\w-]+@[^/]*\/)?|\/)*([\w.$<>-]+)\(/.exec(l);
       if (!f) continue;
       const where = f[1], mix = /\$[a-z]{3}\d{3}\$([a-z][\w-]*)\$/.exec(where), jar = /~?\[([^\]%]+?\.jar)(?:%[^\]]*)?(?::[^\]]*)?\]/.exec(l), old = /~\[([a-z][\w-]*):[^\]]+\]/.exec(l);
       if (mix) { suspect({ id: mix[1], why: 'Its change to the game is where it stopped', line: line(l), sure: false }); continue; }
