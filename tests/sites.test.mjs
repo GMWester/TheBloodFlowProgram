@@ -69,6 +69,14 @@ test('the same name by somebody else stays a mod of its own', async () => {
   assert.equal(r.items.filter((p) => p.name === 'Sodium').length, 2);
 });
 
+test('when two entries are one mod', () => {
+  const p = (site, id, name, more) => ({ site, id, name, slug: id, author: '', source: '', ...more });
+  const yes = [[p('modrinth', 'a', 'Entity Culling'), p('curseforge', '9', 'EntityCulling', { slug: 'a' })], [p('modrinth', 'a', 'X', { author: 'Tr7zw' }), p('curseforge', '9', 'x', { author: 'tr7zw' })], [p('modrinth', 'a', 'X', { source: 'https://github.com/A/x.git' }), p('curseforge', '9', 'X', { source: 'http://www.github.com/a/X/' })], [p('modrinth', 'a', 'Old Name'), p('modrinth', 'a', 'New Name')]];
+  const no = [[p('modrinth', 'a', 'X'), p('curseforge', '9', 'X')], [p('modrinth', 'a', 'X', { author: 'me' }), p('curseforge', '9', 'Y', { author: 'me', slug: 'a' })], [p('modrinth', 'a', 'X', { author: 'me' }), p('modrinth', 'b', 'X', { author: 'me' })]];
+  for (const [a, b] of yes) assert.equal(Sites.same(a, b), true, `${a.name} and ${b.name}`);
+  for (const [a, b] of no) assert.equal(Sites.same(a, b), false, `${a.name} and ${b.name}`);
+});
+
 test('with words, the mod of that name comes before a more popular one that only mentions them', async () => {
   const hit = (title, downloads) => ({ ...data('modrinth-search.json').hits[0], project_id: title, slug: title, title, downloads });
   const { sites } = world({ key: '', mr: { '/v2/search': { hits: [hit('Big Pack', 9e9), hit('Lithium Extra', 100), hit('Lithium', 5)], total_hits: 3 } } });
@@ -113,6 +121,11 @@ test('files of a CurseForge project: only for this setup, and only those there a
   const f = files[1];
   assert.deepEqual(f.needs, [{ project: '306612', file: null, kind: 'required' }, { project: '11', file: null, kind: 'optional' }, { project: '12', file: null, kind: 'incompatible' }, { project: '13', file: null, kind: 'inside' }, { project: '14', file: null, kind: 'optional' }, { project: '15', file: null, kind: 'inside' }]);
   assert.deepEqual([f.name, f.size, f.time], ['sodium-fabric-0.6.0+mc1.21.1.jar', 1200000, Date.parse('2024-10-20T10:00:00Z')]);
+});
+
+test('files for another version of the game are left out, whatever the site sends', async () => {
+  const other = { data: [{ ...data('curseforge-files.json').data[0], gameVersions: ['1.20.1', 'Fabric'] }] };
+  assert.deepEqual(await world({ cf: { '/v1/mods/1/files': other } }).sites.curseforge.files('1', FABRIC), []);
 });
 
 test('old files on CurseForge name no loader: they are Forge\'s', async () => {
