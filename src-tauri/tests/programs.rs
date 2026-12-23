@@ -2,7 +2,7 @@
 //! is left when they are stopped, when they end, and when BloodFlow is killed.
 #![cfg(not(any(target_os = "android", target_os = "ios")))]
 
-use bloodflow_lib::programs::{self, Ended, Program, Spec};
+use bloodflow_lib::programs::{self, Ended, Program, Running, Spec};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -77,7 +77,7 @@ fn line_with(rx: &mpsc::Receiver<Got>, what: &str) -> String {
     }
 }
 
-fn running(pid: u32) -> bool {
+fn running_now(pid: u32) -> bool {
     if cfg!(windows) {
         let o = Command::new("tasklist").args(["/NH", "/FI", &format!("PID eq {pid}")]).output().unwrap();
         String::from_utf8_lossy(&o.stdout).contains(&pid.to_string())
@@ -91,8 +91,8 @@ fn running(pid: u32) -> bool {
 
 fn gone_within(pids: &[u32], seconds: u64) {
     let until = Instant::now() + Duration::from_secs(seconds);
-    while pids.iter().any(|p| running(*p)) {
-        assert!(Instant::now() < until, "still running: {:?}", pids.iter().filter(|p| running(**p)).collect::<Vec<_>>());
+    while pids.iter().any(|p| running_now(*p)) {
+        assert!(Instant::now() < until, "still running: {:?}", pids.iter().filter(|p| running_now(**p)).collect::<Vec<_>>());
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -141,7 +141,7 @@ fn stop_ends_what_it_started_too() {
     let d = folder("a");
     let (p, rx) = start(&two_programs(&d));
     let both = pids(&line_with(&rx, "pids"));
-    assert!(both.iter().all(|p| running(*p)));
+    assert!(both.iter().all(|p| running_now(*p)));
     p.stop();
     let (_, end) = all(&rx, 8);
     assert!(end.stopped);
@@ -160,6 +160,39 @@ fn it_ends_when_it_ends_even_if_something_it_started_goes_on() {
     if let Some(both) = unix {
         gone_within(&both, 3);
     }
+}
+
+#[test]
+fn a_window_takes_only_its_own_programs_with_it() {
+    let d = folder("a");
+    let running = Arc::new(Running::default());
+    let (tx, rx) = mpsc::channel();
+    let begin = |window: &str| {
+        let (lines, end) = (tx.clone(), tx.clone());
+        running
+            .start(guard(), &two_programs(&d), window, move |run, l| lines.send((run, l.join("\n"))).unwrap_or(()), move |run, e| end.send((run, format!("end {}", e.stopped))).unwrap_or(()))
+            .unwrap()
+    };
+    let (a, b, c) = (begin("main"), begin("window-2"), begin("main"));
+    assert!(a != b && b != c && a != c);
+    let mut both = std::collections::HashMap::new();
+    while both.len() < 3 {
+        let (run, l) = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+        both.insert(run, pids(l.trim()));
+    }
+    running.stop_window("main");
+    let mut ended = vec![rx.recv_timeout(Duration::from_secs(8)).unwrap(), rx.recv_timeout(Duration::from_secs(8)).unwrap()];
+    ended.sort();
+    let mut want = vec![(a, "end true".to_string()), (c, "end true".to_string())];
+    want.sort();
+    assert_eq!(ended, want);
+    gone_within(&both[&a], 3);
+    gone_within(&both[&c], 3);
+    assert!(both[&b].iter().all(|p| running_now(*p)), "the other window's goes on");
+    assert!(running.get(a).is_none() && running.get(b).is_some());
+    running.get(b).unwrap().stop();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(8)).unwrap(), (b, "end true".to_string()));
+    assert!(running.get(b).is_none());
 }
 
 /// Not a test of its own: `everything_ends_when_bloodflow_is_killed` starts this as a stand-in for BloodFlow.
@@ -184,7 +217,7 @@ fn everything_ends_when_bloodflow_is_killed() {
     let mut out = BufReader::new(app.stdout.take().unwrap()).lines();
     let line = out.by_ref().map_while(Result::ok).find(|l| l.contains("pids")).expect("the program runs");
     let both = pids(line.split("pids").nth(1).unwrap());
-    assert!(both.iter().all(|p| running(*p)));
+    assert!(both.iter().all(|p| running_now(*p)));
     app.kill().unwrap(); // hard, as when it crashes
     app.wait().unwrap();
     gone_within(&both, 6);

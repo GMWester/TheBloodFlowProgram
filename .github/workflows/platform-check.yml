@@ -96,6 +96,8 @@ jobs:
       - run: npm ci
       - name: Tests (programs for modules end with the app)
         run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Mojang's real Java 21 on this system
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib the_real_java -- --ignored --nocapture
       - name: Build app bundle
         run: npx tauri build --bundles app --ci -c '{"bundle":{"createUpdaterArtifacts":false}}'
       - name: Info.plist document types
@@ -124,6 +126,8 @@ jobs:
           cd src-tauri
           cargo build
           cargo test
+      - name: Mojang's real Java 21 on this system
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib the_real_java -- --ignored --nocapture
       - name: Build the installer (install mode page, hooks)
         shell: bash
         run: npx tauri build --bundles nsis --ci -c '{"bundle":{"createUpdaterArtifacts":false}}'

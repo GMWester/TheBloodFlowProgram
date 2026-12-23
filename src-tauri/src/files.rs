@@ -7,8 +7,9 @@
 
 use crate::{modules, AppState};
 use serde::Serialize;
+use sha1::{Digest, Sha1};
 use std::collections::HashMap;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Runtime, State};
 
@@ -152,7 +153,19 @@ fn build_request(
     Ok(req)
 }
 
-/// Download a URL straight into a module file. Emits `module-file-progress`.
+/// A module's download besides its address and target.
+#[derive(Default)]
+struct Ask {
+    method: Option<String>,
+    body: Option<String>,
+    headers: HashMap<String, String>,
+    resume: bool,
+    /// What the whole file must add up to (hexadecimal).
+    sha1: Option<String>,
+}
+
+/// Download a URL straight into a module file. Emits `module-file-progress`. With `sha1` a file that adds
+/// up to something else is an error and does not stay.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn module_file_download<R: Runtime>(
@@ -165,18 +178,27 @@ pub async fn module_file_download<R: Runtime>(
     body: Option<String>,
     headers: Option<HashMap<String, String>>,
     resume: Option<bool>,
+    sha1: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    check_url(&url)?;
     let target = file_path(&state, &id, &name)?;
+    let key = format!("{id}/{name}");
+    cancelled().lock().map(|mut c| c.remove(&key)).ok();
+    let ask = Ask { method, body, headers: headers.unwrap_or_default(), resume: resume.unwrap_or(false), sha1 };
+    let tell = |received, total| drop(app.emit("module-file-progress", FileProgress { id: &id, name: &name, received, total }));
+    let stop = || cancelled().lock().map(|mut c| c.remove(&key)).unwrap_or(false);
+    let (status, received) = download(&target, &url, ask, tell, stop).await?;
+    Ok(serde_json::json!({ "status": status, "bytes": received }))
+}
+
+/// Downloads into `target` through a `.part` file next to it: the answer's status and the size.
+async fn download(target: &Path, url: &str, ask: Ask, progress: impl Fn(u64, Option<u64>), cancelled: impl Fn() -> bool) -> Result<(u16, u64), String> {
+    check_url(url)?;
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let key = format!("{id}/{name}");
-    cancelled().lock().map(|mut c| c.remove(&key)).ok();
     let part = target.with_extension("part");
     // resume: continue a .part left by an interrupted download (servers that answer ranges)
-    let resume = resume.unwrap_or(false);
-    let mut headers = headers.unwrap_or_default();
+    let Ask { method, body, mut headers, resume, sha1 } = ask;
     let have = if resume { std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0) } else { 0 };
     // the caller's own single range ("bytes=a-b" or "bytes=a-") moves on by what is there
     let asked = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("range")).map(|(k, v)| (k.clone(), v.clone()));
@@ -198,7 +220,7 @@ pub async fn module_file_download<R: Runtime>(
         }
     };
     let client = modules::http_client()?;
-    let mut resp = build_request(&client, &url, method.as_deref(), body, Some(headers))?
+    let mut resp = build_request(&client, url, method.as_deref(), body, Some(headers))?
         .send()
         .await
         .map_err(|e| format!("Cannot reach {url}: {e}"))?;
@@ -215,10 +237,15 @@ pub async fn module_file_download<R: Runtime>(
         std::fs::File::create(&part).map_err(|e| e.to_string())?
     };
     let mut received: u64 = if appending { have } else { 0 };
+    let mut sum = sha1.is_some().then(Sha1::new);
+    if let (Some(s), true) = (&mut sum, appending) {
+        let mut there = std::fs::File::open(&part).map_err(|e| e.to_string())?.take(have);
+        std::io::copy(&mut there, &mut HashWriter(s)).map_err(|e| e.to_string())?;
+    }
     let mut last_emit: u64 = 0;
-    let _ = app.emit("module-file-progress", FileProgress { id: &id, name: &name, received, total });
+    progress(received, total);
     loop {
-        if cancelled().lock().map(|mut c| c.remove(&key)).unwrap_or(false) {
+        if cancelled() {
             drop(file);
             let _ = std::fs::remove_file(&part);
             return Err("Download cancelled".into());
@@ -241,16 +268,42 @@ pub async fn module_file_download<R: Runtime>(
             return Err("Download is larger than 4 GB".into());
         }
         file.write_all(&chunk).map_err(|e| e.to_string())?;
+        if let Some(s) = &mut sum {
+            s.update(&chunk);
+        }
         if received - last_emit > 256 * 1024 {
             last_emit = received;
-            let _ = app.emit("module-file-progress", FileProgress { id: &id, name: &name, received, total });
+            progress(received, total);
         }
     }
     file.flush().map_err(|e| e.to_string())?;
     drop(file);
-    std::fs::rename(&part, &target).map_err(|e| e.to_string())?;
-    let _ = app.emit("module-file-progress", FileProgress { id: &id, name: &name, received, total: Some(received) });
-    Ok(serde_json::json!({ "status": status, "bytes": received }))
+    // (an answer that says "not found" is not the file: its status says what happened, as without a sum)
+    if let (Some(s), Some(want), 200..=299) = (sum, &sha1, status) {
+        if !want.eq_ignore_ascii_case(&hex(&s.finalize())) {
+            let _ = std::fs::remove_file(&part);
+            return Err(format!("{} arrived damaged", target.file_name().unwrap_or_default().to_string_lossy()));
+        }
+    }
+    std::fs::rename(&part, target).map_err(|e| e.to_string())?;
+    progress(received, Some(received));
+    Ok((status, received))
+}
+
+struct HashWriter<'a>(&'a mut Sha1);
+
+impl Write for HashWriter<'_> {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.update(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+pub fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 fn cancelled() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
@@ -345,6 +398,26 @@ pub fn module_file_remove(state: State<'_, AppState>, id: String, name: String) 
     }
 }
 
+/// Move a file or folder inside the module's folder. A file takes the place of another one.
+#[tauri::command]
+pub fn module_file_move(state: State<'_, AppState>, id: String, from: String, to: String) -> Result<(), String> {
+    move_file(&state, &id, &from, &to)
+}
+
+fn move_file(state: &AppState, id: &str, from: &str, to: &str) -> Result<(), String> {
+    let (a, b) = (file_path(state, id, from)?, file_path(state, id, to)?);
+    if !a.exists() {
+        return Err(format!("There is no {from}"));
+    }
+    if b.is_dir() {
+        return Err(format!("{to} is there already"));
+    }
+    if let Some(parent) = b.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(&a, &b).map_err(|e| format!("{from} cannot be moved: {e}"))
+}
+
 #[tauri::command]
 pub fn module_file_usage(state: State<'_, AppState>, id: String) -> Result<u64, String> {
     if !modules::valid_id(&id) {
@@ -390,6 +463,69 @@ pub async fn module_http(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::testing::{go, state, web};
+
+    fn folder() -> PathBuf {
+        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let d = std::env::temp_dir().join(format!("bloodflow-files-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_download_is_checked() {
+        let body = vec![5u8; 100_000];
+        let sum = hex(&Sha1::digest(&body));
+        let w = web(|_| HashMap::from([("/mod.jar".to_string(), body.clone())]));
+        let d = folder();
+        let (to, part) = (d.join("mod.jar"), d.join("mod.part"));
+        let get = |sha1: &str, resume: bool, path: &str| {
+            let ask = Ask { sha1: Some(sha1.into()), resume, ..Ask::default() };
+            go(download(&to, &format!("{}{path}", w.at), ask, |_, _| {}, || false))
+        };
+        let nothing_left = || std::fs::read_dir(&d).unwrap().count() == 0;
+        let e = get(&"0".repeat(40), false, "/mod.jar").unwrap_err();
+        assert_eq!(e, "mod.jar arrived damaged");
+        assert!(nothing_left(), "neither the file nor a part of it stays");
+        assert_eq!(get(&sum.to_uppercase(), false, "/mod.jar"), Ok((200, 100_000)));
+        assert_eq!(std::fs::read(&to).unwrap(), body);
+        // continued: the part that was there counts, too
+        std::fs::remove_file(&to).unwrap();
+        std::fs::write(&part, &body[..40_000]).unwrap();
+        assert_eq!(get(&sum, true, "/mod.jar"), Ok((200, 100_000)));
+        assert_eq!(std::fs::read(&to).unwrap(), body);
+        std::fs::remove_file(&to).unwrap();
+        std::fs::write(&part, vec![6u8; 40_000]).unwrap();
+        assert!(get(&sum, true, "/mod.jar").is_err(), "a part of something else");
+        assert!(nothing_left());
+        assert_eq!(get(&sum, false, "/no.jar").map(|r| r.0), Ok(404), "what is not there says so itself");
+    }
+
+    #[test]
+    fn files_move_inside_the_modules_folder() {
+        let d = folder();
+        let s = state(&d);
+        let at = |n: &str| d.join("module-files/bloodtest").join(n);
+        let put = |n: &str, t: &str| {
+            std::fs::create_dir_all(at(n).parent().unwrap()).unwrap();
+            std::fs::write(at(n), t).unwrap();
+        };
+        put("a/one.jar", "1");
+        put("two.jar", "2");
+        assert_eq!(move_file(&s, "bloodtest", "a/one.jar", "off/new/one.jar"), Ok(()));
+        assert!(!at("a/one.jar").exists() && at("off/new/one.jar").exists());
+        assert_eq!(move_file(&s, "bloodtest", "two.jar", "off/new/one.jar"), Ok(()), "over a file");
+        assert_eq!(std::fs::read(at("off/new/one.jar")).unwrap(), b"2");
+        assert_eq!(move_file(&s, "bloodtest", "off", "on"), Ok(()), "a whole folder");
+        assert!(at("on/new/one.jar").exists());
+        assert_eq!(move_file(&s, "bloodtest", "gone.jar", "x"), Err("There is no gone.jar".into()));
+        assert!(move_file(&s, "bloodtest", "on", "a").unwrap_err().contains("already"));
+        for (from, to) in [("../../settings.json", "x"), ("on", "../other/on"), ("on", "")] {
+            assert!(move_file(&s, "bloodtest", from, to).is_err(), "{from} -> {to}");
+        }
+    }
+
     #[test]
     fn number_lists() {
         assert_eq!(super::number_list(b"[137,80, 78,71]"), Some(vec![137, 80, 78, 71]));

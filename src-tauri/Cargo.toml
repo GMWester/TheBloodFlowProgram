@@ -30,9 +30,14 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 resvg = { version = "0.45", default-features = false }
 png = "0.17"
 log = "0.4"
-futures-util = { version = "0.3", default-features = false }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+# Downloads whose SHA-1 is known (Java, mods)
+sha1 = "0.11"
 # Checks downloaded updates against the updater key (same as tauri-plugin-updater)
 minisign-verify = "0.3"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "net", "time"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 # File open/save dialogs (Android uses its own document picker in plugins/native).
@@ -68,7 +73,7 @@ mslnk = "0.1"
 ico = "0.4"
 # Per-user file type registration, screenshots, system image codecs (WIC)
 winreg = "0.56"
-windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security", "Win32_System_SystemInformation"] }
 windows = { version = "0.62", features = ["Win32_Graphics_Imaging", "Win32_System_Com", "Win32_Foundation"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

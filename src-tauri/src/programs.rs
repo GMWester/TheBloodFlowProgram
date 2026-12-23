@@ -9,11 +9,11 @@
 //!
 //! What a program prints is handed over in batches of lines.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -65,6 +65,51 @@ impl Program {
         #[cfg(windows)]
         self.job.end();
         *lock(&self.stdin) = None;
+    }
+}
+
+/// The programs that run, by number, each with the window it belongs to.
+#[derive(Default)]
+pub struct Running {
+    all: Mutex<HashMap<u32, (String, Arc<Program>)>>,
+    last: AtomicU32,
+}
+
+impl Running {
+    /// Starts one for a window (see `start`); `lines` and `ended` get its number, too.
+    pub fn start(
+        self: &Arc<Self>,
+        guard: &Path,
+        spec: &Spec,
+        window: &str,
+        lines: impl Fn(u32, Vec<String>) + Send + 'static,
+        ended: impl FnOnce(u32, Ended) + Send + 'static,
+    ) -> Result<u32, String> {
+        let run = self.last.fetch_add(1, Ordering::Relaxed) + 1;
+        let me = self.clone();
+        // (locked until it is in the list, so that an end that comes at once finds it there)
+        let mut all = lock(&self.all);
+        let program = start(
+            guard,
+            spec,
+            move |l| lines(run, l),
+            move |e| {
+                lock(&me.all).remove(&run);
+                ended(run, e);
+            },
+        )?;
+        all.insert(run, (window.to_string(), program));
+        Ok(run)
+    }
+
+    pub fn get(&self, run: u32) -> Option<Arc<Program>> {
+        lock(&self.all).get(&run).map(|(_, p)| p.clone())
+    }
+
+    /// Ends every program of a window (it closed, or its page starts anew).
+    pub fn stop_window(&self, window: &str) {
+        let of: Vec<_> = lock(&self.all).values().filter(|(w, _)| w == window).map(|(_, p)| p.clone()).collect();
+        of.iter().for_each(|p| p.stop());
     }
 }
 

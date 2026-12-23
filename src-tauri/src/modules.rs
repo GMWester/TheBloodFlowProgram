@@ -367,6 +367,18 @@ pub fn installed_manifest(state: &AppState, id: &str) -> Result<Manifest, String
     read_manifest(&state.paths.module_dir(id))
 }
 
+/// Where the installed copy of a module came from (its archive's address, a file or a folder); empty when
+/// it does not say.
+#[cfg_attr(mobile, allow(dead_code))]
+pub fn installed_source(state: &AppState, id: &str) -> String {
+    if !valid_id(id) {
+        return String::new();
+    }
+    let info: Value =
+        std::fs::read(state.paths.module_dir(id).join(INSTALL_INFO_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    info.get("source").and_then(Value::as_str).unwrap_or("").to_string()
+}
+
 fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -743,6 +755,8 @@ pub fn module_uninstall<R: Runtime>(
         std::fs::remove_dir_all(&dir).map_err(|e| format!("Cannot remove {}: {e}", dir.display()))?;
     }
     crate::icons::clear_cache(&state.paths, &id);
+    #[cfg(desktop)]
+    crate::java::forget(&state.paths.root, &id);
     crate::filetypes::refresh(&app);
     crate::menus::refresh(&app);
     if purge_data {

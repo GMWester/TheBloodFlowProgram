@@ -56,6 +56,8 @@ pub fn closed<R: Runtime>(app: &AppHandle<R>, label: &str) {
             m.remove(label);
         }
     }
+    #[cfg(desktop)]
+    crate::java::window_closed(app, label);
 }
 
 /// The window files from outside go to now (a window not heard from yet counts as busy, except main).

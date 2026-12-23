@@ -12,6 +12,8 @@ mod drop;
 mod files;
 mod filetypes;
 mod icons;
+#[cfg_attr(mobile, path = "java_mobile.rs")]
+mod java;
 mod launch;
 mod media;
 mod menus;
@@ -22,9 +24,13 @@ mod paths;
 #[doc(hidden)] // public for tests/programs.rs
 pub mod programs;
 mod protocol;
+#[cfg(desktop)]
+mod runtimes;
 mod settings;
 mod shortcuts;
 mod stream;
+#[cfg(test)]
+mod testing;
 mod update;
 mod widgets;
 mod windows;
@@ -422,6 +428,8 @@ pub fn run() {
             app.manage(update::UpdateState::default());
             app.manage(docs::DocStore::default());
             app.manage(windows::WindowsState::default());
+            #[cfg(desktop)]
+            app.manage(java::JavaState::default());
             // before any document is shared: their stream URLs point at it (Linux)
             stream::start(app.handle());
             docs::clear_uploads(app.handle());
@@ -509,8 +517,20 @@ pub fn run() {
             files::module_file_write,
             files::module_file_list,
             files::module_file_remove,
+            files::module_file_move,
             files::module_file_usage,
             files::module_http,
+            java::java_status,
+            java::java_install,
+            java::java_installed,
+            java::java_remove,
+            java::java_allowed,
+            java::java_allow,
+            java::java_allowed_modules,
+            java::java_run,
+            java::java_write,
+            java::java_stop,
+            java::java_stop_window,
             appicon::app_icon_support,
             appicon::app_icon_set,
             docs::doc_pick,
