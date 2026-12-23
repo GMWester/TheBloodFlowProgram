@@ -31,12 +31,14 @@
     return s;
   };
   U.fill = function (node, ...kids) { node.textContent = ''; put(node, kids); return node; };
-  /** Puts other lines into a list; the button that had the focus (data-k) gets it again. */
+  /** Puts other lines into a list; the button that had the focus (data-k) gets it again, or the one now in its place. */
   U.rows = function (node, rows) {
-    const a = doc.activeElement, k = a && node.contains(a) && a.getAttribute('data-k'), top = node.scrollTop;
+    const keys = () => Array.from(node.querySelectorAll('[data-k]')), a = doc.activeElement, at = a && node.contains(a) ? keys().indexOf(a) : -1, k = at >= 0 && a.getAttribute('data-k'), top = node.scrollTop;
     U.fill(node, rows);
     node.scrollTop = top;
-    if (k) { const again = Array.from(node.querySelectorAll('[data-k]')).find((x) => x.getAttribute('data-k') === k); if (again) again.focus({ preventScroll: true }); }
+    if (at < 0) return;
+    const now = keys(), next = now.find((x) => x.getAttribute('data-k') === k) || now[Math.min(at, now.length - 1)];
+    if (next) next.focus({ preventScroll: true });
   };
 
   U.num = (n) => (n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'K' : String(n)).replace('.0', '');

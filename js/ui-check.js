@@ -17,7 +17,7 @@
   const LABEL = { other: 'Look for a file that fits', version: 'Take a version that fits', build: 'Take a build that fits' };
   function buttons(f) {
     const id = code(f), fix = f.fix, out = [], bad = failed.get(id);
-    if (doing.has(id)) return el('div', { class: 'actions' }, el('button', { type: 'button', class: 'bf-btn small', disabled: true, text: 'Working…' }));
+    if (doing.has(id)) return el('div', { class: 'actions' }, el('button', { type: 'button', class: 'bf-btn small', 'aria-disabled': 'true', 'data-k': 'f ' + id, text: 'Working…' }));
     if (fix && LABEL[fix.action]) out.push(el('button', { type: 'button', class: 'bf-btn small', 'data-k': 'f ' + id, text: LABEL[fix.action], onclick: () => run(f) }));
     if (fix && fix.action === 'add') out.push(el('button', { type: 'button', class: 'bf-btn small', 'data-k': 'f ' + id, text: `Add ${fix.id}`, onclick: () => run(f) }));
     const first = fix && fix.action === 'remove' ? fix.key : null;

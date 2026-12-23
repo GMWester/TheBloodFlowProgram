@@ -34,16 +34,16 @@
       return e && e.project ? root.UiMods.row(e.project, h.what) : el('li', { class: 'row plain' }, el('div', { class: 't' }, el('div', { class: 'n' }, h.name, ' ', el('span', { class: 'm', text: 'your own file' })), el('div', { class: 'd', text: h.what })));
     }));
     btn.hidden = !r.take.length && !adding;
-    btn.disabled = !!adding;
+    btn.setAttribute('aria-disabled', String(!!adding));
     btn.textContent = adding || `Add ${r.take.length === 1 ? 'it' : `all ${r.take.length}`}`;
-    btn.onclick = () => addAll(r.take.map((x) => x.project));
+    btn.onclick = () => { if (!adding) addAll(r.take.map((x) => x.project)); };
     left.hidden = !r.left.length;
     left.firstElementChild.textContent = `${U.count(r.left.length, 'other')} left out`;
     U.fill(left.lastElementChild, r.left.map((x) => el('li', {}, el('strong', { text: x.project.name }), `: ${x.why}`)));
   }
   async function addAll(projects) {
     let done = 0;
-    const say = () => { adding = $('set-add').textContent = `Adding ${done} of ${projects.length}`; $('set-add').disabled = true; };
+    const say = () => { adding = $('set-add').textContent = `Adding ${done} of ${projects.length}`; $('set-add').setAttribute('aria-disabled', 'true'); };
     say();
     const failed = [];
     await Promise.all(projects.map(async (p) => { const e = await A.list.add(p); if (e.state !== 'ok') failed.push(p.name); done++; say(); }));

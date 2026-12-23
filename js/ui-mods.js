@@ -16,7 +16,7 @@
   const busy = new Set();
   function button(p) {
     const e = inList(p), key = 'p ' + p.site + p.id;
-    if (busy.has(key)) return el('button', { type: 'button', class: 'bf-btn small', disabled: true, 'data-k': key, text: 'Adding…' });
+    if (busy.has(key)) return el('button', { type: 'button', class: 'bf-btn small', 'aria-disabled': 'true', 'data-k': key, text: 'Adding…' });
     if (e) return el('button', { type: 'button', class: 'bf-btn small in', 'data-k': key, 'aria-label': `Remove ${p.name}`, text: 'Remove', onclick: () => { A.list.remove(e.key); } });
     return el('button', { type: 'button', class: 'bf-btn small', 'data-k': key, 'aria-label': `Add ${p.name}`, text: 'Add', onclick: () => add(p) });
   }
