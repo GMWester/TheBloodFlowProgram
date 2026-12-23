@@ -94,6 +94,8 @@ jobs:
           workspaces: './src-tauri -> target'
           key: macos-check
       - run: npm ci
+      - name: Tests (programs for modules end with the app)
+        run: cargo test --manifest-path src-tauri/Cargo.toml
       - name: Build app bundle
         run: npx tauri build --bundles app --ci -c '{"bundle":{"createUpdaterArtifacts":false}}'
       - name: Info.plist document types

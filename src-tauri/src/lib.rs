@@ -18,6 +18,9 @@ mod menus;
 mod mime;
 mod modules;
 mod paths;
+#[cfg(desktop)]
+#[doc(hidden)] // public for tests/programs.rs
+pub mod programs;
 mod protocol;
 mod settings;
 mod shortcuts;
@@ -350,8 +353,13 @@ fn second_launch<R: Runtime>(app: &tauri::AppHandle<R>, argv: Vec<String>, cwd: 
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // `bloodflow --thumbnail <in> <out> <size>`: file manager thumbnails, no window.
     let args: Vec<String> = std::env::args().collect();
+    // BloodFlow as the guard of a program it started (macOS, Linux): that is all it does then.
+    #[cfg(desktop)]
+    if let Some(code) = programs::guard_cli(&args) {
+        std::process::exit(code);
+    }
+    // `bloodflow --thumbnail <in> <out> <size>`: file manager thumbnails, no window.
     if let Some(code) = filetypes::thumbnail_cli(&args) {
         std::process::exit(code);
     }
