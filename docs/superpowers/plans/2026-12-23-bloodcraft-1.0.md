@@ -68,10 +68,11 @@
 
 ### Task 4: Reading a mod
 
-**Files:** Create `lib/fflate.js` (copy of BloodExtractor's), `js/zip.js`, `js/toml.js`, `js/classfile.js`, `js/jar.js`, `tests/jar.test.mjs`, `tests/toml.test.mjs`, `tests/make.mjs` (makes small jars for tests).
+**Files:** Create `lib/fflate.js` (copy of BloodExtractor's), `js/hash.js`, `js/zip.js`, `js/toml.js`, `js/classfile.js`, `js/jar.js`, `tests/jar.test.mjs`, `tests/toml.test.mjs`, `tests/make.mjs` (makes small jars for tests).
 
 **Interfaces — Produces:**
 - `Zip.open({ size, read }) -> Promise<{ entries: [{ path, size, packed, stored, offset, dir }], find(path), read(entry), text(path) }>`: end of the file first, then only what is asked for; ZIP64; `Zip.source(bytes | Blob | { url, size })`; `Zip.make([{ path, data }]) -> Blob` (stored, for files that are packed already).
+- `Hash.sha1(bytes) -> string` and `Hash.sha1Of(source, onProgress) -> Promise<string>` (8 MB at a time; written out, because pages of some web views have no `crypto.subtle`).
 - `TOML.parse(text) -> object`: what `mods.toml` files use; a line it cannot read is skipped, not fatal.
 - `ClassFile.read(bytes) -> { major, name, annotations: [{ type, values }] }`.
 - `Jar.describe(source, name, { deep }) -> Promise<ModFile>`:
@@ -104,9 +105,9 @@
 
 **Interfaces — Consumes:** `Sites`, `Jar`, `Loaders.runs`. **Produces:** `ModList.create({ sites, describe, store }) -> list`;
 `Entry = { key, from: 'modrinth' | 'curseforge' | 'file', project, file, about: ModFile | null, because: key | null, state: 'ok' | 'looking' | 'none' | 'failed', note }`;
-`list.entries()`, `list.add(project)`, `list.addFile(source)`, `list.remove(key)` (also what only it needed), `list.setSetup(setup)`, `list.save()`, `list.restore()`, `list.onChange(fn)`, `list.describeAll({ onProgress, stop })`.
+`list.entries()`, `list.add(project)`, `list.addFile(source)`, `list.remove(key)` (also what only it needed), `list.setSetup(setup)`, `list.save()`, `list.restore()`, `list.onChange(fn)`, `list.describeAll({ onProgress, stop })`, `list.fetch(key) -> Promise<Blob>` (downloaded, and refused when it is not the file the site described).
 
-- [ ] Failing tests: adding brings required projects once, also in circles; removing takes along what nothing else needs; a loose jar whose hash a site knows becomes that project's entry; the same mod id from two sources is one entry; `setSetup` keeps every entry and marks those without a file; an answer that comes after `setSetup` for the old setup is thrown away; `save` and `restore` give the same list, without a key in it. Implement. Tests pass. Commit.
+- [ ] Failing tests: `fetch` refuses a file with another hash; adding brings required projects once, also in circles; removing takes along what nothing else needs; a loose jar whose hash a site knows becomes that project's entry; the same mod id from two sources is one entry; `setSetup` keeps every entry and marks those without a file; an answer that comes after `setSetup` for the old setup is thrown away; `save` and `restore` give the same list, without a key in it. Implement. Tests pass. Commit.
 
 ### Task 7: The check
 
