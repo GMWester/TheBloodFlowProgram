@@ -5,9 +5,9 @@ isolation needed), so it runs in every BloodFlow web view, Android's included. B
 contains it, and BloodReEncoder bundles these files as `lib/ffmpeg/`.
 
 - `ffmpeg-core.js`: ES module (Emscripten, `MODULARIZE`, `callMain`, `FS`), `ffmpeg-core.d.ts` its types
-- `ffmpeg-core.wasm.gz`: the WebAssembly, gzipped (sha256 `2279453245f0e4f4ab8c91f767e1079d9bdefc9b3268bcdba9dc2dfbfd98fa41`)
+- `ffmpeg-core.wasm.gz`: the WebAssembly, gzipped (sha256 `91f4db5850031e99812d9a33565ca22874353ce39a6e809064ef0aa2719972af`)
 
-Built by run 50231581178 of the bloodconvert-sync workflow (https://github.com/GMWester/TheBloodFlowProgram/actions/runs/50231581178)
+Built by run 51206251774 of the bloodconvert-sync workflow (https://github.com/GMWester/TheBloodFlowProgram/actions/runs/51206251774)
 from p2r3/convert's FFmpeg recipe with BloodFlow's changes (`tools/bloodconvert/` on `main`:
 FFmpeg n5.1.9, no threads, x264, libvpx, libaom, dav1d, libwebp, LAME, Opus, Vorbis, Theora,
 Speex, iLBC, codec2, GSM, zlib; x265 and the AMR encoders left out). Licence: GPL-2.0-or-later
