@@ -250,10 +250,26 @@ pub fn remove(root: &Path, major: u32) -> Result<(), String> {
     let dir = folder(root).join(major.to_string());
     // first what says that it is complete: if something else then stays, it does not count as ready
     let _ = std::fs::remove_file(dir.join(INFO));
-    match std::fs::remove_dir_all(dir) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Java {major} cannot be removed (is a program still using it?): {e}")),
-        _ => Ok(()),
+    clear(&dir).map_err(|e| format!("Java {major} cannot be removed (is a program still using it?): {e}"))
+}
+
+/// Tries something for up to 3 seconds: on Windows a virus scanner may hold new files for a moment.
+fn patiently<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    for _ in 0..20 {
+        if let Ok(x) = f() {
+            return Ok(x);
+        }
+        std::thread::sleep(Duration::from_millis(150));
     }
+    f()
+}
+
+/// Removes a folder with everything in it, if it is there.
+fn clear(dir: &Path) -> std::io::Result<()> {
+    patiently(|| match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    })
 }
 
 pub async fn status(root: &Path, source: &Source, major: u32) -> Status {
@@ -304,7 +320,7 @@ pub async fn install(root: &Path, source: &Source, major: u32, progress: impl Fn
     let all = folder(root);
     // what an earlier try left behind when BloodFlow was ended in the middle
     for old in std::fs::read_dir(&all).into_iter().flatten().flatten().filter(|d| d.file_name().to_string_lossy().starts_with('.')) {
-        let _ = std::fs::remove_dir_all(old.path());
+        let _ = clear(&old.path());
     }
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
     let part = all.join(format!(".{major}-{nanos}"));
@@ -312,26 +328,13 @@ pub async fn install(root: &Path, source: &Source, major: u32, progress: impl Fn
         let i = Installed { major, version: runtime.version, bytes: plan.bytes, java };
         std::fs::write(part.join(INFO), serde_json::to_vec_pretty(&i).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         remove(root, major)?;
-        put_in_place(&part, &all.join(major.to_string()))
+        patiently(|| std::fs::rename(&part, all.join(major.to_string()))).map_err(|e| format!("Java cannot be put in place: {e}"))
     });
     if let Err(e) = done {
-        let _ = std::fs::remove_dir_all(&part);
+        let _ = clear(&part);
         return Err(e);
     }
     Ok(status(root, source, major).await)
-}
-
-/// A new folder gets its final name; a virus scanner may still hold a file in it for a moment.
-fn put_in_place(from: &Path, to: &Path) -> Result<(), String> {
-    let mut last = String::new();
-    for _ in 0..20 {
-        match std::fs::rename(from, to) {
-            Ok(()) => return Ok(()),
-            Err(e) => last = e.to_string(),
-        }
-        std::thread::sleep(Duration::from_millis(150));
-    }
-    Err(format!("Java cannot be put in place: {last}"))
 }
 
 type Tell<'a> = &'a (dyn Fn(u64, u64) + Send + Sync);
