@@ -47,6 +47,30 @@ the server saves.
 The first task of the plan measures A and B on real servers. If A is not at least ten times faster to a first picture of
 4,000 × 4,000 blocks, the plan goes back to this table.
 
+### Result of the trial (2026-12-23, 4 cores, seed 8675309)
+
+A it is: about a thousand times faster, and ready before the server has finished starting.
+
+| Setup | Level there after | 4,096 × 4,096, a point every 16 | The same by B | Biome the same as in the finished land | Ground off by (middle / 9 of 10) |
+|---|---|---|---|---|---|
+| 26.4.1 vanilla | 8.8 s | 1.0 s | about 30 min (37 chunks/s) | 6,391 of 6,400 | 3 / 9 |
+| 1.21.1 vanilla | 7.2 s | 1.0 s | about 32 min (33 chunks/s) | 18,492 of 18,496 | 3 / 11 |
+| 1.21.1 Fabric, Terralith, Tectonic | 12.2 s | 2.9 s | about 95 min (11 chunks/s) | 6,510 of 6,512 | 2 / 12 |
+| 1.21.1 NeoForge, Biomes O' Plenty | 14.8 s | 1.3 s | about 80 min (13 chunks/s) | 6,398 of 6,400 | 2 / 7 |
+| 1.20.1 Forge, Biomes O' Plenty | works | works | | not compared | |
+| 1.16.5 vanilla | 7.4 s | 12.5 s | about 28 min (37 chunks/s) | names not read yet | 1 / 6 |
+
+What it changed in the design:
+
+- **Heights:** the game's own height function costs 3 to 18 ms a call, too slow for a map. From 1.18 on every climate
+  sample already holds the depth below the surface, which gives biome and height at once (0.05 to 0.1 ms). A coarse grid of
+  exact values corrects it (off by 0 to 2 then). Before 1.18 heights come from the game's function on a coarser grid, after
+  the biomes.
+- **Names:** more forms than thought: 26.3 and 26.4 changed the generator again. `getUncachedNoiseBiome` (1.15 to 26.3),
+  `getUncachedBiome` (26.4) and `getFirstFreeHeight` (all) cover most of it.
+- **The land comes from the running game, not from its saved files:** 26.4 also changed how chunks are saved.
+- The server is found through its own thread, which works for every loader without changing the game.
+
 ## BloodFlow 1.3: Java for modules
 
 **Permission.** A module lists `java` in its manifest. The Library shows it as "Can run programs (Java) on this computer,
