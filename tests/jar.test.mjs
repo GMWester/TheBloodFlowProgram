@@ -113,6 +113,17 @@ test('without looking deep only the descriptions are read, not every class', asy
   assert.ok(src.reads <= 6 && src.bytes < 2e5, `${src.reads} reads, ${src.bytes} bytes`);
 });
 
+test('not looking deep, the main class of an old mod is still found by its name', async () => {
+  const files = { 'big.bin': new Uint8Array(crypto.randomBytes(1e6)), 'mcmod.info': [{ modid: 'biomesoplenty', name: "Biomes O' Plenty", version: '7.0.1' }], 'biomesoplenty/core/BiomesOPlenty.class': classFile({ name: 'biomesoplenty/core/BiomesOPlenty', annotations: [{ type: 'net/minecraftforge/fml/common/Mod', values: { modid: 'biomesoplenty', version: '7.0.1.2445' } }] }) };
+  for (let i = 0; i < 300; i++) files[`biomesoplenty/a/C${i}.class`] = classFile({ name: `C${i}` });
+  const src = counted(jar(files)), f = await Jar.describe(src, 'bop.jar', { deep: false });
+  assert.deepEqual([f.mods[0].version, f.shallow], ['7.0.1.2445', false]);
+  assert.ok(src.bytes < 3e5, `${src.bytes} bytes`);
+  delete files['biomesoplenty/core/BiomesOPlenty.class'];
+  const g = await Jar.describe(counted(jar(files)), 'bop.jar', { deep: false });
+  assert.deepEqual([g.mods[0].version, g.shallow], ['7.0.1', true]);
+});
+
 test('the other kinds of the old days', async () => {
   assert.deepEqual((await of({ 'litemod.json': { name: 'VoxelMap', version: '1.9', mcversion: '1.12.2' } }, 'v.litemod')).mods.map((m) => [m.id, m.loader, m.side]), [['voxelmap', 'liteloader', 'client']]);
   assert.deepEqual((await of({ 'riftmod.json': { id: 'halflogs', name: 'HalfLogs' } })).mods.map((m) => [m.id, m.loader]), [['halflogs', 'rift']]);
@@ -134,6 +145,8 @@ test('what is no mod: a library, a resource pack, a damaged file', async () => {
   assert.deepEqual([pack.kind, /resource pack/.test(pack.why)], ['other', true]);
   const cut = jar({ 'a.txt': 'x'.repeat(9999) }), bad = await Jar.describe(Zip.source(cut.slice(0, 50)), 'cut.jar');
   assert.deepEqual([bad.kind, bad.name, /zip|cut/.test(bad.why)], ['broken', 'cut.jar', true]);
+  const wrap = await of({ 'META-INF/jarjar/metadata.json': { jars: [{ path: 'META-INF/jarjar/a.jar' }] }, 'META-INF/jarjar/a.jar': jar({ 'x/A.class': classFile() }) }, 'kotlinforforge-5.12.0-all.jar');
+  assert.equal(wrap.kind, 'library', 'a file that only holds others');
 });
 
 test('the Java a mod needs is that of its own classes, not of a library packed with it', async () => {

@@ -7,7 +7,7 @@
  *     deep (on unless false): look into the classes of old Forge mods, which say only there what they need
  *   ModFile = { name, size, kind: 'mod' | 'library' | 'other' | 'broken', why, loaders, java, mods, inside: [ModFile],
  *               language, languageSpec (what a Forge mod is written for), brings (a language itself),
- *               core (an old core mod), mixins: [names], packages: [as short as can be] }
+ *               core (an old core mod), shallow (what it needs and its exact version are not known), mixins: [names], packages: [as short as can be] }
  *   Mod  = { id, name, version, loader, side: 'both' | 'client' | 'server', needs: [Need], breaks: [Need], provides: [{ id, version }],
  *            old (Forge only: what Forge up to 1.12.2 reads, or from 1.13 on) }
  *   Need = { id, spec, style: 'fabric' | 'maven', optional, side } or, in breaks, { id, spec, style, soft, reason }
@@ -118,10 +118,9 @@
   }
   const infoList = (j) => list(Array.isArray(j) ? j : j && (j.modList || j.modlist) ? j.modList || j.modlist : j).filter((m) => m && m.modid);
 
-  async function oldForge(z) {
+  async function oldForge(z, classes) {
     const found = [], text = new TextDecoder('latin1');
-    for (const e of z.entries) {
-      if (e.dir || !e.path.endsWith('.class') || e.path.startsWith('META-INF/')) continue;
+    for (const e of classes) {
       let b;
       try { b = await z.read(e); } catch (x) { continue; }
       if (!/L(?:net\/minecraftforge|cpw\/mods)\/fml\/common\/Mod;/.test(text.decode(b))) continue;
@@ -129,6 +128,13 @@
       if (a && a.values.modid) found.push({ a, major: c.major });
     }
     return found;
+  }
+
+  /** The classes that are probably the main one, by their names: BiomesOPlenty, ThaumcraftMod, ModFoo, CoreBar. */
+  function mainOnes(classes, infos) {
+    const flat = (s) => str(s).toLowerCase().replace(/[^a-z0-9]/g, ''), names = infos.reduce((a, m) => a.concat(flat(m.modid), flat(m.name)), []).filter(Boolean);
+    const score = (e) => { const n = flat(e.path.split('/').pop().slice(0, -6)); return names.some((x) => n === x) ? 3 : names.some((x) => n === 'mod' + x || n === x + 'mod' || n.startsWith(x)) ? 2 : /mod|core/.test(n) ? 1 : 0; };
+    return classes.filter((e) => !e.path.includes('$')).map((e) => [score(e), e]).filter(([n]) => n > 0).sort(([a, x], [b, y]) => b - a || x.path.length - y.path.length).slice(0, 12).map(([, e]) => e);
   }
 
   // ------------------------------------------------------------------ one file
@@ -162,7 +168,7 @@
 
   J.describe = async function (source, name, opts) {
     opts = Object.assign({ deep: true, depth: 0 }, opts);
-    const f = { name, size: source.size, kind: 'library', why: '', loaders: [], java: 0, mods: [], inside: [], language: '', languageSpec: '', brings: false, core: false, mixins: [], packages: [] };
+    const f = { name, size: source.size, kind: 'library', why: '', loaders: [], java: 0, mods: [], inside: [], language: '', languageSpec: '', brings: false, core: false, shallow: false, mixins: [], packages: [] };
     let z;
     try { z = await root.Zip.open(source); } catch (e) { return Object.assign(f, { kind: 'broken', why: str(e && e.message) }); }
     const has = (p) => !!z.find(p), text = async (p) => { try { return await z.text(p); } catch (e) { return null; } };
@@ -211,8 +217,9 @@
       if (opts.deep && classes.length) {
         // every class is looked at: the whole file at once is quicker than thousands of small reads
         const all = source.size <= WHOLE ? await root.Zip.open(root.Zip.source(await source.read(0, source.size))) : z;
-        found = await oldForge(all);
-      }
+        found = await oldForge(all, classes);
+      } else if (infos.length) { for (const e of mainOnes(classes, infos)) { found = await oldForge(z, [e]); if (found.length) break; } }
+      f.shallow = !opts.deep && infos.length > 0 && !found.length;
       const before = found.length ? found.map((x) => oldMod(x.a, infos.find((m) => m.modid === x.a.values.modid) || (found.length === 1 ? infos[0] : null))) : infos.map((m) => oldMod({}, m));
       if (before.length) {
         if (found.length && !f.mods.length) f.java = found[0].major - 44;
@@ -236,7 +243,7 @@
 
     if (f.mods.length) f.kind = 'mod';
     else if (failed) Object.assign(f, { kind: 'broken', why: failed });
-    else if (!classes.length) Object.assign(f, { kind: 'other', why: has('pack.mcmeta') ? (z.entries.some((e) => e.path.startsWith('data/')) && !z.entries.some((e) => e.path.startsWith('assets/')) ? 'This is a data pack, not a mod' : 'This is a resource pack, not a mod') : 'There is no mod in this file' });
+    else if (!classes.length && !f.inside.length) Object.assign(f, { kind: 'other', why: has('pack.mcmeta') ? (z.entries.some((e) => e.path.startsWith('data/')) && !z.entries.some((e) => e.path.startsWith('assets/')) ? 'This is a data pack, not a mod' : 'This is a resource pack, not a mod') : 'There is no mod in this file' });
     return f;
   };
 

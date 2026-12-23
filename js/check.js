@@ -21,6 +21,13 @@
   C.run = function (setup, files) {
     const R = root.Ranges, out = [], old = ancient(setup.game), read = files.filter((f) => f.about);
     const meets = (n, version) => (n.style === 'fabric' ? R.fabric(n.spec, version) : R.maven(n.spec, version));
+    /** The game's version, with the exceptions Forge and NeoForge make for small updates. */
+    function game(n) {
+      if (n.style === 'fabric') return meets(n, setup.normal);
+      if (meets(n, setup.game)) return true;
+      if (setup.loader === 'neoforge' && setup.game === '1.21.1') return meets(n, '1.21');
+      return setup.loader === 'forge' && /^1\.12\.[12]$/.test(setup.game) && /^\[1\.12(\.1)?\]$|^\[1\.12,1\.12\.1\]$/.test(String(n.spec).replace(/\s/g, ''));
+    }
     const say = (n) => { const t = R.say(n.spec, n.style); return t === 'any version' ? '' : ' ' + t; };
     const find = (level, kind, keys, text, how, fix) => out.push({ level, kind, keys, text, how, fix: fix || null });
     const each = (about, fn) => { fn(about); (about.inside || []).forEach((i) => each(i, fn)); };
@@ -50,8 +57,8 @@
       each(a, (x) => { languages = languages || x.brings; });
       if (a.mods.length && !active(a).length) {
         const other = { action: 'other', key: f.key };
-        if (seen(a).length) find('stop', 'game', [f.key], `${a.mods[0].name} is made for ${old ? 'Minecraft 1.13 or newer' : 'Minecraft up to 1.12.2'}, not for ${setup.game}`, 'declared', other);
-        else find('stop', 'loader', [f.key], `${a.mods[0].name} is made for ${list(Array.from(new Set(a.mods.map((m) => NAMES[m.loader] || m.loader))))}, not for ${loaderName}`, 'declared', other);
+        if (seen(a).length) find('warn', 'game', [f.key], `${a.mods[0].name} is made for ${old ? 'Minecraft 1.13 or newer' : 'Minecraft up to 1.12.2'}; ${loaderName} leaves it out`, 'declared', other);
+        else find('warn', 'loader', [f.key], `${a.mods[0].name} is made for ${list(Array.from(new Set(a.mods.map((m) => NAMES[m.loader] || m.loader))))}; ${loaderName} leaves it out`, 'declared', other);
         continue;
       }
       each(a, (x) => {
@@ -59,7 +66,7 @@
           const l = { file: f, mod: m, about: x, top: x === a };
           if (!l.top && (m.loader === 'fabric' || m.loader === 'quilt')) { spare.push(l); continue; }
           live.push(l);
-          add(m.id, m.version, f, m.name, l.top);
+          add(m.id, x.shallow ? '' : m.version, f, m.name, l.top);
           for (const p of m.provides) add(p.id, p.version, f, m.name, false);
         }
       });
@@ -79,7 +86,7 @@
     /** Whether a demand is met: by the setup, by what is there anyway, or by one of these jars. */
     function met(n, set) {
       const id = String(n.id).toLowerCase();
-      if (id === 'minecraft') return meets(n, n.style === 'fabric' ? setup.normal : setup.game);
+      if (id === 'minecraft') return game(n);
       const there = (present.get(norm(id)) || []).concat(inside(id, set));
       if (!there.length) return own[id] !== undefined ? !own[id] || meets(n, own[id]) : id === 'fabric' ? met({ id: 'fabric-api', spec: n.spec, style: n.style }, set) : !!n.optional;
       return there.some((t) => !t.version || meets(n, t.version));
@@ -95,6 +102,17 @@
     // Fabric API was once called "fabric"
     for (const [a, b] of [['fabric', 'fabric-api'], ['fabric-api', 'fabric']]) if (!present.has(norm(a)) && present.has(norm(b))) present.set(norm(a), present.get(norm(b)));
 
+    // Fabric and Quilt need only one mod of an id: one that does not fit is left out when another takes its place
+    const pushed = new Set();
+    for (const l of live.filter((x) => x.top && (x.mod.loader === 'fabric' || x.mod.loader === 'quilt'))) {
+      const good = (x) => x.mod.needs.every((n) => n.side === 'server' || met(n, []));
+      const other = live.find((x) => x.top && x.file !== l.file && !pushed.has(x) && idsOf(x.mod).some((y) => norm(y.id) === norm(l.mod.id)) && good(x));
+      if (!other || good(l)) continue;
+      pushed.add(l);
+      find('warn', 'twice', [l.file.key, other.file.key], `${l.mod.name} ${l.mod.version} is left out: ${other.mod.name} ${other.mod.version} takes its place`, 'files', { action: 'remove', key: l.file.key });
+    }
+    for (const l of pushed) { live.splice(live.indexOf(l), 1); const p = present.get(norm(l.mod.id)); present.set(norm(l.mod.id), p.filter((t) => t.file !== l.file)); }
+
     // ---------------------------------------------------------------- needs
     const missing = new Map(), said = new Set();
     const badGame = new Set(), badJava = new Set();
@@ -109,8 +127,7 @@
         const id = String(n.id).toLowerCase();
         if (id === 'minecraft') {
           knowsGame = true;
-          const version = n.style === 'fabric' ? setup.normal : setup.game;
-          if (!meets(n, version) && !badGame.has(file)) { badGame.add(file); find('stop', 'game', [file.key], `${who} is for Minecraft${say(n)}, not for ${setup.game}`, 'declared', { action: 'other', key: file.key }); }
+          if (!game(n) && !badGame.has(file)) { badGame.add(file); find('stop', 'game', [file.key], `${who} is for Minecraft${say(n)}, not for ${setup.game}`, 'declared', { action: 'other', key: file.key }); }
           continue;
         }
         if (id === 'java') {
@@ -144,7 +161,7 @@
       if (top && forgeLike && about.language && mod.old !== true && mod.loader !== 'fabric') {
         if (!LANGUAGES.includes(about.language)) {
           if (!languages) { const k = 'language ' + about.language; if (!missing.has(k)) missing.set(k, { id: about.language, by: new Map(), specs: [] }); missing.get(k).by.set(file.key, who); }
-        } else if (setup.loader === 'forge' && about.language === 'javafml' && build && !R.maven(about.languageSpec, build)) find('stop', 'build', [file.key], `${who} needs Forge ${R.say(about.languageSpec, 'maven')}; the setup has ${build}`, 'declared', { action: 'build', specs: [{ spec: about.languageSpec, style: 'maven' }] });
+        } else if (setup.loader === 'forge' && about.language === 'javafml' && build && !R.maven(about.languageSpec, build.split('.')[0])) find('stop', 'build', [file.key], `${who} needs Forge ${R.say(about.languageSpec, 'maven')}; the setup has ${build}`, 'declared', { action: 'build', specs: [{ spec: about.languageSpec, style: 'maven' }] });
       }
       if (top && about.java > setup.java && !badJava.has(file) && !mod.needs.some((n) => n.id === 'java')) { badJava.add(file); find('warn', 'java', [file.key], `${who} is made for Java ${about.java}; Minecraft ${setup.game} starts with Java ${setup.java}`, 'files', { action: 'java', java: about.java }); }
       if (top && !knowsGame && !badGame.has(file) && file.games && file.games.length && !file.games.includes(setup.game)) { badGame.add(file); find('warn', 'game', [file.key], `${who} is for Minecraft ${list(file.games.slice(0, 4))} by its page, not for ${setup.game}`, 'declared', { action: 'other', key: file.key }); }
