@@ -1,0 +1,25 @@
+[00:48:32] [main/INFO]: Loading Minecraft 1.21.1 with Fabric Loader 0.16.10
+[00:48:32] [main/INFO]: Fabric is preparing JARs on first launch, this may take a few seconds...
+[00:48:32] [main/WARN]: Mod resolution failed
+[00:48:32] [main/INFO]: Immediate reason: [HARD_DEP_NO_CANDIDATE c2me 0.4.0-alpha.0.78+26.1.2 {depends fabricloader @ [>=0.18.3]}, ROOT_FORCELOAD_SINGLE c2me 0.4.0-alpha.0.78+26.1.2]
+[00:48:32] [main/INFO]: Reason: [HARD_DEP c2me 0.4.0-alpha.0.78+26.1.2 {depends fabricloader @ [>=0.18.3]}, HARD_DEP c2me 0.4.0-alpha.0.78+26.1.2 {depends java @ [>=25]}, HARD_DEP c2me 0.4.0-alpha.0.78+26.1.2 {depends minecraft @ [>1.21.11]}, HARD_DEP terralith 2.6.2 {depends fabricloader @ [>=0.18]}, HARD_DEP terralith 2.6.2 {depends lithostitched @ [>=1.7.7]}]
+[00:48:32] [main/INFO]: SERVER environment disabled: [c2me-client-uncapvd]
+[00:48:32] [main/INFO]: Fix: add [add:lithostitched 1.7.7 ([[1.7.7,∞)])], remove [], replace [[fabricloader 0.16.10] -> add:fabricloader 0.18.3 ([[0.18.3,∞)]), [minecraft 1.21.1] -> add:minecraft 1.21.12- ([(1.21.11,∞)]), [java 21] -> add:java 25 ([[25,∞)])]
+[00:48:32] [main/ERROR]: Incompatible mods found!
+net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!
+A potential solution has been determined, this may resolve your problem:
+	 - Install lithostitched, version 1.7.7 or later.
+	 - Replace mod 'Fabric Loader' (fabricloader) 0.16.10 with version 0.18.3 or later.
+	 - Replace 'Minecraft' (minecraft) 1.21.1 with any version after 1.21.11.
+	 - Replace 'OpenJDK 64-Bit Server VM' (java) 21 with version 25 or later.
+More details:
+	 - Mod 'Concurrent Chunk Management Engine' (c2me) 0.4.0-alpha.0.78+26.1.2 requires version 0.18.3 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.16.10!
+	 - Mod 'Concurrent Chunk Management Engine' (c2me) 0.4.0-alpha.0.78+26.1.2 requires version 25 or later of 'OpenJDK 64-Bit Server VM' (java), but only the wrong version is present: 21!
+	 - Mod 'Concurrent Chunk Management Engine' (c2me) 0.4.0-alpha.0.78+26.1.2 requires any version after 1.21.11 of 'Minecraft' (minecraft), but only the wrong version is present: 1.21.1!
+	 - Mod 'Terralith' (terralith) 2.6.2 requires version 0.18 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.16.10!
+	 - Mod 'Terralith' (terralith) 2.6.2 requires version 1.7.7 or later of lithostitched, which is missing!
+	at net.fabricmc.loader.impl.FormattedException.ofLocalized(FormattedException.java:51) ~[fabric-loader-0.16.10.jar:?]
+	at net.fabricmc.loader.impl.FabricLoaderImpl.load(FabricLoaderImpl.java:196) ~[fabric-loader-0.16.10.jar:?]
+	at net.fabricmc.loader.impl.launch.knot.Knot.init(Knot.java:146) ~[fabric-loader-0.16.10.jar:?]
+	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:68) [fabric-loader-0.16.10.jar:?]
+	at net.fabricmc.loader.impl.launch.knot.KnotServer.main(KnotServer.java:23) [fabric-loader-0.16.10.jar:?]

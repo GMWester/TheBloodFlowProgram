@@ -176,6 +176,8 @@ test('a conflict with a version of the game or the loader', () => {
 test('NeoForge 1.21.1 takes mods for 1.21, and Forge 1.12.2 those for 1.12', () => {
   for (const spec of ['[1.21,1.21.1)', '[1.21, 1.21.1)', '[1.21]', '[1.21.1]']) assert.deepEqual(run(NEO, mod('jei', 'neoforge', { needs: [m('minecraft', spec)] })), [], spec);
   assert.deepEqual(short(run(NEO, mod('a', 'neoforge', { needs: [m('minecraft', '[1.21.2,)')] }))), ['stop game a declared']);
+  assert.deepEqual(run(NEO, mod('a', 'neoforge', { needs: [m('neoforge', '[21.0.100,21.1)')] })), [], 'and those for NeoForge 21.0');
+  assert.deepEqual(short(run(NEO, mod('a', 'neoforge', { needs: [m('neoforge', '[21.1.300,)')] }))), ['stop build a declared']);
   assert.deepEqual(short(run({ ...NEO, game: '1.21.3', normal: '1.21.3', build: '21.3.1' }, mod('a', 'neoforge', { needs: [m('minecraft', '[1.21,1.21.1)')] }))), ['stop game a declared']);
   const OLD = { game: '1.12.2', normal: '1.12.2', loader: 'forge', build: '14.23.5.2860', java: 8 }, a = (spec) => mod('a', 'forge', { java: 8, needs: [m('minecraft', spec)] });
   for (const spec of ['[1.12]', '[1.12.1]', '[1.12,1.12.1]']) assert.deepEqual(run(OLD, a(spec)), [], spec);

@@ -101,7 +101,7 @@ test('files of a Modrinth project for a setup, and the one to take', async () =>
   const { sites, asked } = world(), files = await sites.modrinth.files('YL57xq9U', FABRIC), real = data('modrinth-versions.json');
   assert.deepEqual([asked[0].path, asked[0].q.loaders, asked[0].q.game_versions], ['/v2/project/YL57xq9U/version', '["fabric"]', '["1.21.1"]']);
   const f = files[0], v = real[0], pf = v.files.find((x) => x.primary) || v.files[0];
-  assert.deepEqual({ ...f, needs: 0 }, { site: 'modrinth', project: 'YL57xq9U', id: v.id, name: pf.filename, version: v.version_number, channel: 'release', time: Date.parse(v.date_published), url: pf.url, size: pf.size, sha1: pf.hashes.sha1, needs: 0, games: v.game_versions, loaders: v.loaders, page: `https://modrinth.com/project/YL57xq9U/version/${v.id}` });
+  assert.deepEqual({ ...f, needs: 0 }, { site: 'modrinth', project: 'YL57xq9U', id: v.id, name: pf.filename, version: v.version_number, channel: 'release', time: Date.parse(v.date_published), url: pf.url, size: pf.size, sha1: pf.hashes.sha1, sha512: pf.hashes.sha512, needs: 0, games: v.game_versions, loaders: v.loaders, page: `https://modrinth.com/project/YL57xq9U/version/${v.id}` });
   assert.deepEqual(f.needs, v.dependencies.map((d) => ({ project: d.project_id || null, file: d.version_id || null, kind: d.dependency_type === 'embedded' ? 'inside' : d.dependency_type })));
   assert.equal(Sites.newest(files).id, real.filter((x) => x.version_type === 'release').sort((a, b) => Date.parse(b.date_published) - Date.parse(a.date_published))[0].id);
 });

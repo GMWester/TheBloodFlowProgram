@@ -13,7 +13,7 @@
  *   Sites.newest([SiteFile]) -> the newest release, else beta, else alpha      Sites.same(a, b)   whether two Projects are one mod
  *   Sites.fingerprint(bytes) -> CurseForge's number for a file
  *   Project  = { site, id, slug, name, author, summary, icon, downloads, page, side: 'both' | 'client' | 'server' | '', source, also: Project }
- *   SiteFile = { site, project, id, name, version, channel: 'release' | 'beta' | 'alpha', time, url | null, size, sha1,
+ *   SiteFile = { site, project, id, name, version, channel: 'release' | 'beta' | 'alpha', time, url | null, size, sha1, sha512,
  *                needs: [{ project, file, kind: 'required' | 'optional' | 'incompatible' | 'inside' }], games, loaders, page }
  */
 (function (root) {
@@ -42,7 +42,7 @@
     if (!f) return null;
     return {
       site: 'modrinth', project: str(v.project_id), id: str(v.id), name: str(f.filename), version: str(v.version_number), channel: MR_CHANNEL[v.version_type] || 'release', time: Date.parse(v.date_published) || 0,
-      url: f.url || null, size: Number(f.size) || 0, sha1: str(f.hashes && f.hashes.sha1).toLowerCase(),
+      url: f.url || null, size: Number(f.size) || 0, sha1: str(f.hashes && f.hashes.sha1).toLowerCase(), sha512: str(f.hashes && f.hashes.sha512).toLowerCase(),
       needs: (v.dependencies || []).map((d) => ({ project: d.project_id || null, file: d.version_id || null, kind: MR_KIND[d.dependency_type] || 'optional' })),
       games: v.game_versions || [], loaders: v.loaders || [], page: `https://modrinth.com/project/${v.project_id}/version/${v.id}`,
     };
@@ -90,7 +90,7 @@
     const tags = (f.gameVersions || []).map(String), sha1 = (f.hashes || []).find((h) => h.algo === 1);
     return {
       site: 'curseforge', project: str(f.modId), id: str(f.id), name: str(f.fileName), version: str(f.displayName), channel: { 1: 'release', 2: 'beta', 3: 'alpha' }[f.releaseType] || 'release', time: Date.parse(f.fileDate) || 0,
-      url: f.downloadUrl || null, size: Number(f.fileLength) || 0, sha1: str(sha1 && sha1.value).toLowerCase(),
+      url: f.downloadUrl || null, size: Number(f.fileLength) || 0, sha1: str(sha1 && sha1.value).toLowerCase(), sha512: '',
       needs: (f.dependencies || []).map((d) => ({ project: str(d.modId), file: null, kind: CF_KIND[d.relationType] || 'optional' })),
       games: tags.filter((t) => /^\d/.test(t)), loaders: tags.map((t) => CF_LOADERS[t.toLowerCase()]).filter(Boolean), page: '',
     };

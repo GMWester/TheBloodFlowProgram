@@ -136,6 +136,8 @@
         }
         const there = present.get(norm(id));
         if (!there && own[id] !== undefined) {
+          // NeoForge's own table: on 1.21.1 what was made for 1.21 is taken too
+          if (id === 'neoforge' && setup.game === '1.21.1' && meets(n, '21.0.166')) continue;
           if (own[id] && !meets(n, own[id])) find('stop', 'build', [file.key], `${who} needs ${loaderName}${say(n)}; the setup has ${own[id]}`, 'declared', { action: 'build', specs: [{ spec: n.spec, style: n.style }] });
           continue;
         }
