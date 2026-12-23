@@ -87,8 +87,9 @@
     function met(n, set) {
       const id = String(n.id).toLowerCase();
       if (id === 'minecraft') return game(n);
+      if (own[id] === '') return true;
       const there = (present.get(norm(id)) || []).concat(inside(id, set));
-      if (!there.length) return own[id] !== undefined ? !own[id] || meets(n, own[id]) : id === 'fabric' ? met({ id: 'fabric-api', spec: n.spec, style: n.style }, set) : !!n.optional;
+      if (!there.length) return own[id] !== undefined ? meets(n, own[id]) : id === 'fabric' ? met({ id: 'fabric-api', spec: n.spec, style: n.style }, set) : !!n.optional;
       return there.some((t) => !t.version || meets(n, t.version));
     }
     const hits = (b, id, version) => norm(b.id) === norm(id) && (!version || meets(b, version));
@@ -134,11 +135,12 @@
           if (!meets(n, own.java) && !badJava.has(file)) { badJava.add(file); find('stop', 'java', [file.key], `${who} needs Java${say(n)}; Minecraft ${setup.game} starts with Java ${setup.java}`, 'declared', { action: 'java', java: about.java || 0 }); }
           continue;
         }
+        if (own[id] === '') continue; // the loader brings it, and the newest one wins
         const there = present.get(norm(id));
         if (!there && own[id] !== undefined) {
           // NeoForge's own table: on 1.21.1 what was made for 1.21 is taken too
           if (id === 'neoforge' && setup.game === '1.21.1' && meets(n, '21.0.166')) continue;
-          if (own[id] && !meets(n, own[id])) find('stop', 'build', [file.key], `${who} needs ${loaderName}${say(n)}; the setup has ${own[id]}`, 'declared', { action: 'build', specs: [{ spec: n.spec, style: n.style }] });
+          if (!meets(n, own[id])) find('stop', 'build', [file.key], `${who} needs ${loaderName}${say(n)}; the setup has ${own[id]}`, 'declared', { action: 'build', specs: [{ spec: n.spec, style: n.style }] });
           continue;
         }
         if (!there) {

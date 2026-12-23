@@ -20,6 +20,14 @@ test('a list that fits together gives no finding at all', () => {
   assert.deepEqual(run(FABRIC), []);
 });
 
+test('MixinExtras comes with the loader, in a version nobody knows here: an older one inside a mod proves nothing', () => {
+  const old = mod('mixinextras', 'fabric', { version: '0.5.4' }).about, wants = f('mixinextras', '>=0.5.5');
+  assert.deepEqual(run(FABRIC, mod('lithium', 'fabric', { needs: [wants] }), mod('fix', 'fabric', { inside: [old] })), []);
+  const lib = mod('lib', 'fabric', { needs: [wants] }).about;
+  assert.deepEqual(run(FABRIC, mod('a', 'fabric', { needs: [f('lib', '*')], inside: [lib] }), mod('fix', 'fabric', { inside: [old] })), [], 'nor for a jar inside another mod');
+  assert.deepEqual(short(run(FABRIC, mod('a', 'fabric', { inside: [lib] }), mod('fix', 'fabric', { inside: [old] }), mod('c', 'fabric', { needs: [f('lib', '>=2')] }))), ['stop needs c+a declared'], 'that jar is loaded, only too old for the other one');
+});
+
 test('a mod for another loader', () => {
   const r = run(FABRIC, mod('create', 'forge'));
   assert.deepEqual(short(r), ['warn loader create declared'], 'the loader leaves it out, that is no crash');

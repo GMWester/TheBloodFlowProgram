@@ -180,3 +180,20 @@ test('the fingerprint is the one CurseForge computes', () => {
   for (const n of [0, 1, 2, 3, 4, 5, 7, 8, 100, 1001]) { const b = Uint8Array.from({ length: n }, (_, i) => (i * 37 + n) % 256); assert.equal(Sites.fingerprint(b), reference(b), `${n} bytes`); }
   const t = new TextEncoder(); assert.equal(Sites.fingerprint(t.encode('Hello World\n')), Sites.fingerprint(t.encode('HelloWorld')));
 });
+
+test('which of many projects may have a file for the setup: one question', async () => {
+  const { sites, asked } = world({ key: '' }), ids = Array.from({ length: 45 }, (_, i) => 'id' + i), r = await sites.modrinth.having(ids, { game: '1.21.1', loader: 'quilt' });
+  assert.equal(asked.length, 1);
+  assert.deepEqual([asked[0].path, asked[0].q.index, asked[0].q.limit], ['/v2/search', 'downloads', '100']);
+  assert.deepEqual(JSON.parse(asked[0].q.facets), [['project_type:mod'], ['versions:1.21.1'], ['categories:quilt', 'categories:fabric'], ids.map((i) => 'project_id:' + i)]);
+  assert.deepEqual(r.map((p) => p.id), data('modrinth-search.json').hits.map((h) => h.project_id));
+  assert.deepEqual(await sites.modrinth.having([], FABRIC), []);
+  assert.equal(asked.length, 1, 'nothing to ask');
+});
+
+test('the best file: for the very loader before one it runs as well, a release before a beta', () => {
+  const f = (id, loaders, time, channel = 'release') => ({ id, loaders, time, channel });
+  assert.equal(Sites.best([f('q', ['quilt'], 1), f('f', ['fabric'], 9)], 'quilt').id, 'q');
+  assert.equal(Sites.best([f('f', ['fabric'], 9), f('g', ['fabric'], 10, 'beta')], 'quilt').id, 'f');
+  assert.equal(Sites.best([], 'quilt'), null);
+});

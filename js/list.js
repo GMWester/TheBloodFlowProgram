@@ -39,7 +39,7 @@
     const required = (e) => (e.file ? e.file.needs.filter((n) => n.kind === 'required' && (n.project || n.file)) : []);
 
     // ---------------------------------------------------------------- finding files
-    const pick = (files) => { const S = root.Sites, exact = files.filter((f) => f.loaders.includes(setup.loader)); return S.newest(exact) || S.newest(files); };
+    const pick = (files) => root.Sites.best(files, setup.loader);
     async function look(e, my) {
       e.state = 'looking'; e.note = '';
       changed();

@@ -8,8 +8,10 @@
  *       Promise<{ total, items: [Project], notes: [{ site, text }], more, next }>   both sites at once; next: give it as `from`
  *   sites.modrinth, sites.curseforge (each with on()):
  *       files(projectId, { game, loader }) -> [SiteFile], newest first      projects(ids) -> [Project]      filesById(ids) -> [SiteFile]
+ *   sites.modrinth.having(ids, { game, loader }) -> [Project]   those of them that may have a file for it, most used first
  *   sites.modrinth.byHash([sha1]) -> Map sha1 -> SiteFile                   sites.curseforge.byFingerprint([number]) -> Map
  *   sites.elsewhere([SiteFile]) -> Map SiteFile -> url    the same file on Modrinth, for files CurseForge gives no address for
+ *   Sites.best([SiteFile], loader) -> the newest made for that very loader, else for one it runs as well
  *   Sites.newest([SiteFile]) -> the newest release, else beta, else alpha      Sites.same(a, b)   whether two Projects are one mod
  *   Sites.fingerprint(bytes) -> CurseForge's number for a file
  *   Project  = { site, id, slug, name, author, summary, icon, downloads, page, side: 'both' | 'client' | 'server' | '', source, also: Project }
@@ -54,6 +56,11 @@
     const ask = (path, q) => net.json(`${MR}${path}?${new URLSearchParams(q)}`);
     return {
       on: () => true,
+      async having(ids, q) {
+        if (!ids.length) return [];
+        const facets = [['project_type:mod'], ['versions:' + q.game], wanted(q).map((l) => 'categories:' + l), ids.map((i) => 'project_id:' + i)];
+        return (await ask('/search', { facets: JSON.stringify(facets), index: 'downloads', limit: PIECE })).hits.map(mrProject);
+      },
       async search(q, offset) {
         const facets = [['project_type:mod'], ['versions:' + q.game], wanted(q).map((l) => 'categories:' + l)];
         if (q.filter === 'performance') facets.push(['categories:optimization']);
@@ -165,6 +172,7 @@
     return sites;
   };
 
+  S.best = (files, loader) => S.newest(files.filter((f) => f.loaders.includes(loader))) || S.newest(files);
   S.newest = function (files) {
     for (const channel of ['release', 'beta', 'alpha']) { const l = files.filter((f) => f.channel === channel); if (l.length) return l.reduce((a, b) => (b.time > a.time ? b : a)); }
     return null;
