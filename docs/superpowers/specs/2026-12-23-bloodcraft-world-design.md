@@ -2,7 +2,8 @@
 
 Technical design for step 2 of [the BloodCraft design](2026-12-23-bloodcraft-design.md), which GMWester approved on
 2026-12-23. Needs **BloodFlow 1.3** (the app can run Java for a module) and gives **BloodCraft 1.1**. Points marked
-*(my call)* were not discussed. Status: **waiting for approval.**
+*(my call)* were not discussed. Approved by GMWester on
+2026-12-23 ("Build & accept EULA").
 
 ## Intent
 
@@ -144,7 +145,8 @@ The app and the module are published only with the user's word, the app first.
 ## What it needs from the user
 
 Running the server, here for the tests as later on every user's computer, needs **Minecraft's EULA**
-(https://aka.ms/MinecraftEULA) to be accepted. Only GMWester can say yes to that for this machine.
+(https://aka.ms/MinecraftEULA) to be accepted. GMWester accepted it on 2026-12-23 for the test servers on this machine; in BloodCraft every user is asked
+for their own computer.
 
 ## Left to the builder
 
