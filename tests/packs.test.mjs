@@ -40,6 +40,7 @@ test('any zip with jars in it: a mods folder, jars at the top, an old Forge fold
   const a = await read({ 'server/mods/a.jar': J, 'server/mods/1.12.2/b.jar': J, 'server/libraries/l.jar': J, 'server/forge-installer.jar': J, 'readme.txt': '' });
   assert.deepEqual([a.kind, a.name, a.game, a.loader, a.jars.map((x) => x.name)], ['folder', 'My Pack', null, null, ['a.jar', 'b.jar']]);
   assert.deepEqual((await read({ 'x.jar': J, 'y.jar': J, 'other/z.txt': '' })).jars.map((x) => x.name), ['x.jar', 'y.jar']);
+  assert.equal(new TextDecoder().decode(await a.read(a.jars[0])), J);
   await assert.rejects(read({ 'a.txt': 'x' }), /no mods/);
 });
 
@@ -59,21 +60,32 @@ test('a pack that says nothing about its version: what most of its mods are made
   assert.deepEqual(Packs.guess([mc('forge', '[1.20.1,1.21)', 'maven'), mc('forge', '[1.20,1.20.2)', 'maven'), mc('fabric', '')], releases), { game: '1.20.1', loader: 'forge' });
   assert.deepEqual(Packs.guess([mc('fabric', '')], releases), { game: null, loader: 'fabric' });
   assert.deepEqual(Packs.guess([], releases), { game: null, loader: null });
+  assert.equal(Packs.guess([mc('fabric', '>=1.21')], releases).game, '1.21.4', 'the newest of those that fit equally well');
+  assert.deepEqual(Packs.guess([mc('forge', '[1.20.1]', 'maven'), mc('forge', ''), mc('forge', ''), mc('fabric', '1.19.2'), mc('fabric', '1.19.2')], releases), { game: '1.20.1', loader: 'forge' }, 'mods for another loader do not count');
 });
 
 test('writing a Modrinth pack, and reading it back', async () => {
   const blob = await Packs.make({ name: 'Mine', game: '1.21.1', loader: 'quilt', build: '0.29.2', entries: [
     { name: 'a.jar', url: 'https://cdn.modrinth.com/data/x/a.jar', sha1: '1'.repeat(40), sha512: '2'.repeat(128), size: 10, side: 'client' },
     { name: 'cf.jar', url: 'https://edge.forgecdn.net/cf.jar', sha1: '3'.repeat(40), sha512: '', size: 9, side: 'both', data: new TextEncoder().encode('from cf') },
+    { name: 'elsewhere.jar', url: 'https://example.com/e.jar', sha1: '5'.repeat(40), sha512: '6'.repeat(128), size: 7, side: 'both', data: new TextEncoder().encode('e') },
+    { name: 'nohash.jar', url: 'https://cdn.modrinth.com/n.jar', sha1: '7'.repeat(40), sha512: '', size: 7, side: 'both', data: new TextEncoder().encode('n') },
     { name: 'own.jar', url: null, sha1: '4'.repeat(40), sha512: '', size: 8, side: 'both', data: new TextEncoder().encode('my own') }] });
   const z = await Zip.open(Zip.source(blob)), ix = JSON.parse(await z.text('modrinth.index.json')), p = await Packs.read(z, 'x.mrpack');
   assert.deepEqual([ix.formatVersion, ix.game, ix.versionId, ix.dependencies], [1, 'minecraft', '1', { minecraft: '1.21.1', 'quilt-loader': '0.29.2' }]);
   assert.deepEqual(ix.files, [{ path: 'mods/a.jar', hashes: { sha1: '1'.repeat(40), sha512: '2'.repeat(128) }, env: { client: 'required', server: 'unsupported' }, downloads: ['https://cdn.modrinth.com/data/x/a.jar'], fileSize: 10 }]);
-  assert.deepEqual(p.jars.map((x) => x.name), ['cf.jar', 'own.jar'], 'what Modrinth does not serve is packed in');
+  assert.deepEqual(p.jars.map((x) => x.name), ['cf.jar', 'elsewhere.jar', 'nohash.jar', 'own.jar'], 'what Modrinth does not serve is packed in');
+  const plain = JSON.parse(await (await Zip.open(Zip.source(await Packs.make({ name: 'x', game: '1.2.5', loader: 'modloader', build: null, entries: [{ name: 's.jar', url: 'https://cdn.modrinth.com/s.jar', sha1: 'a', sha512: 'b', size: 1, side: 'server' }] })))).text('modrinth.index.json'));
+  assert.deepEqual([plain.dependencies, plain.files[0].env], [{ minecraft: '1.2.5' }, { client: 'unsupported', server: 'required' }]);
   assert.equal(await z.text('overrides/mods/own.jar'), 'my own');
 });
 
-test('paths that would leave the folder are not taken', async () => {
-  const p = await read({ 'modrinth.index.json': index({ files: [file('mods/../../evil.jar'), file('/mods/abs.jar'), file('mods/ok.jar')] }) });
-  assert.deepEqual(p.files.map((f) => f.name), ['ok.jar']);
+test('paths that would leave the folder are not taken; a mark at the start of a file and LiteLoader\'s mods are no trouble', async () => {
+  const p = await read({ 'modrinth.index.json': '\uFEFF' + JSON.stringify(index({ files: [file('mods/../../evil.jar'), file('mods/..\\..\\evil.jar'), file('/mods/abs.jar'), file('mods/ok.jar'), file('mods/x.litemod')] })) });
+  assert.deepEqual(p.files.map((f) => f.name), ['ok.jar', 'x.litemod']);
+});
+
+test('numbers that are missing in a CurseForge pack, and a Prism instance with a visible folder', async () => {
+  assert.deepEqual((await read({ 'manifest.json': { minecraft: { version: '1.20.1', modLoaders: [] }, files: [null, { projectID: 1 }, { fileID: 2 }, { projectID: 3, fileID: 4 }] } })).files.map((f) => f.project), ['3']);
+  assert.deepEqual((await read({ 'mmc-pack.json': { components: [] }, 'minecraft/mods/a.jar': J, 'patches/x.jar': J, 'b.jar': J })).jars.map((x) => x.name), ['a.jar']);
 });

@@ -224,3 +224,161 @@ test('whoever watches the list hears of every change', async () => {
   const before = n; await w.list.remove(w.at('a').key); assert.ok(n > before);
   stop(); const end = n; await w.list.add(w.project('a')); assert.equal(n, end);
 });
+
+// ---------------------------------------------------------------- modpacks
+/** A pack as js/packs.js gives it: files = SiteFiles or { project, file } numbers, jars = { name: text }. */
+function pack(files, jars = {}, more = {}) {
+  const f = (x) => ({ path: 'mods/' + (x.name || ''), name: x.name || '', url: x.url || null, sha1: x.sha1 || '', sha512: '', size: x.size || 0, side: x.side || 'both', project: x.number || null, file: x.wants || null });
+  return { kind: 'mrpack', name: 'P', game: '1.21.1', loader: 'fabric', build: '0.16.10', files: files.map(f), jars: Object.keys(jars).map((name) => ({ name, path: 'overrides/mods/' + name })), reports: [], read: async (j) => bytesOf(jars[j.name]), ...more };
+}
+const decide = () => NEW;
+
+test('a modpack is taken over as it is: its own files, not newer ones, and nothing is brought along', async () => {
+  const w = await make({ a: { needs: ['b'] }, b: {}, before: {} }, { setup: OLD });
+  await w.list.add(w.project('before'));
+  const [fa] = await w.sites.modrinth.files('a', NEW), old = { name: 'x.jar', url: 'https://cdn/x%40y', sha1: 'e'.repeat(40), size: 9 };
+  w.asked.length = 0;
+  const r = await w.list.open(pack([{ ...fa, side: 'client' }, old, { name: 'srv.jar', side: 'server', sha1: 'f'.repeat(40) }], {}), decide);
+  assert.deepEqual(r, { left: ['srv.jar'] });
+  assert.deepEqual(w.list.setup(), NEW);
+  assert.deepEqual(w.list.entries().map((e) => [e.key, e.name, e.from, e.file.name, e.file.url, e.state]), [['modrinth:a', 'a', 'modrinth', 'a-1.21.1.jar', fa.url, 'ok'], ['file:' + 'e'.repeat(40), 'x.jar', 'file', 'x.jar', 'https://cdn/x%40y', 'ok']]);
+  assert.deepEqual(w.asked, ['modrinth projects a'], 'one question for all of them, none for newer files');
+});
+
+test('jars inside a pack: what Modrinth knows is its mod, the rest is kept', async () => {
+  const w = await make({ a: {} }), seen = [];
+  await w.list.open(pack([], { 'renamed.jar': 'a@1.21.1 fabric', 'mine.jar': 'mine@1' }), (abouts) => { seen.push(...abouts.map((x) => x.mods[0].id)); return NEW; }, { onProgress: (n, of) => seen.push(`${n}/${of}`) });
+  assert.deepEqual(seen, ['1/2', '2/2', 'a', 'mine']);
+  assert.deepEqual(w.list.entries().map((e) => [e.key, e.name, e.about.mods[0].id]), [['modrinth:a', 'a', 'a'], [`file:${sha('mine@1')}`, 'mine', 'mine']]);
+  assert.deepEqual(Array.from(w.kept.keys()), [`mods/${sha('mine@1')}.jar`]);
+  assert.equal(await (await w.list.fetch(`file:${sha('mine@1')}`)).text(), 'mine@1');
+  await w.list.open(pack([], {}), decide);
+  assert.deepEqual([w.list.entries(), Array.from(w.kept.keys())], [[], []], 'the next pack takes the place of the first');
+});
+
+test('the same mod twice in a pack stays twice, each with a key of its own', async () => {
+  const w = await make({ a: {} }), [f1] = await w.sites.modrinth.files('a', NEW), [f2] = await w.sites.modrinth.files('a', OLD);
+  await w.list.open(pack([f1, f2, f1]), decide);
+  await w.list.describeAll({});
+  assert.deepEqual(w.list.entries().map((e) => [e.key, e.file.name]), [['modrinth:a', 'a-1.21.1.jar'], ['modrinth:a#2', 'a-1.20.1.jar'], ['modrinth:a#3', 'a-1.21.1.jar']]);
+  w.list.remove('modrinth:a#3');
+  w.list.remove('modrinth:a#2');
+  assert.deepEqual(w.names(), ['a']);
+});
+
+test('without a network a pack still opens, with the names of its files', async () => {
+  const w = await make({ a: {} }), [fa] = await w.sites.modrinth.files('a', NEW);
+  w.sites.modrinth.byHash = async () => { throw new Error('No connection'); };
+  await w.list.open(pack([fa], { 'mine.jar': 'mine@1' }), decide);
+  assert.deepEqual(w.list.entries().map((e) => [e.name, e.from, e.state]), [['a-1.21.1.jar', 'file', 'ok'], ['mine', 'file', 'ok']]);
+});
+
+test('a CurseForge pack: numbers become mods with the key, and say so without it', async () => {
+  const w = await make({ a: { site: 'curseforge' }, b: { site: 'curseforge', blocked: true, alsoOnModrinth: true }, c: { site: 'curseforge', blocked: true } });
+  w.sites.curseforge.filesById = async (ids) => ids.filter((i) => i !== 'f-gone').map((i) => { const id = i.split('-')[1], text = `${id}@1.21.1 fabric`; return { site: 'curseforge', project: id, id: i, name: `${id}.jar`, url: id === 'a' ? 'https://cf/' + encodeURIComponent(text) : null, size: bytesOf(text).length, sha1: sha(text), needs: [], games: ['1.21.1'], loaders: ['fabric'], page: '' }; });
+  const p = pack([{ number: 'a', wants: 'f-a' }, { number: 'b', wants: 'f-b' }, { number: 'c', wants: 'f-c' }, { number: 'gone', wants: 'f-gone' }]);
+  w.sites.curseforge.on = () => false;
+  await w.list.open(p, decide);
+  assert.deepEqual(w.list.entries().map((e) => [e.key, e.name, e.state]), ['a', 'b', 'c', 'gone'].map((i) => [`curseforge:${i}`, `CurseForge mod ${i}`, 'failed']));
+  assert.match(w.at('CurseForge mod a').note, /key/);
+  assert.equal(w.at('CurseForge mod a').project.page, 'https://www.curseforge.com/projects/a');
+  w.sites.curseforge.on = () => true;
+  await w.list.save();
+  const later = ModList.create({ sites: w.sites, store: w.store, keep: w.keep, describe: w.describe, download: w.download });
+  await later.restore();
+  w.list = later; w.at = (n) => later.entries().find((e) => e.name === n);
+  await w.list.setSetup(NEW); // the key was entered
+  assert.deepEqual(w.list.entries().map((e) => [e.name, e.state, !!(e.file && e.file.url)]), [['a', 'ok', true], ['b', 'ok', true], ['c', 'ok', false], ['CurseForge mod gone', 'none', false]]);
+  assert.deepEqual(w.list.waiting().map((x) => x.name), ['c.jar']);
+});
+
+test('only the build or Java changed: nothing is looked for again', async () => {
+  const w = await make({ a: {}, down: { down: true } });
+  await w.list.add(w.project('a')); await w.list.add(w.project('down'));
+  w.asked.length = 0;
+  await w.list.setSetup({ ...NEW, build: '0.17.0' });
+  assert.deepEqual([w.asked, w.list.setup().build], [['modrinth files down 1.21.1'], '0.17.0'], 'only what failed before');
+  await w.list.setSetup({ ...NEW, loader: 'quilt' });
+  assert.equal(w.at('a').state, 'none', 'another loader is another question');
+});
+
+test('another version for a pack: every mod looks for its file, and one that was there twice is one', async () => {
+  const w = await make({ a: {} }), [f1] = await w.sites.modrinth.files('a', NEW), [f2] = await w.sites.modrinth.files('a', OLD);
+  await w.list.open(pack([f2, f1], { 'mine.jar': 'mine@1' }), decide);
+  await w.list.setSetup(OLD);
+  assert.deepEqual(w.list.entries().map((e) => [e.key, e.file.name]), [['modrinth:a', 'a-1.20.1.jar'], [`file:${sha('mine@1')}`, 'mine.jar']]);
+  assert.ok(w.list.entries().every((e) => !e.project || !e.asIs));
+});
+
+test('opening a pack can be stopped, and the list stays as it was', async () => {
+  const w = await make({ a: {} });
+  await w.list.add(w.project('a'));
+  assert.equal(await w.list.open(pack([], { 'x.jar': 'x@1', 'y.jar': 'y@1' }), () => assert.fail('not asked'), { stop: () => true }), null);
+  assert.deepEqual([w.names(), w.list.setup()], [['a'], NEW]);
+});
+
+test('no room to keep a jar: it can be looked at, and saving says what is missing', async () => {
+  const w = await make({}, { hands: { keep: { put: async () => { throw new Error('full'); }, source: async () => null, remove: async () => {} } } });
+  await w.list.open(pack([], { 'mine.jar': 'mine@1' }), decide);
+  const [e] = w.list.entries();
+  assert.deepEqual([e.about.mods[0].id, e.held], ['mine', '']);
+  assert.match(e.note, /not be kept/);
+  assert.deepEqual(w.list.waiting(), []);
+  await assert.rejects(w.list.fetch(e.key), /mine\.jar.*add it again/);
+});
+
+test('a pack that was opened is there again after a restart', async () => {
+  const w = await make({ a: {} }), [f1] = await w.sites.modrinth.files('a', NEW), [f2] = await w.sites.modrinth.files('a', OLD);
+  await w.list.open(pack([f1, f2], { 'mine.jar': 'mine@1' }), decide);
+  await w.list.save();
+  const again = ModList.create({ sites: w.sites, store: w.store, keep: w.keep, describe: w.describe, download: w.download });
+  assert.deepEqual(await again.restore(), NEW);
+  await again.describeAll({});
+  assert.deepEqual(again.entries().map((e) => [e.key, e.about.mods[0].id]), [['modrinth:a', 'a'], ['modrinth:a#2', 'a'], [`file:${sha('mine@1')}`, 'mine']]);
+});
+
+test('a pack stays as it is when only the build changes: what its mods require is not brought in', async () => {
+  const w = await make({ a: { needs: ['b'] }, b: {} }), [fa] = await w.sites.modrinth.files('a', NEW);
+  await w.list.open(pack([fa]), decide);
+  await w.list.setSetup({ ...NEW, build: '9' });
+  assert.deepEqual(w.names(), ['a']);
+});
+
+test('a CurseForge pack without the key, then another version, then the key: the file for that version', async () => {
+  const w = await make({ a: { site: 'curseforge' } });
+  w.sites.curseforge.filesById = async () => assert.fail('the pack\'s own file is not wanted any more');
+  w.sites.curseforge.on = () => false;
+  await w.list.open(pack([{ number: 'a', wants: 'f-a' }]), decide);
+  await w.list.setSetup(OLD);
+  assert.deepEqual(w.list.entries().map((e) => [e.state, /key/.test(e.note)]), [['failed', true]], 'not "no file", nobody was asked');
+  w.sites.curseforge.on = () => true;
+  await w.list.setSetup(OLD);
+  assert.deepEqual(w.list.entries().map((e) => [e.state, e.file.name]), [['ok', 'a-1.20.1.jar']]);
+});
+
+test('answers for the numbers of a pack do not land in a later setup', async () => {
+  const w = await make({ a: { site: 'curseforge' } }), first = (await w.sites.curseforge.files('a', NEW))[0];
+  w.sites.curseforge.on = () => false;
+  await w.list.open(pack([{ number: 'a', wants: 'f-a' }]), decide);
+  let go; const gate = new Promise((r) => { go = r; });
+  w.sites.curseforge.filesById = async () => { await gate; return [{ ...first, id: 'f-a' }]; };
+  w.sites.curseforge.on = () => true;
+  const one = w.list.setSetup({ ...NEW, build: '2' }), two = w.list.setSetup(OLD);
+  go(); await one; await two;
+  assert.deepEqual(w.list.entries().map((e) => e.file.name), ['a-1.20.1.jar']);
+});
+
+test('stopped at the very end, nothing is left lying around', async () => {
+  let stopped = false;
+  const w = await make({ a: {} });
+  await w.list.add(w.project('a'));
+  assert.equal(await w.list.open(pack([], { 'x.jar': 'x@1' }), () => { stopped = true; return OLD; }, { stop: () => stopped }), null);
+  assert.deepEqual([w.names(), w.list.setup(), Array.from(w.kept.keys())], [['a'], NEW, []]);
+});
+
+test('names for saving: each once, and none that leaves the folder', async () => {
+  const w = await make({}), f = (name, n) => ({ name, sha1: String(n).repeat(40), size: 1, url: 'https://x/' + n });
+  await w.list.open(pack([f('a.jar', 1), f('A.jar', 2), f('../../b.jar', 3), f('C:\\x\\c?.jar', 4), f('..', 5), f('d', 6), f('con.jar', 7), f('a (2).jar', 8)]), decide);
+  assert.deepEqual(Array.from(w.list.names().values()), ['a.jar', 'A (2).jar', 'b.jar', 'c_.jar', 'mod.jar', 'd.jar', '_con.jar', 'a (2) (2).jar']);
+  assert.deepEqual(Array.from(w.list.names().keys()), w.list.entries().map((e) => e.key));
+});

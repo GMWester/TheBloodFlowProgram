@@ -4,7 +4,7 @@
  * Uses js/zip.js, js/ranges.js. Licensed GPL-2.0-only.
  *
  *   Packs.read(zip, fileName) -> Promise<{ kind: 'mrpack' | 'curseforge' | 'instance' | 'folder', name,
- *       game, loader, build (null when the pack does not say), files, jars: [{ name, path, entry }], reports: [{ name, path, entry }] }>
+ *       game, loader, build (null when the pack does not say), files, jars: [{ name, path }], reports: [{ name, path }], read(jar or report) -> bytes }>
  *     files = [{ path, name, url, sha1, sha512, size, side: 'both' | 'client' | 'server', project, file }]   mods to download
  *   Packs.guess([ModFile], releases (newest first)) -> { game, loader }   what most of the mods are made for
  *   Packs.make({ name, game, loader, build, entries: [{ name, url, sha1, sha512, size, side, data }] }) -> Promise<Blob>, a .mrpack;
@@ -17,14 +17,13 @@
   const INDEX = { forge: 'forge', neoforge: 'neoforge', 'fabric-loader': 'fabric', 'quilt-loader': 'quilt' };
   const str = (v) => (v === undefined || v === null ? '' : String(v));
   const base = (p) => p.split('/').pop();
-  const json = (t) => { try { return JSON.parse(str(t).replace(/^\uFEFF/, '')); } catch (e) { return null; } };
+  const json = (t) => { try { return JSON.parse(str(t)); } catch (e) { return null; } };
   /** 'forge-47.2.0', 'neoforge-21.1.5', 'neoforge-1.20.1-47.1.106' -> [loader, build] */
   function named(id) { const m = /^(forge|neoforge|fabric|quilt)-(?:\d+\.\d+(?:\.\d+)?-(?=\d))?(.+)$/.exec(str(id)); return m ? [m[1], m[2]] : [null, null]; }
-  const safe = (p) => { const s = str(p).replace(/\\/g, '/'); return !s.startsWith('/') && !/^[A-Za-z]:/.test(s) && !s.split('/').includes('..') ? s : null; };
 
   P.read = async function (zip, fileName) {
     const at = (re) => zip.entries.find((e) => re.test(e.path)), entries = zip.entries.filter((e) => !e.dir);
-    const p = { kind: 'folder', name: str(fileName).replace(/\.(mrpack|zip)$/i, '') || 'Modpack', game: null, loader: null, build: null, files: [], jars: [], reports: [] };
+    const p = { kind: 'folder', name: str(fileName).replace(/\.(mrpack|zip)$/i, '') || 'Modpack', game: null, loader: null, build: null, files: [], jars: [], reports: [], read: (x) => zip.read(x.entry) };
     const item = (e) => ({ name: base(e.path), path: e.path, entry: e });
     /** The jars right in the mods folders given, or in a folder there named after the game's version (old Forge). */
     const jars = (folders) => { p.jars = entries.filter((e) => /\.(jar|litemod)$/i.test(e.path) && folders.some((f) => e.path.startsWith(f) && (!e.path.slice(f.length).includes('/') || /^1\.\d+(\.\d+)?\/[^/]+$/.test(e.path.slice(f.length))))).map(item); };
@@ -35,8 +34,8 @@
       const j = json(await zip.text(index.path)) || {}, d = j.dependencies || {}, k = Object.keys(INDEX).find((x) => d[x]);
       Object.assign(p, { kind: 'mrpack', name: str(j.name) || p.name, game: d.minecraft || null, loader: k ? INDEX[k] : null, build: k ? str(d[k]) : null });
       for (const f of Array.isArray(j.files) ? j.files : []) {
-        const path = safe(f.path), env = f.env || {};
-        if (!path || !/^mods\/[^/]+\.(jar|litemod)$/i.test(path)) continue;
+        const path = str(f && f.path).replace(/\\/g, '/'), env = (f && f.env) || {};
+        if (!/^mods\/[^/]+\.(jar|litemod)$/i.test(path)) continue;
         p.files.push({ path, name: base(path), url: (f.downloads && f.downloads[0]) || null, sha1: str(f.hashes && f.hashes.sha1).toLowerCase(), sha512: str(f.hashes && f.hashes.sha512).toLowerCase(), size: Number(f.fileSize) || 0,
           side: env.server === 'unsupported' ? 'client' : env.client === 'unsupported' ? 'server' : 'both', project: null, file: null });
       }

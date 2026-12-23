@@ -15,7 +15,7 @@
   const C = {}, KEEP = 4 << 20;
   // the game, Java and the libraries that come with them: never at fault by themselves
   const COMMON = /^(java|javax|jdk|sun|com\.sun|net\.minecraft|com\.mojang|net\.minecraftforge|net\.neoforged|cpw\.mods|net\.fabricmc\.(loader|api\.EnvType)|org\.quiltmc\.loader|org\.spongepowered|org\.lwjgl|com\.google|org\.apache|io\.netty|it\.unimi|org\.objectweb|com\.llamalad7|org\.slf4j|joptsimple|oshi|org\.joml|kotlin|scala|org\.prismlauncher|org\.multimc|net\.fabricmc\.devlaunchinjector|knot)\./;
-  const line = (s) => s.trim().slice(0, 300);
+  const line = (s) => s.trim().slice(0, 300), base = (p) => p.trim().split(/[\\/]/).pop();
 
   C.read = function (input) {
     let text = String(input || '').replace(/\r\n?/g, '\n').replace(/§[0-9a-fk-or]/gi, '');
@@ -46,8 +46,24 @@
       suspect({ id: m[2], why: 'The loader refuses it', line: line(m[0]), sure: true });
       if (/^\[MISSING\]$|^null$/.test(m[4])) r.missing.push({ id: m[1], by: m[2], spec: m[3] });
     }
-    re = /^\s*Mod '?([\w-]+)'? is incompatible with '?([\w-]+)'?[^\n]*/gm;
+    re = /Mod '?([\w-]+)'? is incompatible with '?([\w-]+)'?[^\n]*/g;
     while ((m = re.exec(text))) for (const id of [m[1], m[2]]) suspect({ id, why: 'The loader refuses it', line: line(m[0]), sure: true });
+    re = /Mod ([\w-]+) (requires|only supports) ([\w-]+) ([^\n]+)\n\s*Currently, [\w-]+ is ([^\n]+)/g;
+    while ((m = re.exec(text))) {
+      suspect({ id: m[1], why: 'The loader refuses it', line: line(m[0].replace(/\s+/g, ' ')), sure: true });
+      if (/^not installed/.test(m[5])) r.missing.push({ id: m[3], by: m[1], spec: m[4].trim() });
+    }
+    re = /Mod [\w-]+ is present in multiple files: ([^\n]+)/g;
+    while ((m = re.exec(text))) for (const f of m[1].split(', ')) suspect({ file: base(f), why: 'It is there twice', line: line(m[0]), sure: true });
+    re = /File ([^\n]+?) (?:is (?:a (?:Fabric|Quilt|LiteLoader) mod|for (?:an older|an old|Minecraft Forge)|not a (?:valid mod|jar) file|an incompatible version)|has an unrecognized)[^\n]*/g;
+    while ((m = re.exec(text))) suspect({ file: base(m[1]), why: 'The loader cannot use this file', line: line(m[0]), sure: true });
+    // Quilt names the mod by its name and then tells its file
+    re = /^(\S[^\n]*?) (requires|breaks) (any version|all versions|version [^\n]+?) of (\S+), (which is missing|which is present|but only wrong)|^Duplicate mandatory mod ids /gm;
+    while (/Quilt Loader/.test(text) && (m = re.exec(text))) {
+      const rest = text.slice(m.index), end = rest.search(/\n-- |\n---- /), part = end < 0 ? rest : rest.slice(0, end), files = m[2] === 'requires' ? / is loaded from ([^\n]+)/g : /\n- ([^\n]+)/g;
+      for (let f; (f = files.exec(part));) suspect({ file: base(f[1].split('!')[0]), why: m[1] ? 'The loader refuses it' : 'It is there twice', line: line(part.split('\n')[0]), sure: true });
+      if (m[5] === 'which is missing') r.missing.push({ id: m[4], by: m[1], spec: m[3] });
+    }
     const refused = r.suspects.length > 0;
 
     // ---------------------------------------------------------------- the loader or a mixin names the mod
@@ -55,12 +71,12 @@
     while ((m = re.exec(text))) suspect({ id: m[1], why: 'It fails while it starts', line: line(m[0]), sure: true });
     re = /^-- MOD (\S+) --$/gm;
     while ((m = re.exec(text))) suspect({ id: m[1], why: 'It fails while it loads', line: line((/Failure message: [^\n]*/.exec(text.slice(m.index)) || m)[0]), sure: true });
-    re = /^[^\n]*\(([\w-]+)\) encountered an error during the [^\n]*/gm;
+    re = /^[^\n]*\(([\w-]+)\) (?:encountered an error (?:during|while|processing)|has failed to load|has class loading errors|is missing a feature)[^\n]*/gm;
     while ((m = re.exec(text))) suspect({ id: m[1], why: 'It fails while it loads', line: line(m[0]), sure: true });
     re = /^[^\n]*(?:Mixin apply (?:for mod \S+ )?failed|Mixin \[[^\]]+\][^\n]*FAILED)[^\n]*/gm;
     while ((m = re.exec(text))) {
       const mod = /from mod ([\w-]+)/.exec(m[0]) || /for mod ([\w-]+)/.exec(m[0]), config = /([\w.-]+\.json):/.exec(m[0]);
-      if (mod && mod[1] !== '(unknown)') suspect({ id: mod[1], why: 'Its change to the game does not work', line: line(m[0]), sure: true });
+      if (mod) suspect({ id: mod[1], why: 'Its change to the game does not work', line: line(m[0]), sure: true });
       else if (config) suspect({ config: config[1], why: 'Its change to the game does not work', line: line(m[0]), sure: true });
     }
 
