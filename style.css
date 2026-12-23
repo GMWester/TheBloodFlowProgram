@@ -13,6 +13,8 @@ b { font-weight: 700; }
 .setup { flex: 1 1 20rem; margin: 0; padding-bottom: .55rem; font-size: 1.35rem; font-stretch: 72%; font-weight: 780; line-height: 1.35; }
 .setup > span { color: var(--bf-muted); font-weight: 560; }
 .pick { border: 0; border-bottom: 3px solid var(--bf-accent); background: transparent; color: var(--bf-text); padding: 0 .12em; margin: 0 .06em; font: inherit; font-weight: inherit; line-height: 1.15; cursor: pointer; }
+.pick { position: relative; }
+.pick::after { content: ""; position: absolute; top: -.45rem; right: -.2rem; bottom: -.45rem; left: -.2rem; } /* room for a finger */
 .pick:hover { background: var(--bf-surface-2); border-bottom-color: var(--bf-accent-2); }
 .pick.build { font-size: .72em; border-bottom-width: 2px; color: var(--bf-muted); }
 
@@ -104,6 +106,7 @@ progress { width: 100%; height: 6px; accent-color: var(--bf-accent-2); }
 .finding { display: grid; gap: .45rem; padding: .6rem .8rem; border: 1px solid var(--bf-border); border-left: 4px solid var(--bf-accent-2); border-radius: 4px var(--bf-radius) var(--bf-radius) 4px; background: var(--bf-surface); }
 .finding.stop { border-left-color: var(--bf-danger); }
 .finding p { margin: 0; overflow-wrap: anywhere; }
+.finding .bf-btn { max-width: 100%; padding-top: .25rem; padding-bottom: .25rem; overflow-wrap: anywhere; text-align: left; line-height: 1.3; }
 .finding .line { font-family: ui-monospace, "SF Mono", Consolas, "DejaVu Sans Mono", monospace; font-size: .76rem; color: var(--bf-muted); }
 .crash .findings { margin-top: .4rem; }
 

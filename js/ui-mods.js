@@ -67,7 +67,7 @@
   const COMES = { file: 'your own file' };
   function line(e) {
     const p = e.project, by = e.because && A.list.entries().find((x) => x.key === e.because), stops = A.findings.some((f) => f.level === 'stop' && f.keys.includes(e.key));
-    const more = [e.file ? e.file.name : '', e.file && e.file.channel !== 'release' ? `(${e.file.channel} version)` : '', by ? `needed by ${by.name}` : '', !p ? COMES.file : ''].filter(Boolean).join(', ');
+    const more = [e.file ? e.file.name : '', e.file && e.file.channel !== 'release' ? `${e.file.channel} version` : '', by ? `needed by ${by.name}` : '', !p ? COMES.file : ''].filter(Boolean).join(', ');
     return el('li', { class: 'row plain' + (e.state === 'none' || e.state === 'failed' ? ' off' : '') },
       el('div', { class: 't' }, el('div', { class: 'n' }, p ? el('button', { type: 'button', class: 'link', text: e.name, title: `Open its page on ${SITE[p.site]}`, onclick: () => BF.openUrl(p.page) }) : e.name),
         el('div', { class: 'm', text: e.state === 'looking' ? 'Looking for its file…' : more }),

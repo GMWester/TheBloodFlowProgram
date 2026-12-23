@@ -440,3 +440,9 @@ test('emptying the list also gives back the room of its files', async () => {
   w.list.clear();
   assert.deepEqual([w.names(), Array.from(w.kept.keys())], [[], []]);
 });
+
+test('the file of a mod that another one takes the place of is given back', async () => {
+  const w = await make({});
+  await w.list.addFile(loose('m-1.jar', 'mine@1')); await w.list.addFile(loose('m-2.jar', 'mine@2'));
+  assert.deepEqual(Array.from(w.kept.keys()), [`mods/${sha('mine@2')}.jar`]);
+});

@@ -46,7 +46,7 @@
     const file = (x) => ({ key: x.project.id, about: x.about, games: x.file.games, loaders: x.file.loaders });
     /** Why a mod cannot join what is there and taken, '' when it can. What it requires the list brings along. */
     function against(x) {
-      const f = check(have.concat(taken, [x]).map((y) => (y.project ? file(y) : y))).find((y) => y.keys.includes(x.project.id)
+      const f = check(have.concat(taken, [x]).map((y) => (y.file ? file(y) : y))).find((y) => y.keys.includes(x.project.id)
         && (y.kind === 'missing' ? !!y.fix && known.includes(String(y.fix.id).toLowerCase()) : y.level === 'stop' || y.kind === 'breaks' || y.kind === 'known'));
       return f ? f.text : '';
     }

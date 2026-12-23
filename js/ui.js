@@ -59,7 +59,9 @@
     }
     const box = U.el('div', { class: 'panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' },
       U.el('div', { class: 'panel-head' }, U.el('h2', { text: title }), !fixed && U.el('button', { type: 'button', class: 'iconbtn', 'aria-label': 'Close', onclick: close }, U.icon('x'))), inside);
-    const veil = U.el('div', { class: 'veil', onpointerdown: (e) => { if (e.target === veil && !fixed) close(); } }, box);
+    // pressed and let go beside the panel; not at the press alone, or the tap would also reach what is underneath
+    let beside = false;
+    const veil = U.el('div', { class: 'veil', onpointerdown: (e) => { beside = e.target === veil; }, onclick: (e) => { if (beside && e.target === veil && !fixed) close(); } }, box);
     const me = { body: inside, close, box, fixed };
     doc.body.append(veil);
     open.push(me);

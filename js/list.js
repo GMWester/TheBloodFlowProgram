@@ -122,6 +122,7 @@
     const idOf = (e) => (e.about && e.about.mods.length ? e.about.mods[0].id.toLowerCase() : '');
     function drop(old, instead) {
       entries = entries.filter((e) => e !== old);
+      if (old.held && !entries.some((e) => e.held === old.held)) forget(old.held);
       for (const e of entries) if (e.because === old.key) e.because = instead.key;
     }
     /** The later one of two entries for the same mod stays. */

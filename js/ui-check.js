@@ -4,6 +4,7 @@
   const U = root.UI, A = root.App, { Crash } = root, el = U.el, $ = (id) => document.getElementById(id);
   const HOW = { declared: 'The mods say so themselves.', files: 'Found in the files.', known: 'Known to BloodCraft; the mods do not say it.' };
   const nameOf = (key) => { const e = A.list.entries().find((x) => x.key === key); return e ? e.name : ''; };
+  const fileOf = (key) => { const e = A.list.entries().find((x) => x.key === key); return e && e.file ? e.file.name : nameOf(key); };
   const code = (f) => `${f.kind} ${f.keys.join(' ')} ${f.text}`;
 
   // ---------------------------------------------------------------- doing what a finding proposes
@@ -20,7 +21,7 @@
     if (fix && LABEL[fix.action]) out.push(el('button', { type: 'button', class: 'bf-btn small', 'data-k': 'f ' + id, text: LABEL[fix.action], onclick: () => run(f) }));
     if (fix && fix.action === 'add') out.push(el('button', { type: 'button', class: 'bf-btn small', 'data-k': 'f ' + id, text: `Add ${fix.id}`, onclick: () => run(f) }));
     const first = fix && fix.action === 'remove' ? fix.key : null;
-    for (const key of (first ? [first] : []).concat(f.keys.filter((k) => k !== first)).slice(0, 2)) if (nameOf(key)) out.push(el('button', { type: 'button', class: 'bf-btn small' + (key === first ? '' : ' in'), 'data-k': `r ${id} ${key}`, text: `Remove ${nameOf(key)}`, onclick: () => run(Object.assign({}, f, { fix: { action: 'remove', key } })) }));
+    for (const key of (first ? [first] : []).concat(f.keys.filter((k) => k !== first)).slice(0, 2)) if (nameOf(key)) out.push(el('button', { type: 'button', class: 'bf-btn small', 'data-k': `r ${id} ${key}`, text: `Remove ${f.kind === 'twice' ? fileOf(key) : nameOf(key)}`, onclick: () => run(Object.assign({}, f, { fix: { action: 'remove', key } })) }));
     return [bad && el('p', { class: 'small' }, `${bad.message}. `, bad.search && el('button', { type: 'button', class: 'link', text: `Search for "${bad.search}"`, onclick: () => root.UiMods.search(bad.search) })), el('div', { class: 'actions' }, out)];
   }
   const finding = (f) => el('div', { class: `finding ${f.level}` }, el('p', { text: /[.!?]$/.test(f.text) ? f.text : f.text + '.' }), el('p', { class: 'muted small', text: HOW[f.how] || '' }), buttons(f));

@@ -54,6 +54,8 @@ test('a mod in the list is known by its page too, whatever id its file has, and 
   const r = Perf.set([hit('krypton-fnp'), hit('sodium'), hit('embeddium')], { check, have });
   assert.deepEqual(brief(r), { take: [], there: ['Sodium', 'Krypton'], left: ['embeddium: Does the same as Sodium'] });
   assert.equal(Perf.mark({ slug: 'embeddium', id: 'x' }, have), 'Does the same as Sodium');
+  const app = [{ key: 'modrinth:s', ...hit('sodium'), file: undefined, name: 'Sodium', games: ['1.21.1'], loaders: ['fabric'] }];
+  assert.deepEqual(brief(Perf.set([hit('lithium'), hit('ebe', { breaks: ['sodium'] })], { check, have: app })).take, ['lithium'], 'what the app hands over is checked against as well');
   const cf = [{ key: 'curseforge:1', about: null, project: { site: 'curseforge', id: '1', slug: 'x', also: hit('sodium').project }, name: 'Sodium' }];
   assert.deepEqual(brief(Perf.set([hit('sodium')], { check, have: cf })).take, [], 'also when it is on both sites');
 });
