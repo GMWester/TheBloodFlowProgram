@@ -108,7 +108,10 @@ pub fn java_installed(state: State<'_, AppState>) -> Vec<Installed> {
 }
 
 #[tauri::command]
-pub async fn java_remove(state: State<'_, AppState>, major: u32) -> Result<(), String> {
+pub async fn java_remove(state: State<'_, AppState>, java_state: State<'_, JavaState>, major: u32) -> Result<(), String> {
+    if java_state.running.any() {
+        return Err("A module runs a Java program. Stop it first.".into());
+    }
     runtimes::remove(&state.paths.root, major)
 }
 

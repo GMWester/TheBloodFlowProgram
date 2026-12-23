@@ -247,7 +247,10 @@ pub fn installed(root: &Path) -> Vec<Installed> {
 }
 
 pub fn remove(root: &Path, major: u32) -> Result<(), String> {
-    match std::fs::remove_dir_all(folder(root).join(major.to_string())) {
+    let dir = folder(root).join(major.to_string());
+    // first what says that it is complete: if something else then stays, it does not count as ready
+    let _ = std::fs::remove_file(dir.join(INFO));
+    match std::fs::remove_dir_all(dir) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Java {major} cannot be removed (is a program still using it?): {e}")),
         _ => Ok(()),
     }

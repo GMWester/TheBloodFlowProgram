@@ -2,7 +2,7 @@
 // Run: node --test tests/unit/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Programs } from '../../src/js/programs.js';
+import { Programs, Consent } from '../../src/js/programs.js';
 
 const A = { name: 'a' }, B = { name: 'b' };
 function make() {
@@ -55,4 +55,65 @@ test('a program that starts after its frame is gone is forgotten, too', () => {
   p.hear(4, 'java.output', { lines: ['y'] });
   p.hear(4, 'java.ended', { code: 1, stopped: true });
   assert.deepEqual([told.length, p.kept()], [0, 0]);
+});
+
+/** A Consent whose question the test answers; `clock.now` in ms. */
+function consent({ already = false } = {}) {
+  const asked = [], given = [], clock = { now: 1000 };
+  const c = new Consent({ allowed: async () => already, allow: async (id) => given.push(id), ask: (m, signal) => new Promise((ok) => { asked.push({ name: m.name, answer: ok }); signal.addEventListener('abort', () => ok(false)); }), now: () => clock.now });
+  return { c, asked, given, clock };
+}
+const M = { id: 'bloodcraft', name: 'BloodCraft' };
+const settle = () => new Promise((ok) => setImmediate(ok));
+
+test('allowed once: no question', async () => {
+  const { c, asked } = consent({ already: true });
+  await c.get(M, new AbortController().signal);
+  assert.equal(asked.length, 0);
+});
+
+test('two wishes at the same time are one question', async () => {
+  const { c, asked, given } = consent(), { signal } = new AbortController();
+  const both = [c.get(M, signal), c.get(M, signal)];
+  await settle();
+  assert.equal(asked.length, 1);
+  asked[0].answer(true);
+  await Promise.all(both);
+  assert.ok(given.length >= 1 && given.every((id) => id === 'bloodcraft'));
+});
+
+test('after a No the module cannot ask again at once: time to leave it', async () => {
+  const { c, asked, given, clock } = consent(), { signal } = new AbortController();
+  const first = c.get(M, signal);
+  await settle();
+  asked[0].answer(false);
+  await assert.rejects(first, /BloodCraft may not run programs: you have not allowed it/);
+  clock.now += 2900;
+  await assert.rejects(c.get(M, signal), /not allowed/);
+  assert.equal(asked.length, 1);
+  clock.now += 200;
+  const later = c.get(M, signal);
+  await settle();
+  assert.equal(asked.length, 2, 'a while later it may');
+  asked[1].answer(true);
+  await later;
+  assert.deepEqual(given, ['bloodcraft']);
+});
+
+test('a module that is closed asks nothing and gets nothing', async () => {
+  const { c, asked, given } = consent(), gone = new AbortController();
+  const at = c.get(M, gone.signal);
+  gone.abort(); // while BloodFlow looks up whether it may
+  await assert.rejects(at, /BloodCraft was closed/);
+  assert.equal(asked.length, 0);
+  const open = new AbortController(), during = c.get(M, open.signal);
+  await settle();
+  open.abort();
+  await assert.rejects(during, /BloodCraft was closed/);
+  assert.deepEqual(given, []);
+  const again = c.get(M, new AbortController().signal); // opened anew: that was no No
+  await settle();
+  assert.equal(asked.length, 2);
+  asked[1].answer(true);
+  await again;
 });

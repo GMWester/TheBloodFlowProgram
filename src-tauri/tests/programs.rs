@@ -190,9 +190,10 @@ fn a_window_takes_only_its_own_programs_with_it() {
     gone_within(&both[&c], 3);
     assert!(both[&b].iter().all(|p| running_now(*p)), "the other window's goes on");
     assert!(running.get(a).is_none() && running.get(b).is_some());
+    assert!(running.any());
     running.get(b).unwrap().stop();
     assert_eq!(rx.recv_timeout(Duration::from_secs(8)).unwrap(), (b, "end true".to_string()));
-    assert!(running.get(b).is_none());
+    assert!(running.get(b).is_none() && !running.any());
 }
 
 /// Not a test of its own: `everything_ends_when_bloodflow_is_killed` starts this as a stand-in for BloodFlow.

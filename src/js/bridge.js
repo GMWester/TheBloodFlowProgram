@@ -8,7 +8,7 @@
 import { invoke, listen, listenHere } from './api.js';
 import { state } from './state.js';
 import { toast, confirmDialog } from './ui.js';
-import { Programs } from './programs.js';
+import { Programs, Consent } from './programs.js';
 import * as geo from './location.js';
 import { takeQueued, openDocs, handlersFor } from './docs.js';
 
@@ -68,23 +68,20 @@ function stopPrograms(entry) {
   for (const run of stay ? programs.all(entry) : programs.take(entry)) invoke('java_stop', { run }).catch(() => {});
 }
 
-const asking = new Map(); // module id -> the question that is open
-/** Goes on once the user has allowed the module to run programs (asked once, and never after it closed). */
+const consent = new Consent({
+  allowed: (id) => invoke('java_allowed', { id }),
+  allow: (id) => invoke('java_allow', { id, allow: true }),
+  ask: (m, signal) => confirmDialog({
+    title: `Let ${m.name} run programs?`,
+    body: 'It wants to start Java programs on this computer, such as a Minecraft server with the mods you chose. They can do anything you can do, for example read and change your files. Allow this only if you trust the module and the mods.',
+    confirm: 'Allow', cancel: "Don't allow", signal,
+  }).then((r) => r.ok),
+});
+/** Goes on once the user has allowed the module to run programs. */
 async function mayRunPrograms(m, e) {
   need(m, 'java');
   if (e.widget) throw new Error('Widgets cannot run programs: open the module');
-  if (await invoke('java_allowed', { id: m.id })) return;
-  if (!asking.has(m.id)) {
-    asking.set(m.id, confirmDialog({
-      title: `Let ${m.name} run programs?`,
-      body: 'It wants to start Java programs on this computer, such as a Minecraft server with the mods you chose. They can do anything you can do, for example read and change your files. Allow this only if you trust the module and the mods.',
-      confirm: 'Allow', cancel: "Don't allow", signal: e.closed.signal,
-    }).finally(() => asking.delete(m.id)));
-  }
-  const { ok } = await asking.get(m.id);
-  if (!ok) throw new Error(`${m.name} may not run programs: you have not allowed it`);
-  if (e.closed.signal.aborted) throw new Error(`${m.name} was closed`);
-  await invoke('java_allow', { id: m.id, allow: true });
+  await consent.get(m, e.closed.signal);
 }
 
 let watchSeq = 0;

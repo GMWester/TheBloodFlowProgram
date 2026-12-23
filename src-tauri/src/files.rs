@@ -278,8 +278,12 @@ async fn download(target: &Path, url: &str, ask: Ask, progress: impl Fn(u64, Opt
     }
     file.flush().map_err(|e| e.to_string())?;
     drop(file);
-    // (an answer that says "not found" is not the file: its status says what happened, as without a sum)
-    if let (Some(s), Some(want), 200..=299) = (sum, &sha1, status) {
+    if let (Some(s), Some(want)) = (sum, &sha1) {
+        // "not found" and the like: the status says it, and the page that came with it is not the file
+        if !(200..300).contains(&status) {
+            let _ = std::fs::remove_file(&part);
+            return Ok((status, received));
+        }
         if !want.eq_ignore_ascii_case(&hex(&s.finalize())) {
             let _ = std::fs::remove_file(&part);
             return Err(format!("{} arrived damaged", target.file_name().unwrap_or_default().to_string_lossy()));
@@ -500,6 +504,7 @@ mod tests {
         assert!(get(&sum, true, "/mod.jar").is_err(), "a part of something else");
         assert!(nothing_left());
         assert_eq!(get(&sum, false, "/no.jar").map(|r| r.0), Ok(404), "what is not there says so itself");
+        assert!(nothing_left(), "and its \"not found\" page is not taken for the file");
     }
 
     #[test]

@@ -106,6 +106,11 @@ impl Running {
         lock(&self.all).get(&run).map(|(_, p)| p.clone())
     }
 
+    /// Whether one runs, in any window.
+    pub fn any(&self) -> bool {
+        !lock(&self.all).is_empty()
+    }
+
     /// Ends every program of a window (it closed, or its page starts anew).
     pub fn stop_window(&self, window: &str) {
         let of: Vec<_> = lock(&self.all).values().filter(|(w, _)| w == window).map(|(_, p)| p.clone()).collect();

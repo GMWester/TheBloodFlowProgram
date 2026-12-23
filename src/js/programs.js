@@ -1,5 +1,6 @@
 // Which program belongs to which module frame (BloodFlow.java, computers). The backend numbers programs, a
-// frame gives each a key of its own. No page and no backend in here (tests/unit/programs.test.mjs).
+// frame gives each a key of its own; and whether a module may run any. No page and no backend in here
+// (tests/unit/programs.test.mjs).
 export class Programs {
   /** `tell(entry, event, data)`: what a frame hears of its programs; `data.key` says which. */
   constructor(tell) {
@@ -60,5 +61,42 @@ export class Programs {
   /** How many are remembered for later (for tests). */
   kept() {
     return this.early.size + this.gone.size;
+  }
+}
+
+/** After a "Don't allow" a module cannot ask again at once: time to leave it. */
+const PAUSE = 3000;
+
+/** Whether the user lets a module run programs: asked once, never for a module that is closed. */
+export class Consent {
+  /**
+   * `allowed(id)` and `allow(id)`: the backend's memory. `ask(module, signal)`: the question, resolves
+   * true or false (false when `signal` says that the module was closed).
+   */
+  constructor({ allowed, allow, ask, now = Date.now }) {
+    Object.assign(this, { allowed, allow, ask, now });
+    this.open = new Map(); // id -> the question that is open
+    this.refused = new Map(); // id -> when
+  }
+
+  /** Resolves once the module may, else rejects with the reason. */
+  async get(module, signal) {
+    const { id, name } = module;
+    const closed = () => { if (signal.aborted) throw new Error(`${name} was closed`); };
+    const yes = await this.allowed(id);
+    closed();
+    if (yes) return;
+    if (!this.open.has(id)) {
+      if (this.now() - (this.refused.get(id) ?? -PAUSE) < PAUSE) this.no(name);
+      this.open.set(id, this.ask(module, signal).finally(() => this.open.delete(id)));
+    }
+    const ok = await this.open.get(id);
+    closed();
+    if (!ok) { this.refused.set(id, this.now()); this.no(name); }
+    await this.allow(id);
+  }
+
+  no(name) {
+    throw new Error(`${name} may not run programs: you have not allowed it`);
   }
 }

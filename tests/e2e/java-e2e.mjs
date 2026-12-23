@@ -70,6 +70,10 @@ try {
   await press("Don't allow");
   await said('failed: BloodTestJava may not run programs');
   check("Don't allow: nothing starts", processes().length === 0);
+  await inside(() => { run(); });
+  await sleep(600);
+  check('and it cannot ask again at once', (await dialog()) === null && (await log()).split('may not run programs').length === 3);
+  await sleep(2600);
 
   await inside(() => { install(); install(); });
   await wait('the question', dialog);
