@@ -124,12 +124,12 @@
 
   // ---------------------------------------------------------------- saving
   const canWrite = () => BF.inApp && !!(BF.files.folder && BF.files.folder.write) && !A.mobile;
-  const packName = () => A.packName || `My ${A.setup.game} mods`;
+  const packName = () => (A.pack && A.pack.name) || `My ${A.setup.game} mods`, fileName = () => packName().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').slice(0, 100);
   function savePanel() {
     const w = A.list.waiting().length, none = A.list.entries().filter((e) => !e.file || e.state === 'none').length;
     const way = (name, text, go) => el('li', {}, el('button', { type: 'button', class: 'choice', onclick: () => { p.close(); go().catch((e) => A.toast(`Saving failed: ${e.message}`, true)); } }, el('span', { class: 'n', text: name }), el('span'), el('span', { class: 'd', text })));
     const p = U.panel({ title: 'Save the mods', body: [el('ul', { class: 'rows' }, canWrite() && way('Into a folder', 'For your launcher: choose the mods folder of the game.', toFolder), way('As a zip', 'All jar files in one file.', toZip), root.Packs && A.setup.build && ['fabric', 'quilt', 'forge', 'neoforge'].includes(A.setup.loader) && way('As a modpack (.mrpack)', 'For the Modrinth App, Prism Launcher and others. It holds links instead of files, so it is small.', toPack)),
-      w > 0 && el('p', { class: 'small', text: `${U.count(w, 'file')} can only be downloaded on the mods' pages and will be missing.` }), none > 0 && el('p', { class: 'small', text: `${U.count(none, 'mod')} without a file for this setup will be missing.` })] });
+      A.pack && A.pack.whole && el('p', { class: 'small', text: `Only the mods are saved, not the settings, resource packs and shaders of ${A.pack.name}.` }), w > 0 && el('p', { class: 'small', text: `${U.count(w, 'file')} can only be downloaded on the mods' pages and will be missing.` }), none > 0 && el('p', { class: 'small', text: `${U.count(none, 'mod')} without a file for this setup will be missing.` })] });
   }
   async function work(title, go) {
     const bar = U.progress(title);
@@ -151,12 +151,12 @@
   async function toZip() {
     const r = await work('Fetching the mods', (o) => Save.zip(A.list, o));
     if (r.stopped) { tell(r); return; }
-    if (await BF.files.saveAs(r.blob, { name: `${packName()}.zip`, types: [{ name: 'Zip archive', extensions: ['zip'] }] })) tell(r, 'as a zip');
+    if (await BF.files.saveAs(r.blob, { name: `${fileName()}.zip`, types: [{ name: 'Zip archive', extensions: ['zip'] }] })) tell(r, 'as a zip');
   }
   async function toPack() {
     const r = await work('Making the modpack', (o) => Save.mrpack(A.list, Object.assign({ name: packName(), setup: A.setup }, o)));
     if (r.stopped) { tell(r); return; }
-    if (await BF.files.saveAs(r.blob, { name: `${packName()}.mrpack`, types: [{ name: 'Modrinth modpack', extensions: ['mrpack'] }] })) tell(r, 'as a modpack');
+    if (await BF.files.saveAs(r.blob, { name: `${fileName()}.mrpack`, types: [{ name: 'Modrinth modpack', extensions: ['mrpack'] }] })) tell(r, 'as a modpack');
   }
 
   // ---------------------------------------------------------------- wiring
@@ -176,7 +176,7 @@
     $('add-folder').hidden = !BF.inApp || A.mobile;
     $('drop-hint').hidden = A.mobile;
     $('save').addEventListener('click', savePanel);
-    $('clear').addEventListener('click', async () => { if (await U.ask('Empty the list', `All ${U.count(A.list.entries().length, 'mod')} are taken out.`, [{ label: 'Empty it', value: true, primary: true }, { label: 'Keep them', value: false }])) { A.packName = ''; A.list.clear(); } });
+    $('clear').addEventListener('click', async () => { if (await U.ask('Empty the list', `All ${U.count(A.list.entries().length, 'mod')} are taken out.`, [{ label: 'Empty it', value: true, primary: true }, { label: 'Keep them', value: false }])) { A.from(null); A.list.clear(); } });
     let was = '';
     A.on('setup', () => { const now = A.text(); if (now !== was) { was = now; search(); } drawSoon(); });
     A.on('settings', () => search());

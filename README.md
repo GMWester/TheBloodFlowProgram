@@ -14,7 +14,7 @@ Search Modrinth and CurseForge together, or bring your own:
 - **a mods folder** (on computers);
 - **a modpack**: Modrinth's `.mrpack`, CurseForge's zip, an exported instance of Prism Launcher or MultiMC, or any zip with mods in it. It sets the version, the loader and the list, with exactly the files it names.
 
-What a mod requires comes along and goes again when nothing needs it. **Save** puts the mods into the folder of your launcher, into a zip, or into a `.mrpack` that the Modrinth App, Prism Launcher and others open.
+What a mod requires comes along and goes again when nothing needs it. **Save** puts the mods into the folder of your launcher, into a zip, or into a `.mrpack` that the Modrinth App, Prism Launcher and others open. Only mods are saved: the settings, resource packs and shaders of a pack you opened are not in it.
 
 ### CurseForge
 CurseForge answers apps only with a key. Until BloodCraft has one of its own, you can enter yours in the module's settings (console.curseforge.com, API keys); without a key only Modrinth is searched. The key is sent to CurseForge and to nobody else.

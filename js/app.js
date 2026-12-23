@@ -10,7 +10,7 @@
 (function (root) {
   'use strict';
   const U = root.UI, BF = root.BloodFlow, { Net, Versions, Loaders, Sites, Source, Zip, Jar, ModList, Packs, Check, Crash, Fix } = root;
-  const A = root.App = { setup: null, versions: [], versionsAt: 0, lists: null, findings: [], reports: [], settings: {}, tab: 'mods', mobile: false, trouble: '' };
+  const A = root.App = { setup: null, versions: [], versionsAt: 0, lists: null, findings: [], reports: [], settings: {}, tab: 'mods', mobile: false, trouble: '', pack: null };
   const $ = (id) => document.getElementById(id);
   const watchers = {};
   A.on = (what, fn) => { (watchers[what] = watchers[what] || []).push(fn); };
@@ -201,6 +201,9 @@
     await A.openPack(folder.name, async () => Packs.ofFiles(folder.name, items.map((f) => Source.ofDoc(f))));
   };
 
+  /** Which pack the list came from, null for none; whole: it held more than mods. */
+  A.from = (pack) => { A.pack = pack; A.store.set('pack', pack); };
+
   /** Puts a pack in the place of the list and checks it. */
   A.openPack = async function (name, load) {
     const n = A.list.entries().length;
@@ -219,7 +222,7 @@
       if (!r) { A.toast('Stopped: your list is as it was'); return; }
       A.setup = A.list.setup();
       A.reports = pack.reports.map((x) => ({ name: x.name, text: async () => new TextDecoder().decode(await pack.read(x)) }));
-      A.packName = pack.name;
+      A.from({ name: pack.name, whole: pack.kind !== 'folder' });
       stopped = false;
       A.emit('setup'); A.emit('reports');
       preciseJava(A.setup);

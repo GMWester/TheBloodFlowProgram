@@ -21,6 +21,7 @@
     await A.init();
     for (const part of [root.UiSetup, root.UiMods, root.UiPerf, root.UiCheck]) part.init();
     A.setup = await A.list.restore();
+    A.pack = (await A.store.get('pack')) || null;
     if (A.setup) A.emit('setup');
     A.show('mods');
     A.say('Loading the lists of versions and loaders…');
