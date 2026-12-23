@@ -15,7 +15,7 @@
 - Branch `bloodcraft` (orphan, SHA-256 repository), worktree `/home/user/bloodcraft`; id `bloodcraft`, name `BloodCraft`, version 1.0.0, `GPL-2.0-only`, author GMWester, `minAppVersion` 1.2.1, permissions `files`, `network`. Not pushed without the user's word.
 - Runs in WebKit of iOS 14 and macOS 10.15: no lookbehind in regular expressions, no `Array.prototype.at`, no `structuredClone`, no private fields, no top-level await.
 - No code from other servers; the services only give data. Modrinth: at most 300 requests a minute, so ask in bulk (`/v2/projects`, `/v2/version_files`).
-- CurseForge's key comes from the module setting `curseforgeKey` and goes only to `api.curseforge.com` and CurseForge's file servers, never into a log, a message or the saved list.
+- CurseForge's key is the module setting `curseforgeKey`, else the one that comes with the module (`js/key.js`, empty until CurseForge has issued it), and goes only to `api.curseforge.com` and CurseForge's file servers, never into a log, a message or the saved list.
 - Every finding says how it is known: `declared` (by the mod), `files` (found in the files), `known` (on the module's list).
 - "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." in the page and the README.
 - Colours only from the theme (`--bf-*`), usable at 360 px, by keyboard and by touch.
@@ -89,11 +89,12 @@
 
 **Files:** Create `js/sites.js`, `tests/sites.test.mjs`, `tests/data/modrinth-*.json`, `tests/data/curseforge-*.json` (in the documented shape).
 
-**Interfaces — Consumes:** `Net`. **Produces:** `Sites.create({ net, key }) -> { modrinth, curseforge, search, ... }`; both sites give the same shapes:
+**Interfaces — Consumes:** `Net`. **Produces:** `Sites.create({ net, key: () => string }) -> { modrinth, curseforge, search, elsewhere, ... }`; both sites give the same shapes:
 - `search({ text, game, loader, filter: 'all' | 'world' | 'performance', from }) -> { total, items: [Project] }`, `Project = { site, id, slug, name, author, summary, icon, downloads, page, side }`
 - `files(project, { game, loader }) -> [SiteFile]`, `SiteFile = { site, project, id, name, version, channel: 'release' | 'beta' | 'alpha', time, url | null, size, sha1, needs: [{ project, kind: 'required' | 'optional' | 'incompatible' | 'inside' }], games, loaders }`
 - `projects(ids)`, `byHash([{ sha1, fingerprint }]) -> Map`
 - `Sites.search(...)`: both at once; a project on both (same name without case, spaces and signs, and one of: same author, same source address) is one item with `also`; one site failing gives the other's results and a note.
+- `elsewhere(siteFiles) -> Promise<Map<SiteFile, url>>`: for files CurseForge gives no address for, the same file (SHA-1) on Modrinth, asked for all at once.
 - `Sites.newest(files) -> SiteFile | null`: newest release, else newest beta, else newest alpha.
 - `Sites.fingerprint(bytes) -> number`: CurseForge's murmur2 (seed 1, bytes 9, 10, 13, 32 left out).
 
@@ -105,9 +106,9 @@
 
 **Interfaces — Consumes:** `Sites`, `Jar`, `Loaders.runs`. **Produces:** `ModList.create({ sites, describe, store }) -> list`;
 `Entry = { key, from: 'modrinth' | 'curseforge' | 'file', project, file, about: ModFile | null, because: key | null, state: 'ok' | 'looking' | 'none' | 'failed', note }`;
-`list.entries()`, `list.add(project)`, `list.addFile(source)`, `list.remove(key)` (also what only it needed), `list.setSetup(setup)`, `list.save()`, `list.restore()`, `list.onChange(fn)`, `list.describeAll({ onProgress, stop })`, `list.fetch(key) -> Promise<Blob>` (downloaded, and refused when it is not the file the site described).
+`list.entries()`, `list.add(project)`, `list.addFile(source)`, `list.remove(key)` (also what only it needed), `list.setSetup(setup)`, `list.save()`, `list.restore()`, `list.onChange(fn)`, `list.describeAll({ onProgress, stop })`, `list.fetch(key) -> Promise<Blob>` (downloaded, and refused when it is not the file the site described), `list.waiting() -> [{ key, name, page, sha1, size }]` (files only the user can get), `list.offer(source) -> Promise<bool>` (takes a file when it is one of those, by size and SHA-1).
 
-- [ ] Failing tests: `fetch` refuses a file with another hash; adding brings required projects once, also in circles; removing takes along what nothing else needs; a loose jar whose hash a site knows becomes that project's entry; the same mod id from two sources is one entry; `setSetup` keeps every entry and marks those without a file; an answer that comes after `setSetup` for the old setup is thrown away; `save` and `restore` give the same list, without a key in it. Implement. Tests pass. Commit.
+- [ ] Failing tests: a file CurseForge gives no address for comes from Modrinth when the same one is there, and is `waiting` otherwise; `offer` takes the right file under any name and no other; `fetch` refuses a file with another hash; adding brings required projects once, also in circles; removing takes along what nothing else needs; a loose jar whose hash a site knows becomes that project's entry; the same mod id from two sources is one entry; `setSetup` keeps every entry and marks those without a file; an answer that comes after `setSetup` for the old setup is thrown away; `save` and `restore` give the same list, without a key in it. Implement. Tests pass. Commit.
 
 ### Task 7: The check
 
@@ -147,7 +148,7 @@
 Top bar: version, loader, build; tabs Mods, Performance, Check. From 900 px the Mods page shows search and list side by side.
 
 - [ ] Setup: pickers with a search field and groups; loaders of the chosen version; "last list from <date>" without a network.
-- [ ] Mods: search with filter, rows with add; the list with state, reason ("needed by …") and remove; Add files (jar, zip, mrpack), dropping, `files.onOpen`; Save (folder, zip, mrpack); without a CurseForge key one line that leads to the setting.
+- [ ] Mods: search with filter, rows with add; the list with state, reason ("needed by …") and remove; Add files (jar, zip, mrpack), dropping, `files.onOpen`; Save (folder, zip, mrpack); without a CurseForge key one line that leads to the setting; files only the user can get: "Open their pages", then the Downloads folder is looked at every two seconds (computers: picked once and remembered) until all are there.
 - [ ] Performance: the set with "Add the set", all others by downloads, 50 at a time; flags with memory, cores, playing or server, each with its reason; Copy.
 - [ ] Check: progress and Stop; findings grouped by level, with buttons for the fix (add what is missing, remove, take another version); a place for a crash report; "nothing found" says what was looked at.
 - [ ] The page check drives all of it in Chromium at 360 px and 1280 px with made answers, then once with the real services. Commit.

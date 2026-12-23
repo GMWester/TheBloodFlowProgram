@@ -48,9 +48,13 @@ cause crashes".
 - Module rules of AI_GUIDE.md: GPL-2.0-only, all platforms, works with a mouse, touch and keyboard from 360 px
   up, theme variables, no code from other servers, SDK storage.
 - Module frames cannot start programs: steps 2 and 3 need a new app version. Phones never run the server.
-- CurseForge answers only with a key that belongs to one person and may not be passed on: the user enters
-  their own (a module setting). Authors can forbid downloads outside CurseForge's site: then the module opens
-  the page and takes the file from the user.
+- CurseForge answers only with a key it issued. As Prism Launcher does (looked up in its source on
+  2026-12-23, at the user's request), BloodCraft gets a key of its own: GMWester asks CurseForge for it once,
+  and it comes with the module, so nobody else needs one. Prism's own key may not be used by others. Until it
+  is there, and for anyone who prefers it, a key can be entered in the module's settings.
+- Authors can forbid downloads outside CurseForge's site: CurseForge then gives no address. As Prism does,
+  the module first looks for the same file (by its SHA-1) on Modrinth, and for the rest opens the mod's page
+  and waits for the file: in the Downloads folder, where the app can read it, or handed over by the user.
 - Mojang has no server for versions before 1.2.5 (67 releases, betas and alphas): no exact map there.
 - Minecraft's EULA has to be accepted by the user before a server runs.
 - "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." stands in the
