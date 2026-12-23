@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>BloodTestJava</title>
+  <link rel="stylesheet" href="/_sdk/bloodflow.css">
+  <script src="/_sdk/bloodflow.js"></script>
+</head>
+<body>
+  <!-- Test module (tests/e2e/java-e2e.mjs): a small Java program (Talk.java) through BloodFlow.java. Licensed GPL-2.0-only. -->
+  <h1>BloodTestJava</h1>
+  <p id="status"></p>
+  <pre id="log"></pre>
+  <script>
+    // The test drives these; everything that happens is a line in #log.
+    var log = document.getElementById('log'), program = null;
+    function say(s) { log.textContent += s + '\n'; }
+    function status() { return BloodFlow.java.status(21).then(function (s) { document.getElementById('status').textContent = JSON.stringify(s); }); }
+    function install() {
+      var last = 0;
+      return BloodFlow.java.install(21, function (p) { last = p.received; }).then(function (s) { say('installed ' + s.state + ' ' + s.version + ' after ' + last); return status(); }).catch(function (e) { say('install failed: ' + e.message); });
+    }
+    function run() {
+      say('starting');
+      return fetch('talk.jar').then(function (r) { return r.arrayBuffer(); })
+        .then(function (b) { return BloodFlow.files.write('talk here/talk.jar', b); })
+        .then(function () { return BloodFlow.java.run({ java: 21, args: ['-Xmx64m', '-jar', 'talk.jar', 'ä ö', 'b'], cwd: 'talk here', onOutput: function (l) { l.forEach(function (x) { say('> ' + x); }); } }); })
+        .then(function (p) { program = p; say('started'); p.exit.then(function (e) { say('ended ' + e.code + (e.stopped ? ' stopped' : '')); }); })
+        .catch(function (e) { say('failed: ' + e.message); });
+    }
+    function tell(text) { return program.write(text + '\n').catch(function (e) { say('write failed: ' + e.message); }); }
+    BloodFlow.ready().then(status).catch(function (e) { say('status failed: ' + e.message); });
+  </script>
+</body>
+</html>

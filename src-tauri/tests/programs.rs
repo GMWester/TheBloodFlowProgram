@@ -295,6 +295,16 @@ fn none_of_bloodflows_environment() {
     assert!(!lines.iter().any(|l| l.contains("from-outside")), "{:?}", lines.iter().find(|l| l.contains("from-outside")));
 }
 
+/// Java reads and writes file names in the letters of the language settings; a desktop may have none set.
+#[cfg(unix)]
+#[test]
+fn letters_beyond_ascii() {
+    let d = folder("a");
+    let (_p, rx) = start(&shell(&d, "locale charmap", ""));
+    let (lines, _) = all(&rx, 10);
+    assert_eq!(lines.last().map(String::as_str), Some("UTF-8"), "with LC_ALL={:?} LC_CTYPE={:?} LANG={:?} outside", std::env::var("LC_ALL"), std::env::var("LC_CTYPE"), std::env::var("LANG"));
+}
+
 #[test]
 fn something_that_is_no_program() {
     let d = folder("a");

@@ -1,6 +1,6 @@
 // Runs one module. The iframe is created when the module opens and removed when
 // it closes, so a module uses no memory or CPU while it is not on screen.
-import { h, icon, showMenu, toast } from '../ui.js';
+import { h, icon, showMenu, toast, confirmDialog } from '../ui.js';
 import { state, moduleUrl, moduleIconUrl, installedById } from '../state.js';
 import { attach } from '../bridge.js';
 import { createShortcut, removeModule, shortcutLabel } from '../actions.js';
@@ -23,7 +23,7 @@ export function frameAllow(m) {
 // Documents for the module that is on screen go straight to it.
 onDeliver((moduleId, docs, how) => current?.id === moduleId && deliverDocs(moduleId, docs, how));
 
-let current = null; // { id, view, frame, detach }
+let current = null; // { id, view, frame, detach, running, stop }
 
 export function isRunning(id) {
   return current?.id === id;
@@ -53,9 +53,13 @@ export function openModule(root, id, { palette }) {
     sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock',
     allow: frameAllow(m),
   });
+  // Programs the module runs (BloodFlow.java): the bar says so and can stop them.
+  const stop = () => detach.stopPrograms();
+  const running = h('button', { class: 'btn quiet running', hidden: true, title: `Stop the program ${m.name} runs`, onclick: stop }, h('i', { class: 'dot' }), 'Running', icon('i-stop'));
   const back = () => (history.length > 1 ? history.back() : location.replace('#/modules'));
   const reload = () => { frame.src = moduleUrl(m.id, m.entry || 'index.html'); };
   const moreItems = () => [
+    ...(current?.running ? [{ label: 'Stop the running program', icon: 'i-stop', action: stop }] : []),
     ...(m.settings?.length ? [{ label: 'Settings', icon: 'i-gear', action: () => (location.hash = `#/settings/${m.id}`) }] : []),
     ...(m.widgets || []).flatMap((w) => widgetPlacementItems(m, w)),
     ...(state.shortcutSupport.supported ? [{ label: shortcutLabel(), icon: 'i-pin', action: () => createShortcut(m.id) }] : []),
@@ -65,6 +69,7 @@ export function openModule(root, id, { palette }) {
       h('button', { class: 'icon-btn', 'aria-label': 'Back to modules', onclick: back }, icon('i-back')),
       h('img', { src: moduleIconUrl(m), alt: '' }),
       title,
+      running,
       h('button', { class: 'icon-btn', 'aria-label': 'Reload module', title: 'Reload', onclick: reload }, icon('i-reload')),
       h('button', {
         class: 'icon-btn', 'aria-label': 'Module options',
@@ -82,6 +87,7 @@ export function openModule(root, id, { palette }) {
     onTitle: (t) => { title.textContent = t || m.name; },
     openModule: () => null,
     openSettings: (mid) => { location.hash = `#/settings/${mid}`; },
+    onPrograms: (n) => { running.hidden = !n; if (current?.frame === frame) { current.running = n; setContextActions(ctx); } },
   });
   // In compact navigation the module bar is hidden; its actions move to the drawer.
   const ctx = () => {
@@ -95,8 +101,27 @@ export function openModule(root, id, { palette }) {
   };
   setContextActions(ctx);
   root.replaceChildren(view);
-  current = { id, view, frame, detach };
+  current = { id, view, frame, detach, running: 0, name: m.name };
 }
+
+let asked = false;
+/**
+ * Before the page shows something else: a module whose program still runs is not left without asking.
+ * Resolves whether to go on; false also while the question is open.
+ */
+export async function mayLeave() {
+  if (asked) return false;
+  if (!current?.running) return true;
+  asked = true;
+  const { id, name } = current;
+  const { ok } = await confirmDialog({ title: `Close ${name}?`, body: 'The program it runs will be stopped.', confirm: 'Close', cancel: 'Stay' });
+  asked = false;
+  if (!ok && current?.id === id) location.replace(`#/run/${id}`);
+  return ok;
+}
+
+/** Whether the question of `mayLeave` is open: nothing else may take the module off the page now. */
+export const leaving = () => asked;
 
 export function closeModule() {
   if (!current) return;

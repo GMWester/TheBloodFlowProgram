@@ -1,1 +1,1 @@
-{ "modules": [{ "id": "bloodtestfiles" }] }
+{ "modules": [{ "id": "bloodtestfiles" }, { "id": "bloodtestjava" }] }

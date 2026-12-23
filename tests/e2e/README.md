@@ -13,15 +13,21 @@ sudo apt-get install -y libwebkit2gtk-4.1-dev webkit2gtk-driver xvfb dbus-x11 im
 cargo install tauri-driver --locked
 npm ci && npm i --no-save webdriverio@9
 bash tests/e2e/run-linux.sh                      # builds, then all tests
-bash tests/e2e/run-linux.sh --no-build start     # only some: main, windows, start
+bash tests/e2e/run-linux.sh --no-build start     # only some: main, windows, start, java
 ```
 
 ## Start test
 `start-e2e.sh` starts BloodFlow by opening a file, and again with another file 0.05 to 0.5 s later, while the first start is
 still going on: one window, every file once.
 
+## Java test
+`java-e2e.mjs` installs BloodTestJava from the fixture library. Its small program (`Talk.java`; `talk.jar` is built with
+`javac --release 8`) runs with Mojang's real Java 21 (downloaded, about 110 MB): the question and both answers, output and
+input, Stop in the bar, leaving with Stay and Close, the settings, closing while the question is open, loading the module
+anew, and BloodFlow killed hard. After each, no process of it may be left.
+
 ## Windows test (computers: a window for each file opened from outside)
-`windows-e2e.mjs` sets the module library to `tests/e2e/fixtures/registry.json` and installs BloodTestFiles (it opens
+`windows-e2e.mjs` sets the module library to `tests/e2e/fixtures/registry.json`, too, and installs BloodTestFiles (it opens
 `.bftest` files and lists them). Second launches with files check: a file goes to an idle window, a busy one makes a new
 window (titled after the file), files opened together share one, the setting keeps them in the main window, windows follow
 each other's settings, and the app keeps running when the main window closes (13 checks). WebDriver's close only closes the

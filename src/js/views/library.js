@@ -80,6 +80,7 @@ function row(r) {
     h('div', {},
       h('h3', {}, r.name),
       r.description ? h('p', { class: 'desc' }, r.description) : null,
+      r.manifest?.permissions?.includes('java') ? h('p', { class: 'ver' }, 'Can run programs (Java) on this computer, after asking you') : null,
       h('p', { class: 'ver' },
         local ? (newer ? h('span', {}, `Installed ${local.version}, `, h('strong', {}, `${r.version} available`)) : `Installed ${local.version}`) : r.version ? `Version ${r.version}` : r.error || '')),
     h('div', { class: 'lib-actions' }, actions));

@@ -146,6 +146,7 @@ widget-*.html      optional widget pages
 - `camera`, `microphone`: the module frame may use `getUserMedia` (the OS still asks the user once).
 - `screen`: `BloodFlow.screen.*` and `getDisplayMedia` in the frame.
 - `media`: `BloodFlow.files.knownFolders()` (Pictures, Videos ... on desktops) and `BloodFlow.media.query()` (the phone's photo library).
+- `java`: `BloodFlow.java` *(1.3.0+, computers)*. BloodFlow asks the user before the module's first program, and the Library says that the module can run programs. Only for modules that cannot do without it.
 - `files`, `network`, `location`: informational.
 
 `fileTypes` (*app 1.2.0+*): document types the module owns. BloodFlow opens them when the user double-clicks them,
@@ -289,10 +290,13 @@ All functions return promises unless noted. Call `await BloodFlow.ready()` first
 | `BloodFlow.openUrl(url)` | Opens `http(s)://`, `mailto:` or `tel:` links with the system. |
 | `BloodFlow.files.download(name, url, { method, body, headers, resume })` | *(app 1.1.0+)* The app downloads a URL straight to a file in the module's private folder (no size limit through the bridge, up to 4 GB, identifies as `BloodFlow/<version>`). Returns `{ status, bytes }`: **check `status`** (200, or 206 for a `Range` you asked for); other answers are saved too. A single `Range: bytes=a-b` header downloads part of a file. *(1.2.2+)* `resume: true` continues an interrupted download from its `.part` file (also for your own range); with 1.2.1 and older the SDK gave up waiting after 30 seconds while the app went on, so wait for `files.onProgress` with `received === total` there. |
 | `BloodFlow.files.cancelDownload(name)` | *(1.2.2+)* Stops a running `files.download` of that file (its `.part` is removed). |
-| `BloodFlow.files.write(name, data)` / `.read(name, as)` / `.list(prefix)` / `.remove(name)` / `.usage()` | *(1.1.0+)* Large data on disk, e.g. offline maps. `data` = string, ArrayBuffer or typed array (Blob too from 1.2.1; on 1.2.0 a Blob is written as `{}`, so convert it with `blob.arrayBuffer()` first); `as` = `'text'`, `'json'`, `'arrayBuffer'` or `'blob'`; `remove` also removes whole folders. Names: letters, digits, `. _ - /`. Files are deleted with the module's data. **Android, app 1.2.1 and older:** every file written with `files.write`, `files.saveAs` or `files.saveTo` came out as a text list of numbers (`[137,80,78,…]`, how Tauri sends bytes as JSON there). 1.2.2 sends bytes in base64 parts and turns such module files back into bytes once; documents the user saved elsewhere are repaired by the modules when opened (`BFDoc.fix`, §5b). |
+| `BloodFlow.files.write(name, data)` / `.read(name, as)` / `.list(prefix)` / `.remove(name)` / `.usage()` | *(1.1.0+)* Large data on disk, e.g. offline maps. `data` = string, ArrayBuffer or typed array (Blob too from 1.2.1; on 1.2.0 a Blob is written as `{}`, so convert it with `blob.arrayBuffer()` first); `as` = `'text'`, `'json'`, `'arrayBuffer'` or `'blob'`; `list(prefix)` takes a **folder**, not the beginning of a name (the name of a single file lists nothing); `remove` also removes whole folders. Names: letters, digits, `. _ - /`. Files are deleted with the module's data. **Android, app 1.2.1 and older:** every file written with `files.write`, `files.saveAs` or `files.saveTo` came out as a text list of numbers (`[137,80,78,…]`, how Tauri sends bytes as JSON there). 1.2.2 sends bytes in base64 parts and turns such module files back into bytes once; documents the user saved elsewhere are repaired by the modules when opened (`BFDoc.fix`, §5b). |
 | `BloodFlow.files.url(name)` *(ranges)* | `fetch(url, { headers: { Range: 'bytes=a-b' } })` answers 206 with at most 8 MB at a time: loop until you have all bytes (BleedingMaps reads multi-GB map files this way). |
 | `BloodFlow.files.url(name)` | *(1.1.0+)* (sync) URL of a file for `fetch()`, `<img>`, `<video>`; served at `<module>/~files/<name>`. |
 | `BloodFlow.files.onProgress(fn)` | *(1.1.0+)* `fn({ name, received, total })` while `files.download` runs. |
+| `BloodFlow.files.move(from, to)`, `BloodFlow.files.download(name, url, { sha1 })` | *(1.3.0+)* Move a file or folder inside the module's files (a file takes the place of another one). With `sha1` a download that adds up to something else is an error and does not stay. |
+| `BloodFlow.java.status(major)` / `.install(major, onProgress)` | *(1.3.0+, needs `java`, computers)* `status`: `{ state: 'ready' \| 'missing' \| 'impossible', version, bytes, own, reason, allowed, memory, cpus }` (`bytes` = the download when missing; `memory` in bytes and `cpus` of this computer; `reason` is text for the user). `install` downloads Mojang's runtime (8, 16, 17, 21, 25; about 100 MB) once for all modules, checks every file, and calls `onProgress({ received, total })`. |
+| `BloodFlow.java.run({ java, args, cwd, onOutput })` | *(1.3.0+, needs `java`, computers)* Starts Java: resolves to `{ write(text), stop(), exit }`, `exit` to `{ code, stopped }`. `cwd` is a folder of the module's files (made if needed); use paths relative to it, in plain ASCII letters. `onOutput(lines)` gets both outputs in batches; lines are cut at 16 KB. The program and everything it starts ends when the module's page closes or loads anew, with its window, and when BloodFlow ends or crashes. BloodFlow asks the user before the first one; "Don't allow" rejects. Older apps: `BloodFlow.java` is missing. |
 | `BloodFlow.net.fetch(url, { method, body, headers })` | *(1.1.0+)* Small web request made by the app (max 16 MB, no CORS limits, BloodFlow user agent). Returns `{ status, contentType, body, json() }`. |
 | `BloodFlow.location.available()` / `.get(opts)` / `.watch(fn, opts)` | *(1.1.0+)* GPS on Android/iOS (native), system location on desktop. `opts = { highAccuracy, timeout, maximumAge }`; `watch` resolves to a `stop()` function and calls `fn(position, error)`; position = `{ lat, lon, accuracy, altitude, altitudeAccuracy, heading, speed, timestamp }`. Watches stop automatically when the module or widget closes. |
 | `BloodFlow.files.pick({ accept, multiple, folder, title })` | *(1.2.0+)* The system file picker. `accept`: `['image/*', '.bgsi', 'model/*', ...]`. Resolves to documents `{ token, name, mime, kind, size, modified, url, stream, writable, folder, path }` (`path` only on desktops). `folder: true` (desktop) shares a whole folder. |
@@ -316,7 +320,7 @@ All functions return promises unless noted. Call `await BloodFlow.ready()` first
 | `BloodFlow.close()` | Back to the module list. |
 | `BloodFlow.app()` | `{ version, platform, arch, mobile, portable }` |
 
-Use of the APIs marked *1.1.0+* or *1.2.0+* requires that `minAppVersion` in the manifest. Newer ones (*1.2.1+*, *1.2.2+*) can be used with a check (`if (BloodFlow.media.access)`) when the module should still run on older apps.
+Use of the APIs marked *1.1.0+* or *1.2.0+* requires that `minAppVersion` in the manifest. Newer ones (*1.2.1+*, *1.2.2+*, *1.3.0+*) can be used with a check (`if (BloodFlow.media.access)`) when the module should still run on older apps.
 
 **Zoom:** modules are never zoomed as a page (app 1.2.2+: `touch-action: pan-x pan-y` on every module page, Ctrl + scroll and WebKit gestures are ignored, the Android web view's zoom is off). Pinching and Ctrl + scrolling are yours: give zoomable elements `touch-action: none` and handle pointer events and `wheel`.
 
@@ -482,7 +486,7 @@ npm ci
 npx tauri dev                       # run the desktop app from source
 cargo test --manifest-path src-tauri/Cargo.toml
 npx tauri build --debug --no-bundle # quick release-like build
-bash tests/e2e/run-linux.sh         # 24 end-to-end checks of the real app (Linux, see tests/e2e/README.md)
+bash tests/e2e/run-linux.sh         # end-to-end tests of the real app, all at once (Linux, see tests/e2e/README.md)
 ```
 
 - **Bytes from the web view to Rust:** never pass a `Uint8Array` to `invoke` for file data. Android has no request bodies on custom schemes, so Tauri turns it into a JSON list of numbers there (1.2.1 wrote those lists into files). Use `sendBytes(cmd, data, headers)` in `src/js/bridge.js` (base64 parts through `upload_part` on Android, raw elsewhere) and `docs::body_bytes(&app, &request)` in Rust.
@@ -498,7 +502,7 @@ bash tests/e2e/run-linux.sh         # 24 end-to-end checks of the real app (Linu
   - Portable copies download the new portable package and replace themselves (`.bloodflow-old` leftovers are deleted at the next start).
   - iOS only gets a link (apps cannot install apps).
 - **Windows installers**: setup.exe offers "Anyone who uses this computer" (Program Files, admin) or "Only for me" (`installMode: both`); "Only for me" is the default because versions before 1.2.0 installed per user. `src-tauri/windows/installer-hooks.nsh` marks all-users installs so updates and the uninstaller find them, and removes BloodFlow's per-user file type entries on uninstall. The `.msi` always installs for everyone.
-- **Platform check**: `.github/workflows/platform-check.yml` builds Android, iOS, macOS and Windows (including the NSIS installer) on every `claude/**` push that touches `src-tauri/`, without publishing. Use it before releasing native changes.
+- **Platform check**: `.github/workflows/platform-check.yml` builds Android, iOS, macOS and Windows (including the NSIS installer) and runs the Rust tests on macOS and Windows on every `claude/**` push that touches `src-tauri/`, without publishing. Use it before releasing native changes.
 - **Secrets** (repo Settings → Secrets → Actions), already configured:
   - `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
   - `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
@@ -509,9 +513,11 @@ bash tests/e2e/run-linux.sh         # 24 end-to-end checks of the real app (Linu
   - Linux: `~/.local/share/com.gmwester.bloodflow/`
   - Windows: `%APPDATA%\com.gmwester.bloodflow\`
   - macOS: `~/Library/Application Support/com.gmwester.bloodflow/`
-  - Folder contents: `modules/`, `module-data/` (SDK storage), `module-files/<id>/` (SDK files), `captures/` (screenshots and recordings), `documents/`, `settings.json`, `shortcuts.json`, `desktop-widgets.json`, `filetypes.json` (what was registered with the system) and `cache/`.
+  - Folder contents: `modules/`, `module-data/` (SDK storage), `module-files/<id>/` (SDK files), `java/` (runtimes for modules, and which may run programs), `captures/` (screenshots and recordings), `documents/`, `settings.json`, `shortcuts.json`, `desktop-widgets.json`, `filetypes.json` (what was registered with the system) and `cache/`.
 - **Network access for modules**: modules may fetch with normal web APIs, or ask the app to fetch through `BloodFlow.net.fetch` and `BloodFlow.files.download`, which can reach any http(s) URL. Respect the usage policies of public services: identify yourself (the app sends a BloodFlow user agent), keep requests small and serial, and back off on HTTP 429 or 503.
 - **Security model**: module iframes cannot reach Tauri IPC because the invoke key exists only in the main frame. The bridge in `src/js/bridge.js` takes the module id from the frame the app created, never from messages, so a module can only touch its own storage.
+- **Programs for modules** (`BloodFlow.java`): the one way out of the sandbox, so BloodFlow asks. `bridge.js` puts the question (outside the module's frame) and `java.rs` checks at every start that the installed manifest lists `java` and that the user allowed it for the place this copy came from (`<data>/java/allowed.json`: id → source; taken back in Settings › Modules, forgotten when the module is removed). `runtimes.rs` keeps Mojang's runtimes in `<data>/java/<number>/`. `programs.rs` starts the process so that nothing of it outlives BloodFlow: a job object on Windows, elsewhere BloodFlow itself as a guard process (`bloodflow --bloodflow-guard <program> …`) whose input is the line to BloodFlow. Each program belongs to a window and a module page (`src/js/programs.js`).
+- **While BloodFlow starts**, files, links, right-click calls and second starts wait (`EARLY` in `lib.rs`) until its state and main window are there. Hand new ways in to `open_when_ready`, not to the functions behind it.
 - **Adding a backend command**:
   1. Write it in the right `src-tauri/src/*.rs` file.
   2. Register it in `generate_handler!` in `lib.rs`.

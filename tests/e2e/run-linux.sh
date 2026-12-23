@@ -1,12 +1,13 @@
 #!/bin/bash
 # Runs the end-to-end tests against a debug build, all at the same time: each has a home folder, a display,
 # a D-Bus and a driver of its own, so nothing of the user's is touched (the folders stay in $TMPDIR).
-#   bash tests/e2e/run-linux.sh [--no-build] [main] [windows] [start]      (default: build, then all of them)
+#   bash tests/e2e/run-linux.sh [--no-build] [main] [windows] [start] [java]
+#   (default: build, then all of them; java downloads Mojang's Java 21, about 110 MB)
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 E2E="$ROOT/tests/e2e"
 BUILD=1
 [ "$1" = "--no-build" ] && { BUILD=0; shift; }
-TESTS=("$@"); [ ${#TESTS[@]} -eq 0 ] && TESTS=(main windows start)
+TESTS=("$@"); [ ${#TESTS[@]} -eq 0 ] && TESTS=(main windows start java)
 if [ $BUILD = 1 ]; then (cd "$ROOT" && npx tauri build --debug --no-bundle --ci > /dev/null) || exit 1; fi
 export DRIVER_BIN="$(command -v tauri-driver || echo "${CARGO_HOME:-$HOME/.cargo}/bin/tauri-driver")"
 export WEBDRIVER_BIN="$(command -v WebKitWebDriver)"
@@ -22,7 +23,7 @@ with_driver() { # <test file> <number>
     sleep 1.5; cd "$(dirname "$TEST")"; node "$TEST"; S=$?; kill $D; exit $S' > "$RUN/out.log" 2> "$RUN/err.log"
   local status=$?
   kill $x
-  grep -E "^(PASS|FAIL|ERROR)" "$RUN/out.log"
+  grep -E "^(PASS|FAIL|ERROR|INFO)" "$RUN/out.log"
   [ $status = 0 ] || { echo "$1 ended with $status ($RUN)"; tail -5 "$RUN/err.log"; }
   return $status
 }
@@ -33,6 +34,7 @@ for t in "${TESTS[@]}"; do
   case $t in
     main) with_driver linux-e2e.mjs $i & ;;
     windows) with_driver windows-e2e.mjs $i & ;;
+    java) with_driver java-e2e.mjs $i & ;;
     start) bash "$E2E/start-e2e.sh" 2> /dev/null & ;;
     *) echo "unknown test: $t"; exit 2 ;;
   esac

@@ -38,6 +38,7 @@
  *   BloodFlow.files.read(name, as)    as = 'text' (default) | 'json' | 'arrayBuffer' | 'blob'
  *   BloodFlow.files.url(name)         (sync) URL to use with fetch(), <img>, <video>, ...
  *   BloodFlow.files.list(prefix)      -> [{ name, bytes, modified }]
+ *   BloodFlow.files.move(from, to)    a file or folder, inside this module's files (app 1.3+)
  *   BloodFlow.files.remove(name)      a file, or a whole folder
  *   BloodFlow.files.usage()           -> bytes used by this module's files
  *   BloodFlow.files.onProgress(fn)    fn({ name, received, total }) during downloads
@@ -99,6 +100,14 @@
  *   BloodFlow.screen.screenshot()     -> PNG doc of the whole screen
  *   BloodFlow.screen.getStream({ audio }) -> MediaStream from getDisplayMedia (record it yourself)
  *   BloodFlow.screen.startRecording({ audio }) / stopRecording() -> video doc (app's recorder)
+ * Programs (computers only, app 1.3+; the module lists the "java" permission; BloodFlow asks the user
+ *   before the first one, they can do whatever the user can do):
+ *   BloodFlow.java.status(major)      -> { state: 'ready'|'missing'|'impossible', version, bytes, own,
+ *                                     reason, allowed, memory, cpus }; bytes = size of the download
+ *   BloodFlow.java.install(major, onProgress) -> status; once for all modules, onProgress({ received, total })
+ *   BloodFlow.java.run({ java: 21, args: ['-jar', 'x.jar'], cwd: 'server', onOutput: function (lines) {} })
+ *                                     -> { write(text), stop(), exit: Promise<{ code, stopped }> }
+ *                                     cwd = a folder of this module's files. It ends with the module.
  * Network:
  *   BloodFlow.net.fetch(url, { method, body, headers }) -> { status, contentType, body, json() }
  *                                     small requests made by the app (max 16 MB, no CORS limits)
@@ -141,6 +150,9 @@
     return [{ docs: list, how: {} }];
   }
   var locationWatchers = {};
+  var programs = {}; // key -> { lines, ended }: programs this page runs
+  var programSeq = 0;
+  var javaProgress = [];
   var SETTINGS_KEY = '__settings';
   var cache = {};
   var ctx = null;
@@ -152,7 +164,8 @@
   };
 
   // Picking files, saving and screen capture wait for the user: those calls get long timeouts.
-  var LONG = { 'files.pick': 3600000, 'files.download': 21600000, 'screen.screenshot': 120000, 'screen.recordStart': 300000, 'screen.recordStop': 120000 };
+  var LONG = { 'files.pick': 3600000, 'files.download': 21600000, 'screen.screenshot': 120000, 'screen.recordStart': 300000, 'screen.recordStop': 120000,
+    'java.status': 60000, 'java.install': 7200000, 'java.run': 3600000 };
   function call(method, params, timeout) {
     if (!inApp) return Promise.reject(new Error('Not running inside BloodFlow'));
     return new Promise(function (resolve, reject) {
@@ -223,6 +236,17 @@
     }
     if (msg.event === 'files.progress') {
       progressListeners.slice().forEach(function (fn) { try { fn(msg.data); } catch (e) { console.error(e); } });
+    }
+    if (msg.event === 'java.output' && msg.data && programs[msg.data.key]) {
+      try { programs[msg.data.key].lines(msg.data.lines); } catch (e) { console.error(e); }
+    }
+    if (msg.event === 'java.ended' && msg.data && programs[msg.data.key]) {
+      var ended = programs[msg.data.key].ended;
+      delete programs[msg.data.key];
+      ended({ code: msg.data.code, stopped: !!msg.data.stopped });
+    }
+    if (msg.event === 'java.progress' && msg.data) {
+      javaProgress.slice().forEach(function (fn) { try { fn(msg.data); } catch (e) { console.error(e); } });
     }
     if (msg.event === 'location' && msg.data && locationWatchers[msg.data.watch]) {
       try { locationWatchers[msg.data.watch](msg.data.position, msg.data.error); } catch (e) { console.error(e); }
@@ -387,6 +411,32 @@
       }
     },
     openModule: function () { return inApp ? call('ui.openModule') : Promise.resolve(); },
+    java: {
+      status: function (major) {
+        if (!inApp) return Promise.resolve({ state: 'impossible', major: major, version: null, bytes: null, own: false, reason: 'Programs need BloodFlow on a computer', allowed: false, memory: 0, cpus: 0 });
+        return call('java.status', { major: major });
+      },
+      install: function (major, onProgress) {
+        var hear = function (p) { if (p.major === major && onProgress) onProgress({ received: p.received, total: p.total }); };
+        var off = function () { javaProgress = javaProgress.filter(function (f) { return f !== hear; }); };
+        javaProgress.push(hear);
+        return call('java.install', { major: major }).then(function (r) { off(); return r; }, function (e) { off(); throw e; });
+      },
+      run: function (opts) {
+        opts = opts || {};
+        var key = 'p' + (++programSeq), over = false;
+        var exit = new Promise(function (resolve) {
+          programs[key] = { lines: function (l) { if (opts.onOutput) opts.onOutput(l); }, ended: function (e) { over = true; resolve(e); } };
+        });
+        return call('java.run', { key: key, java: opts.java, args: (opts.args || []).map(String), cwd: opts.cwd || 'java' }).then(function () {
+          return {
+            write: function (text) { return over ? Promise.reject(new Error('The program has ended')) : call('java.write', { key: key, text: String(text) }); },
+            stop: function () { return over ? Promise.resolve() : call('java.stop', { key: key }); },
+            exit: exit
+          };
+        }, function (e) { delete programs[key]; throw e; });
+      }
+    },
     files: {
       url: function (name) {
         var id = (ctx && ctx.module && ctx.module.id) || location.pathname.split('/')[1];
@@ -394,7 +444,7 @@
       },
       download: function (name, url, opts) {
         opts = opts || {};
-        return call('files.download', { name: name, url: url, method: opts.method, body: opts.body, headers: opts.headers, resume: !!opts.resume });
+        return call('files.download', { name: name, url: url, method: opts.method, body: opts.body, headers: opts.headers, resume: !!opts.resume, sha1: opts.sha1 || null });
       },
       cancelDownload: function (name) { return call('files.cancelDownload', { name: name }); },
       write: function (name, data) { return toPayload(data).then(function (bytes) { return call('files.write', { name: name, data: bytes }); }); },
@@ -408,6 +458,7 @@
         });
       },
       list: function (prefix) { return call('files.list', { prefix: prefix || null }); },
+      move: function (from, to) { return call('files.move', { from: from, to: to }); },
       remove: function (name) { return call('files.remove', { name: name }); },
       usage: function () { return call('files.usage'); },
       onProgress: function (fn) {

@@ -89,6 +89,10 @@ async function mock(cmd, args) {
     case 'doc_info': return null;
     case 'filetypes_status': return { supported: false, platformMode: 'bundle', registered: false, own: [], opens: 0, canSetDefaults: false };
     case 'filetypes_refresh': return null;
+    case 'java_status': return { state: 'impossible', major: args.major, version: null, bytes: null, own: false, reason: 'Programs need BloodFlow on a computer', memory: 0, cpus: 0 };
+    case 'java_allowed': return false;
+    case 'java_allowed_modules': case 'java_installed': return [];
+    case 'java_stop': case 'java_stop_window': case 'java_allow': return null;
     case 'screen_capabilities': return { screenshot: false, recordWebview: !!navigator.mediaDevices?.getDisplayMedia, recordNative: false, audio: true, note: '' };
     case 'screen_recording': return false;
     case 'image_decode_os_supported': return false;

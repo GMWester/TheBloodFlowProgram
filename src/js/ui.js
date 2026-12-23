@@ -84,8 +84,8 @@ export function showMenu(anchor, items) {
   menu.querySelector('button')?.focus();
 }
 
-/** Resolves {ok, checked}. */
-export function confirmDialog({ title, body, confirm = 'Confirm', danger = false, checkbox = null }) {
+/** Resolves {ok, checked}. `signal` (AbortSignal) closes it as if cancelled. */
+export function confirmDialog({ title, body, confirm = 'Confirm', cancel = 'Cancel', danger = false, checkbox = null, signal = null }) {
   return new Promise((resolve) => {
     const box = checkbox ? h('input', { type: 'checkbox', id: 'dlg-check' }) : null;
     const dlg = h('dialog', {},
@@ -93,12 +93,13 @@ export function confirmDialog({ title, body, confirm = 'Confirm', danger = false
       body ? h('p', {}, body) : null,
       checkbox ? h('label', { class: 'check', for: 'dlg-check' }, box, checkbox) : null,
       h('div', { class: 'actions' },
-        h('button', { class: 'btn quiet', value: 'cancel', onclick: () => dlg.close('cancel') }, 'Cancel'),
+        h('button', { class: 'btn quiet', value: 'cancel', onclick: () => dlg.close('cancel') }, cancel),
         h('button', { class: 'btn ' + (danger ? 'primary' : 'primary'), onclick: () => dlg.close('ok') }, confirm)));
     dlg.addEventListener('close', () => {
       resolve({ ok: dlg.returnValue === 'ok', checked: !!box?.checked });
       dlg.remove();
     });
+    signal?.addEventListener('abort', () => dlg.open && dlg.close('cancel'));
     document.body.append(dlg);
     dlg.showModal();
   });

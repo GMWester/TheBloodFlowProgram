@@ -209,6 +209,8 @@ fn clean(cmd: &mut Command) {
     for k in ["_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH"] {
         cmd.env_remove(k);
     }
+    #[cfg(unix)]
+    letters(cmd);
     let Some(own) = std::env::var("APPDIR").ok().filter(|d| !d.is_empty()) else { return };
     for (k, v) in std::env::vars_os() {
         let v = v.to_string_lossy().into_owned();
@@ -217,6 +219,20 @@ fn clean(cmd: &mut Command) {
             Some(rest) if rest.is_empty() => drop(cmd.env_remove(&k)),
             Some(rest) => drop(cmd.env(&k, rest)),
         }
+    }
+}
+
+/// Without UTF-8 in the language settings (none set, or one that is not installed) Java has nothing but
+/// ASCII, also in the names of files.
+#[cfg(unix)]
+fn letters(cmd: &mut Command) {
+    // (what the settings come to in this process, the guard, which has only one thread yet)
+    let now = unsafe {
+        libc::setlocale(libc::LC_CTYPE, c"".as_ptr());
+        std::ffi::CStr::from_ptr(libc::nl_langinfo(libc::CODESET)).to_string_lossy().into_owned()
+    };
+    if !now.eq_ignore_ascii_case("utf-8") {
+        cmd.env_remove("LC_ALL").env("LC_CTYPE", if cfg!(target_os = "macos") { "UTF-8" } else { "C.UTF-8" });
     }
 }
 

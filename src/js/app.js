@@ -6,7 +6,7 @@ import { refreshThemes, setLayout } from './bridge.js';
 import { renderModules, releaseBoard, restyleBoard } from './views/modules.js';
 import { renderLibrary } from './views/library.js';
 import { renderSettings } from './views/settings.js';
-import { openModule, closeModule } from './views/runner.js';
+import { openModule, closeModule, runningId, mayLeave, leaving } from './views/runner.js';
 import { checkForAppUpdate } from './updates.js';
 import { updateAll } from './actions.js';
 import { toast, closeMenu } from './ui.js';
@@ -48,6 +48,7 @@ function route() {
 window.__bfRoute = route;
 
 function render() {
+  if (leaving()) return;
   closeMenu();
   const r = route();
   document.querySelectorAll('[data-nav]').forEach((a) => {
@@ -115,7 +116,10 @@ async function boot() {
     if (what === 'settings' || what === 'update' || what === 'shortcuts') return;
     if (route().name !== 'run') render();
   });
-  window.addEventListener('hashchange', render);
+  window.addEventListener('hashchange', async () => {
+    const r = route(), id = runningId();
+    if (!id || (r.name === 'run' && r.arg === id) || await mayLeave()) render();
+  });
   drawChrome();
   render();
   // Computers: files from outside go to an idle window or a new one (src-tauri/src/windows.rs), so

@@ -5,23 +5,31 @@
 //   app -> module : { bloodflow: 1, event, data }   events: theme, storage
 // The module id comes from the frame the app opened, never from the message,
 // so a module can only read and write its own storage.
-import { invoke, listen } from './api.js';
+import { invoke, listen, listenHere } from './api.js';
 import { state } from './state.js';
-import { toast } from './ui.js';
+import { toast, confirmDialog } from './ui.js';
+import { Programs } from './programs.js';
 import * as geo from './location.js';
 import { takeQueued, openDocs, handlersFor } from './docs.js';
 
-const frames = new Set(); // { frame, manifest, widget, palette(), onClose, onTitle, openModule, watches }
+const frames = new Set(); // { frame, manifest, widget, palette(), onClose, onTitle, openModule, onPrograms, watches, closed }
 
-/** Register a frame. Returns a function that unregisters it (and stops its GPS watches). */
+/**
+ * Register a frame. Returns a function that unregisters it (and stops its GPS watches and programs);
+ * its `stopPrograms` only stops the programs.
+ */
 export function attach(frame, manifest, hooks = {}) {
-  const entry = { frame, manifest, ...hooks, watches: new Map() };
+  const entry = { frame, manifest, ...hooks, watches: new Map(), closed: new AbortController() };
   frames.add(entry);
-  return () => {
+  const detach = () => {
     for (const stop of entry.watches.values()) Promise.resolve(stop).then((fn) => fn && fn());
     entry.watches.clear();
     frames.delete(entry);
+    entry.closed.abort();
+    stopPrograms(entry);
   };
+  detach.stopPrograms = () => stopPrograms(entry);
+  return detach;
 }
 
 function post(entry, body) {
@@ -43,6 +51,41 @@ export function setLayout(next) {
 listen('module-file-progress', (p) => {
   for (const e of frames) if (e.manifest.id === p.id) post(e, { event: 'files.progress', data: p });
 });
+
+// ---- programs a module runs (BloodFlow.java, computers): each ends with the page that started it
+const programs = new Programs((entry, event, data) => {
+  post(entry, { event, data });
+  if (event === 'java.ended') entry.onPrograms?.(programs.count(entry));
+});
+listenHere('java-output', (p) => programs.hear(p.run, 'java.output', { lines: p.lines }));
+listenHere('java-ended', (p) => programs.hear(p.run, 'java.ended', { code: p.code, stopped: p.stopped }));
+listenHere('java-progress', (p) => { for (const e of frames) if (e.manifest.permissions?.includes('java')) post(e, { event: 'java.progress', data: p }); });
+invoke('java_stop_window').catch(() => {}); // what an earlier load of this window's page left running
+
+/** Stops every program of a frame. While the page is there it still hears how they ended. */
+function stopPrograms(entry) {
+  const stay = frames.has(entry) && entry.ready;
+  for (const run of stay ? programs.all(entry) : programs.take(entry)) invoke('java_stop', { run }).catch(() => {});
+}
+
+const asking = new Map(); // module id -> the question that is open
+/** Goes on once the user has allowed the module to run programs (asked once, and never after it closed). */
+async function mayRunPrograms(m, e) {
+  need(m, 'java');
+  if (e.widget) throw new Error('Widgets cannot run programs: open the module');
+  if (await invoke('java_allowed', { id: m.id })) return;
+  if (!asking.has(m.id)) {
+    asking.set(m.id, confirmDialog({
+      title: `Let ${m.name} run programs?`,
+      body: 'It wants to start Java programs on this computer, such as a Minecraft server with the mods you chose. They can do anything you can do, for example read and change your files. Allow this only if you trust the module and the mods.',
+      confirm: 'Allow', cancel: "Don't allow", signal: e.closed.signal,
+    }).finally(() => asking.delete(m.id)));
+  }
+  const { ok } = await asking.get(m.id);
+  if (!ok) throw new Error(`${m.name} may not run programs: you have not allowed it`);
+  if (e.closed.signal.aborted) throw new Error(`${m.name} was closed`);
+  await invoke('java_allow', { id: m.id, allow: true });
+}
 
 let watchSeq = 0;
 
@@ -108,7 +151,11 @@ function appInfo() {
 const handlers = {
   async init(m, p, e) {
     const storage = await invoke('module_storage_read', { id: m.id });
+    e.ready = false;
+    stopPrograms(e); // loaded anew: the page knows nothing of what it ran before
+    e.onPrograms?.(0);
     e.ready = true;
+    e.page = (e.page || 0) + 1;
     const opened = e.widget ? [] : takeQueued(m.id); // [{ docs, how }]
     return { module: m, app: appInfo(), theme: e.palette(), storage, widget: e.widget || null, layout: e.widget ? { compact: false } : layout, opened };
   },
@@ -129,7 +176,7 @@ const handlers = {
   // ---- files: large data on disk, read back with fetch(<module>/~files/<name>)
   'files.download': (m, p) => invoke('module_file_download', {
     id: m.id, name: String(p.name), url: String(p.url),
-    method: p.method || null, body: p.body ?? null, headers: p.headers || null, resume: !!p.resume,
+    method: p.method || null, body: p.body ?? null, headers: p.headers || null, resume: !!p.resume, sha1: p.sha1 || null,
   }),
   'files.cancelDownload': (m, p) => invoke('module_file_download_cancel', { id: m.id, name: String(p.name) }),
   'files.write': (m, p) => sendBytes('module_file_write', p.data, { 'x-bf-module': m.id, 'x-bf-name': enc(p.name) }),
@@ -173,9 +220,36 @@ const handlers = {
   'app.modules': () => state.installed.map((x) => ({ id: x.id, name: x.name, version: x.version, fileTypes: x.fileTypes || [], opens: x.opens || null })),
   'files.list': (m, p) => invoke('module_file_list', { id: m.id, prefix: p.prefix || null }),
   'files.remove': (m, p) => invoke('module_file_remove', { id: m.id, name: String(p.name) }),
+  'files.move': (m, p) => invoke('module_file_move', { id: m.id, from: String(p.from), to: String(p.to) }),
   'files.usage': (m) => invoke('module_file_usage', { id: m.id }),
   // ---- net: small web requests made by the app (no CORS limits, identifies as BloodFlow)
   'net.fetch': (m, p) => invoke('module_http', { url: String(p.url), method: p.method || null, body: p.body ?? null, headers: p.headers || null }),
+  // ---- programs
+  'java.status': async (m, p) => {
+    need(m, 'java');
+    const [status, allowed] = await Promise.all([invoke('java_status', { major: Number(p.major) }), invoke('java_allowed', { id: m.id })]);
+    return { ...status, allowed };
+  },
+  'java.install': async (m, p, e) => { await mayRunPrograms(m, e); return invoke('java_install', { major: Number(p.major) }); },
+  'java.run': async (m, p, e) => {
+    const page = e.page;
+    await mayRunPrograms(m, e);
+    const run = await invoke('java_run', { id: m.id, java: Number(p.java), args: (p.args || []).map(String), cwd: String(p.cwd || '') });
+    if (!frames.has(e) || e.page !== page) { // closed or loaded anew meanwhile
+      programs.forget(run);
+      await invoke('java_stop', { run });
+      throw new Error(`${m.name} was closed`);
+    }
+    programs.started(run, e, String(p.key));
+    e.onPrograms?.(programs.count(e));
+    return null;
+  },
+  'java.write': (m, p, e) => {
+    const run = programs.of(e, String(p.key));
+    if (run === null) throw new Error('The program has ended');
+    return invoke('java_write', { run, text: String(p.text) });
+  },
+  'java.stop': (m, p, e) => { const run = programs.of(e, String(p.key)); return run === null ? null : invoke('java_stop', { run }); },
   // ---- location
   'location.available': () => geo.available(),
   'location.get': (m, p) => geo.getPosition(p),

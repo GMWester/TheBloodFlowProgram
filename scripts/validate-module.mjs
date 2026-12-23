@@ -83,7 +83,7 @@ if (manifest) {
   }
   // permissions: features the module asks for (shown to users; camera/microphone/screen also
   // unlock those browser features in the module frame)
-  const PERMS = ['network', 'location', 'camera', 'microphone', 'screen', 'media', 'files'];
+  const PERMS = ['network', 'location', 'camera', 'microphone', 'screen', 'media', 'files', 'java'];
   if (manifest.permissions !== undefined) {
     if (!Array.isArray(manifest.permissions)) fail('permissions must be an array');
     else for (const p of manifest.permissions) if (!PERMS.includes(p)) warn(`permission "${p}" is unknown (known: ${PERMS.join(', ')})`);

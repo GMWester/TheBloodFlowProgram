@@ -1,5 +1,5 @@
 // Settings: appearance (themes + custom colours), modules, updates, about.
-import { h, icon, toast, errorText } from '../ui.js';
+import { h, icon, toast, errorText, formatBytes } from '../ui.js';
 import { invoke, listen } from '../api.js';
 import { state, saveSettings, refreshRegistry, moduleIconUrl } from '../state.js';
 import { THEME_MODES, PALETTES, resolvePalette, isHex, paletteForScope } from '../theme.js';
@@ -79,6 +79,7 @@ export function renderSettings(root, { applyTheme, applyNav, focusModule }) {
       h('div', { class: 'row' }, sideInput,
         h('button', { class: 'btn', onclick: async () => { if (sideInput.value.trim() && await installFromSource(sideInput.value.trim())) sideInput.value = ''; } }, 'Install'))),
   ];
+  if (!state.info.mobile) modulesBody.push(javaSection());
   if (state.widgetSupport.desktop) {
     const auto = toggle('Start BloodFlow when you sign in', 'Desktop widgets appear without opening the main window.', false, async (v) => {
       try { await invoke('autostart_set', { enabled: v }); } catch (e) { toast(errorText(e), 'error'); }
@@ -120,6 +121,26 @@ export function renderSettings(root, { applyTheme, applyNav, focusModule }) {
       h('button', { class: 'btn', onclick: () => invoke('open_url', { url: `https://github.com/${i.repository}/releases` }) }, icon('i-external'), 'All releases'))));
 
   root.replaceChildren(page);
+}
+
+/** Which modules may run programs, and the Java BloodFlow keeps for them (computers); empty when neither. */
+function javaSection() {
+  const box = h('div');
+  const row = (label, hint, action, act) => settingRow(label, hint, h('button', { class: 'btn quiet', onclick: async (e) => {
+    e.currentTarget.disabled = true;
+    try { await act(); } catch (err) { toast(errorText(err), 'error'); }
+    draw();
+  } }, action));
+  const draw = async () => {
+    const [ids, javas] = await Promise.all([invoke('java_allowed_modules'), invoke('java_installed')]).catch(() => [[], []]);
+    const rows = [
+      ...ids.map((id) => row(`${state.installed.find((m) => m.id === id)?.name || id} may run programs`, 'It can start Java programs, which can do anything you can do.', 'Take back', () => invoke('java_allow', { id, allow: false }))),
+      ...javas.map((j) => row(`Java ${j.major} for modules`, `Version ${j.version}, ${formatBytes(j.bytes)}. A module that needs it downloads it again.`, 'Remove', () => invoke('java_remove', { major: j.major }))),
+    ];
+    box.replaceChildren(...rows);
+  };
+  draw();
+  return box;
 }
 
 const ICON_STYLES = [
