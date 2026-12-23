@@ -46,7 +46,7 @@
     remove: (name) => (BF.inApp ? BF.files.remove(name) : Promise.resolve(void memory.delete(name))),
     async source(name) {
       if (!BF.inApp) return memory.has(name) ? Source.ofBytes(name, memory.get(name)) : null;
-      const f = (await BF.files.list(name)).find((x) => x.name === name);
+      const f = (await BF.files.list(name.split('/')[0])).find((x) => x.name === name); // it lists folders, not single files
       return f ? Source.ofDoc({ name, size: f.bytes, url: BF.files.url(name) }) : null;
     },
   };
