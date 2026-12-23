@@ -410,6 +410,8 @@ test('adding many files can be stopped', async () => {
 });
 
 test('another file for a mod: looked for again, or given', async () => {
+  const o = await make({}); const { entry: e0 } = await o.list.addFile(loose('m.jar', 'mine@1'));
+  await assert.rejects(o.list.renew(e0.key), /file of your own/);
   const w = await make({ a: { needs: ['b'] }, b: {} }), [old] = await w.sites.modrinth.files('a', OLD);
   await w.list.open(pack([old]), decide);
   const [key] = w.list.entries().map((e) => e.key), e = await w.list.renew(key);

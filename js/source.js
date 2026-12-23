@@ -18,7 +18,6 @@
       name: doc.name, size,
       async read(from, to) {
         to = Math.min(to, size);
-        if (from >= to) return new Uint8Array(0);
         const parts = [];
         // the app answers with a limited piece at a time
         for (let at = from; at < to && !whole;) {

@@ -47,7 +47,7 @@
     const findings = (more) => check(have.concat(taken, more).map((y) => (y.file ? file(y) : y)));
     // mostly the best of each job go together: then one look at all of them is enough
     const best = root.Known.roles.filter(({ mods }) => !have.some((f) => holds(f, mods))).map(({ mods }) => mods.map((m) => found.find((y) => is(m, y.project))).find(Boolean)).filter(Boolean);
-    const together = best.length > 0 && !findings(best).some((f) => best.some((x) => speaks(f, x)));
+    const together = !findings(best).some((f) => best.some((x) => speaks(f, x)));
     /** Whether a finding speaks against a mod. What it requires the list brings along, unless that does a job already taken. */
     function speaks(f, x) {
       return f.keys.includes(x.project.id) && (f.kind === 'missing' ? !!f.fix && known.includes(String(f.fix.id).toLowerCase()) : f.level === 'stop' || f.kind === 'breaks' || f.kind === 'known');

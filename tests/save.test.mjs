@@ -25,8 +25,9 @@ test('saving can be stopped', async () => {
 });
 
 test('when a file cannot be written the rest is not tried: the folder is full or closed', async () => {
-  const l = listOf([E('a'), E('b'), E('c')]);
+  const l = listOf(Array.from({ length: 12 }, (_, i) => E('m' + i)), { slow: true });
   await assert.rejects(Save.each(l, async () => { throw new Error('No space left'); }), /No space left/);
+  assert.ok(l.fetched.length <= 4, `${l.fetched.length} fetched`);
 });
 
 test('as a zip: all jars side by side', async () => {
@@ -40,4 +41,6 @@ test('as a modpack: only what Modrinth does not serve is fetched', async () => {
   assert.deepEqual(l.fetched.sort(), ['cf', 'mine']);
   assert.deepEqual([ix.name, ix.dependencies, ix.files.map((f) => [f.path, f.env.server])], ['My pack', { minecraft: '1.21.1', 'fabric-loader': '0.16.10' }, [['mods/a.jar', 'unsupported']]]);
   assert.equal(await z.text('overrides/mods/mine.jar'), 'mine!');
+  const lost = await Save.mrpack(listOf([E('a'), E('mine', { file: { name: 'mine.jar', url: null, sha1: '4'.repeat(40), sha512: '', size: 3 } })], { bad: ['mine'] }), { name: 'x', setup: { game: '1.21.1', loader: 'fabric', build: '1' } });
+  assert.deepEqual([lost.saved, lost.failed.map((x) => x.name), (await Zip.open(Zip.source(lost.blob))).entries.length], [['a.jar'], ['mine'], 1], 'what could not be fetched is left out and named');
 });

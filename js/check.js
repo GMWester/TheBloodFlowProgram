@@ -26,7 +26,7 @@
   C.partial = function (findings, unread) {
     if (!unread.length) return findings;
     const blind = unread.length > 10 || unread.some((u) => u.unknown); // then any of them may be what is missing
-    const known = root.Known.slugs, names = new Set(unread.flatMap((u) => [flat(u.name), flat(u.slug || '')]));
+    const known = root.Known.slugs, names = new Set(unread.flatMap((u) => [flat(u.name), flat(u.slug || '')]).filter(Boolean));
     const connector = unread.some((u) => /connector/i.test(u.name + (u.slug || '')));
     return findings.filter((f) => (f.kind === 'missing' ? !blind && !names.has(flat(f.fix.id)) && !names.has(flat(known[String(f.fix.id).toLowerCase()] || '')) : f.kind === 'loader' ? !blind && !connector : true));
   };

@@ -69,6 +69,22 @@ test('else it is searched; only a mod that really has the id is taken', async ()
   assert.deepEqual(provides.done, ['add jade'], 'or stands in for it');
 });
 
+test('looking for a mod: not among those already there, not on a site that does not answer, not twice, and also inside other jars', async () => {
+  const need = (project) => ({ project, kind: 'required' }), there = entry('t', { project: { site: 'modrinth', id: 'P-there', name: 'T' } });
+  const a = world({ there: { id: 'there', versions: ['1'] }, libx: { id: 'libx', versions: ['1'] } }, [entry('m', { file: { name: 'm.jar', site: 'modrinth', needs: [need('P-there'), need('P-libx')] } }), there]);
+  await a.fix.run({ keys: ['m'], fix: { action: 'add', id: 'libx', specs: any } });
+  assert.equal(a.asked[0], 'projects P-libx');
+  const b = world({ api: { id: 'api', versions: ['1'], inside: [{ mods: [{ id: 'part-v1', version: '4', provides: [] }], inside: [] }], found: 'part' } }, [entry('m')]);
+  await b.fix.run({ keys: ['m'], fix: { action: 'add', id: 'part-v1', specs: at('>=3') } });
+  assert.deepEqual(b.done, ['add api']);
+  const c = world({ odd: { id: 'other', versions: ['1'], found: 'odd' } }, [entry('m')]);
+  await assert.rejects(c.fix.run({ keys: ['m'], fix: { action: 'add', id: 'odd', specs: any } }), /was found/);
+  assert.equal(c.asked.filter((x) => x === 'read odd-1.jar').length, 1, 'found by its address and by the search, read once');
+  const d = world({ lib: { id: 'lib', versions: ['2', '1'] } }, [entry('m'), entry('l', { project: { site: 'curseforge', id: '5', name: 'Lib', also: { site: 'modrinth', id: 'P-lib', name: 'Lib' } } })]);
+  await d.fix.run({ keys: ['m', 'l'], fix: { action: 'version', key: 'l', id: 'lib', specs: at('<2') } });
+  assert.deepEqual(d.done, ['swap l lib-1.jar'], 'CurseForge without a key is passed over');
+});
+
 test('not found: said, with words to look for by hand', async () => {
   const w = world({}, [entry('m')]);
   await assert.rejects(w.fix.run({ keys: ['m'], fix: { action: 'add', id: 'secret_lib', specs: any } }), (e) => /secret_lib/.test(e.message) && e.search === 'secret lib');
@@ -92,6 +108,8 @@ test('a file for this setup: for a mod of a site, and for a file of the user\'s 
   assert.match(await ok.fix.run({ keys: ['a'], fix: { action: 'other', key: 'a' } }), /a-new\.jar/);
   const none = world({}, [entry('a', site)], { extra: { renewed: { state: 'none', file: null } } });
   await assert.rejects(none.fix.run({ keys: ['a'], fix: { action: 'other', key: 'a' } }), /A has no file for 1\.21\.1/);
+  const down = world({}, [entry('a', site)], { extra: { renewed: { state: 'failed', note: 'No connection to x' } } });
+  await assert.rejects(down.fix.run({ keys: ['a'], fix: { action: 'other', key: 'a' } }), /^Error: No connection to x$/);
   const same = world({}, [entry('a', site)], { extra: { renewed: { state: 'ok' } } });
   await assert.rejects(same.fix.run({ keys: ['a'], fix: { action: 'other', key: 'a' } }), /no other file/, 'the site calls it right, the file does not');
   const mine = world({ mymod: { id: 'mymod', versions: ['5'] } }, [entry('x', { about: { mods: [{ id: 'mymod' }] } })]);

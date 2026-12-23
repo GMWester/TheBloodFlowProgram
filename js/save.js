@@ -13,7 +13,7 @@
   const S = {}, AT_ONCE = 4;
 
   async function each(list, put, { onProgress = () => {}, stop = () => false, only = () => true } = {}) {
-    const names = list.names(), all = list.entries(), todo = all.filter((e) => e.file && e.state !== 'none' && only(e)), out = { failed: [], without: all.filter((e) => !e.file || e.state === 'none').map((e) => e.name), stopped: false }, saved = new Set();
+    const names = list.names(), all = list.entries(), todo = all.filter((e) => e.file && only(e)), out = { failed: [], without: all.filter((e) => !e.file).map((e) => e.name), stopped: false }, saved = new Set();
     let next = 0, done = 0, broken = null;
     async function worker() {
       while (next < todo.length && !broken) {
@@ -40,7 +40,7 @@
     const names = list.names(), data = new Map(), served = (e) => root.Packs.served(e.file);
     const r = await each(list, async (name, blob, e) => { data.set(e.key, blob); }, Object.assign({}, opts, { only: (e) => !served(e) }));
     const side = (e) => (e.project && e.project.side) || (e.about && e.about.mods[0] && e.about.mods[0].side) || 'both';
-    const entries = list.entries().filter((e) => e.file && e.state !== 'none' && (served(e) || data.has(e.key)))
+    const entries = list.entries().filter((e) => e.file && (served(e) || data.has(e.key)))
       .map((e) => ({ name: names.get(e.key), url: e.file.url, sha1: e.file.sha1, sha512: e.file.sha512, size: e.file.size, side: side(e), data: data.get(e.key) }));
     const { game, loader, build } = opts.setup;
     return Object.assign(r, { saved: entries.map((e) => e.name), blob: await root.Packs.make({ name: opts.name, game, loader, build, entries }) });

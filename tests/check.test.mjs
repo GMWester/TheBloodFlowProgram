@@ -20,6 +20,11 @@ test('a list that fits together gives no finding at all', () => {
   assert.deepEqual(run(FABRIC), []);
 });
 
+test('a mild conflict with a mod in the folder does not keep a jar inside another mod from being loaded', () => {
+  const lib = mod('lib', 'fabric').about, soft = mod('soft', 'fabric', { breaks: [{ id: 'lib', spec: '*', style: 'fabric', soft: true }] });
+  assert.deepEqual(short(run(FABRIC, mod('a', 'fabric', { inside: [lib], needs: [f('lib', '*')] }), soft)), ['warn breaks soft+a declared'], 'loaded, and worth a look');
+});
+
 test('MixinExtras comes with the loader, in a version nobody knows here: an older one inside a mod proves nothing', () => {
   const old = mod('mixinextras', 'fabric', { version: '0.5.4' }).about, wants = f('mixinextras', '>=0.5.5');
   assert.deepEqual(run(FABRIC, mod('lithium', 'fabric', { needs: [wants] }), mod('fix', 'fabric', { inside: [old] })), []);
@@ -289,7 +294,8 @@ test('while some files could not be looked into, nothing is claimed that one of 
   const all = [missing('architectury'), missing('geckolib'), loader, java], kinds = (l) => l.map((f) => (f.fix ? f.fix.id : f.kind));
   assert.deepEqual(kinds(Check.partial(all, [])), ['architectury', 'geckolib', 'loader', 'java']);
   assert.deepEqual(kinds(Check.partial(all, [{ name: 'Architectury API', slug: 'architectury-api' }])), ['geckolib', 'loader', 'java'], 'the unread file is most likely that mod');
-  assert.deepEqual(kinds(Check.partial(all, [{ name: 'GeckoLib', slug: '' }])), ['architectury', 'loader', 'java']);
+  assert.deepEqual(kinds(Check.partial(all, [{ name: 'GeckoLib', slug: '' }])), ['architectury', 'loader', 'java'], 'that one, not every missing mod');
+  assert.deepEqual(kinds(Check.partial([missing('rare_thing')], [{ name: 'GeckoLib', slug: '' }])), ['rare_thing'], 'also one BloodCraft has never heard of');
   assert.deepEqual(kinds(Check.partial(all, [{ name: 'Sinytra Connector', slug: 'connector' }])), ['architectury', 'geckolib', 'java'], 'with it Forge runs Fabric mods');
   assert.deepEqual(kinds(Check.partial(all, Array.from({ length: 12 }, (_, i) => ({ name: 'M' + i, slug: 'm' + i })))), ['java'], 'too much is unknown');
   assert.deepEqual(kinds(Check.partial(all, [{ name: 'my-mods-file.jar', slug: '', unknown: true }])), ['java'], 'a file without a page can be anything');

@@ -268,7 +268,6 @@
           const e = f.project ? entry({ key: `curseforge:${f.project}`, name: `CurseForge mod ${f.project}`, from: 'curseforge', wants: f.file, project: { site: 'curseforge', id: f.project, slug: '', name: '', author: '', summary: '', icon: '', downloads: 0, page: `https://www.curseforge.com/projects/${f.project}`, side: '', source: '' } })
             : project ? Object.assign(of(project, null), { file, about: f.about || null, state: 'ok' }) : own(f, f.about || null);
           e.asIs = true;
-          if (!f.sha1 && !f.project) e.key = 'file:' + f.path; // damaged: it has no sum to go by
           if (f.host && !project) e.note = `The pack takes it from ${f.host}; BloodCraft does not load files from there`;
           for (let n = 2, key = e.key; fresh.some((x) => x.key === e.key); n++) e.key = `${key}#${n}`;
           if (f.jar && !project) try { await keep.put(held(f.sha1), await pack.read(f.jar)); e.held = f.sha1; took.push(f.sha1); } catch (x) { e.note = 'This file could not be kept: there is no room for it'; }
