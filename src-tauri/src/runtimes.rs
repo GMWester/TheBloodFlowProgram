@@ -380,7 +380,7 @@ async fn one(client: &reqwest::Client, dir: &Path, f: &File, more: &(dyn Fn(u64)
 
 /// One file, checked while it comes in; `size`: how much came.
 async fn load(client: &reqwest::Client, dir: &Path, f: &File, more: &(dyn Fn(u64) + Send + Sync), size: &mut u64) -> Result<(), String> {
-    let name = f.path.display();
+    let name = f.path.to_string_lossy().replace('\\', "/");
     let to = dir.join(&f.path);
     let disk = |e: std::io::Error| format!("Cannot write {}: {e}", to.display());
     if let Some(p) = to.parent() {
