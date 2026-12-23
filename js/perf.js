@@ -5,7 +5,7 @@
  *   Perf.wanted(setup) -> [project ids] worth asking for
  *   Perf.find({ sites, open(file) -> source, describe(source, name) -> ModFile }, setup) ->
  *       Promise<[{ project, file, about | null }]>   those that have a file for the setup
- *   Perf.set(found, { check(files) -> [Finding], have: [{ key, about, games, loaders }] }) ->
+ *   Perf.set(found, { check(files) -> [Finding], have: [{ key, name, about, project, games, loaders }] }) ->
  *       { take: [{ project, file, role, what }], there: [{ key, name, role, what }], left: [{ project, role, why }] }
  *   Perf.mark(project, have) -> why it does not go with the list, '' when nothing speaks against it
  */
@@ -15,8 +15,13 @@
   const flat = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
   const is = (m, project) => m.project === project.id || m.slug === project.slug;
   const spot = (project) => { for (const role of root.Known.roles) for (const mod of role.mods) if (is(mod, project)) return { role, mod }; return null; };
-  /** The mod of a file that has one of these ids. */
-  const holds = (f, ids) => (f.about ? f.about.mods.find((m) => ids.includes(String(m.id).toLowerCase())) : null);
+  /** Whether a file of the list is one of these mods, by its page or by the ids in it: then its name, else ''. */
+  function holds(f, mods) {
+    const m = f.about && f.about.mods.find((x) => mods.some((y) => y.id === String(x.id).toLowerCase()));
+    if (m) return m.name || m.id;
+    for (let p = f.project; p; p = p.also) if (mods.some((y) => y.slug && is(y, p))) return f.name || p.name;
+    return '';
+  }
 
   P.wanted = (setup) => root.Known.roles.flatMap((r) => r.mods).filter((m) => !m.until || root.Ranges.compareMaven(setup.normal, m.until) <= 0).map((m) => m.project);
 
@@ -46,12 +51,12 @@
       return f ? f.text : '';
     }
     for (const { role, what, mods } of root.Known.roles) {
-      const ids = mods.map((m) => m.id), mine = have.find((f) => holds(f, ids));
+      const mine = have.find((f) => holds(f, mods));
       let got = '';
-      if (mine) { got = holds(mine, ids).name; out.there.push({ key: mine.key, name: got, role, what }); }
+      if (mine) { got = holds(mine, mods); out.there.push({ key: mine.key, name: got, role, what }); }
       for (const m of mods) {
         const x = found.find((y) => is(m, y.project));
-        if (!x || (mine && holds(mine, [m.id]))) continue;
+        if (!x || (mine && holds(mine, [m]))) continue;
         const why = got ? `Does the same as ${got}` : against(x);
         if (why) { out.left.push({ project: x.project, role, why }); continue; }
         taken.push(x);
@@ -65,14 +70,14 @@
   P.mark = function (project, have) {
     const hit = spot(project);
     if (hit) {
-      const ids = hit.role.mods.map((m) => m.id), f = have.find((x) => holds(x, ids) && !holds(x, [hit.mod.id]));
-      if (f) return `Does the same as ${holds(f, ids).name}`;
+      const f = have.find((x) => holds(x, hit.role.mods) && !holds(x, [hit.mod]));
+      if (f) return `Does the same as ${holds(f, hit.role.mods)}`;
     }
     const me = hit ? hit.mod.id : flat(project.slug);
     for (const c of root.Known.conflicts) {
       if (!c.mods.some((id) => flat(id) === flat(me))) continue;
-      const others = c.mods.filter((id) => flat(id) !== flat(me)), f = have.find((x) => holds(x, others) && !holds(x, [me]));
-      if (f) return `Does not go with ${holds(f, others).name}: ${c.text}`;
+      const others = c.mods.filter((id) => flat(id) !== flat(me)).map((id) => ({ id })), f = have.find((x) => holds(x, others) && !holds(x, [{ id: me }]));
+      if (f) return `Does not go with ${holds(f, others)}: ${c.text}`;
     }
     return '';
   };

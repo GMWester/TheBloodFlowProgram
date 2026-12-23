@@ -1,13 +1,154 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>BloodCraft</title>
-  <link rel="stylesheet" href="/_sdk/bloodflow.css" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="/_sdk/bloodflow.css">
+  <link rel="stylesheet" href="style.css">
   <script src="/_sdk/bloodflow.js"></script>
+  <script src="lib/fflate.js"></script>
+  <script src="js/versions.js"></script>
+  <script src="js/net.js"></script>
+  <script src="js/ranges.js"></script>
+  <script src="js/loaders.js"></script>
+  <script src="js/hash.js"></script>
+  <script src="js/zip.js"></script>
+  <script src="js/toml.js"></script>
+  <script src="js/classfile.js"></script>
+  <script src="js/jar.js"></script>
+  <script src="js/key.js"></script>
+  <script src="js/sites.js"></script>
+  <script src="js/source.js"></script>
+  <script src="js/list.js"></script>
+  <script src="js/packs.js"></script>
+  <script src="js/save.js"></script>
+  <script src="js/known.js"></script>
+  <script src="js/check.js"></script>
+  <script src="js/crash.js"></script>
+  <script src="js/perf.js"></script>
+  <script src="js/flags.js"></script>
+  <script src="js/fix.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/app.js" defer></script>
+  <script src="js/ui-setup.js" defer></script>
+  <script src="js/ui-mods.js" defer></script>
+  <script src="js/ui-perf.js" defer></script>
+  <script src="js/ui-check.js" defer></script>
+  <script src="js/start.js" defer></script>
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/></symbol>
+      <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 3v11M7 9l5 5 5-5"/><path d="M4 15v4h16v-4"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><path d="M8 8h11v12H8z"/><path d="M5 16V4h11"/></symbol>
+      <symbol id="i-block" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
+    </defs>
+  </svg>
+
+  <header class="bf-header top">
+    <h1 class="setup">
+      <span>Minecraft</span>
+      <button type="button" class="pick" id="pick-game" aria-haspopup="dialog" title="Choose the version">…</button>
+      <span id="word-with">with</span>
+      <button type="button" class="pick" id="pick-loader" aria-haspopup="dialog" title="Choose the mod loader">…</button>
+      <button type="button" class="pick build" id="pick-build" aria-haspopup="dialog" title="Choose the loader's build" hidden></button>
+    </h1>
+    <div class="tabs" role="tablist" aria-label="Pages">
+      <button type="button" role="tab" id="tab-mods" aria-controls="page-mods" aria-selected="true">Mods<b id="n-mods" hidden></b></button>
+      <button type="button" role="tab" id="tab-perf" aria-controls="page-perf" aria-selected="false" tabindex="-1">Performance</button>
+      <button type="button" role="tab" id="tab-check" aria-controls="page-check" aria-selected="false" tabindex="-1">Check<b id="n-check" hidden></b></button>
+    </div>
+  </header>
+
+  <main class="main" id="main">
+    <section class="page mods" id="page-mods" role="tabpanel" aria-labelledby="tab-mods">
+      <div class="switch" role="group" aria-label="What to show">
+        <button type="button" id="show-find" aria-pressed="true">Find mods</button>
+        <button type="button" id="show-list" aria-pressed="false">In this setup<b id="n-list"></b></button>
+      </div>
+      <div class="col find" id="col-find">
+        <div class="bar">
+          <label class="search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="q" placeholder="Search mods" aria-label="Search mods" autocomplete="off" spellcheck="false"></label>
+          <div class="chips" role="group" aria-label="Which mods" id="filters">
+            <button type="button" data-filter="all" aria-pressed="true">All</button>
+            <button type="button" data-filter="world" aria-pressed="false">Changes the world</button>
+            <button type="button" data-filter="performance" aria-pressed="false">Performance</button>
+          </div>
+        </div>
+        <p class="muted small" id="found" aria-live="polite"></p>
+        <ul class="rows" id="results"></ul>
+        <button type="button" class="bf-btn more" id="more" hidden>Show more</button>
+      </div>
+      <div class="col list" id="col-list">
+        <div class="head">
+          <h2>In this setup</h2><span class="muted small" id="total"></span><span class="grow"></span>
+          <button type="button" class="bf-btn small" id="add-files"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg><span>Add files</span></button>
+          <button type="button" class="bf-btn small" id="add-folder" hidden><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg><span>Add folder</span></button>
+          <button type="button" class="bf-btn small primary" id="save" disabled><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span>Save</span></button>
+        </div>
+        <div class="note" id="waiting" hidden></div>
+        <div class="empty" id="empty">
+          <p><strong>No mods yet</strong></p>
+          <p class="muted">Add some from the search, or bring your own: jar files, a whole mods folder, or a modpack from Modrinth, CurseForge, Prism Launcher or MultiMC.</p>
+          <p class="muted" id="drop-hint" hidden>You can also drop them here.</p>
+        </div>
+        <ul class="rows" id="list"></ul>
+        <button type="button" class="bf-btn small quiet" id="clear" hidden>Empty the list</button>
+      </div>
+    </section>
+
+    <section class="page perf" id="page-perf" role="tabpanel" aria-labelledby="tab-perf" hidden>
+      <div class="col set">
+        <div class="head"><h2>Mods that go together</h2><span class="grow"></span><button type="button" class="bf-btn small primary" id="set-add" hidden></button></div>
+        <p class="muted small" id="set-text"></p>
+        <ul class="rows" id="set"></ul>
+        <details id="set-left" hidden><summary></summary><ul class="bare small"></ul></details>
+      </div>
+      <div class="col flags">
+        <div class="head"><h2>JVM flags</h2></div>
+        <div class="fields">
+          <label class="field"><span>Memory of the computer</span><select id="f-memory"></select></label>
+          <label class="field"><span>Processor cores</span><select id="f-cores"></select></label>
+          <label class="field"><span>For</span><select id="f-side"><option value="client">Playing</option><option value="server">A server</option></select></label>
+        </div>
+        <p class="small" id="f-say"></p>
+        <div class="flagbox"><code id="f-line"></code><button type="button" class="bf-btn small" id="f-copy"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button></div>
+        <ul class="bare small" id="f-notes"></ul>
+        <details id="f-why"><summary>What each flag does</summary><dl id="f-list"></dl></details>
+      </div>
+      <div class="col others">
+        <div class="head"><h2>All performance mods</h2><span class="muted small" id="others-text"></span></div>
+        <ul class="rows" id="others"></ul>
+        <button type="button" class="bf-btn more" id="others-more" hidden>Show more</button>
+      </div>
+    </section>
+
+    <section class="page check" id="page-check" role="tabpanel" aria-labelledby="tab-check" hidden>
+      <div class="col">
+        <div class="verdict" id="verdict" aria-live="polite"></div>
+        <div class="meter" id="reading" hidden><progress id="read-bar" max="1" value="0"></progress><span class="small" id="read-text"></span><button type="button" class="bf-btn small" id="read-stop">Stop</button></div>
+        <div id="findings"></div>
+      </div>
+      <div class="col crash">
+        <div class="head"><h2>Has it crashed?</h2></div>
+        <p class="muted small">Give BloodCraft the crash report (in the game's folder, under crash-reports) or the log (logs/latest.log). It looks for the mods that are to blame.</p>
+        <div class="actions"><button type="button" class="bf-btn small" id="crash-file"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg><span>Choose a file</span></button><button type="button" class="bf-btn small" id="crash-paste">Paste the text</button></div>
+        <div id="crash-result"></div>
+      </div>
+    </section>
+    <p class="legal end">Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</p>
+  </main>
+
+  <footer class="foot">
+    <span class="status" id="status" role="status"></span>
+    <span class="legal">Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</span>
+  </footer>
 </body>
 </html>

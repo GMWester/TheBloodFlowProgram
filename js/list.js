@@ -8,13 +8,13 @@
  *   list.setSetup({ game, loader, ... })   for another game or loader every mod from a site looks for its file for it
  *   list.open(pack (js/packs.js), decide(abouts of the jars in it) -> setup, { onProgress(done, total), stop() }) ->
  *       { left: [names of mods only for servers] } | null when stopped   the list becomes the pack, with the very files it names
- *   list.add(project), list.addFile({ name, size, read }) -> { entry, replaced: name | null }, list.remove(key)
+ *   list.add(project), list.addFile({ name, size, read }) -> { entry, replaced: name | null }, list.remove(key), list.clear()
  *   list.addFiles([source], { onProgress, stop }) -> { added: [Entry], replaced: [names], refused: [{ name, why }] }
  *   list.renew(key) -> Entry   looks for its newest file for the setup; list.swap(key, file, about)   takes that file
  *   list.entries() -> [Entry] = { key, name, from: 'modrinth' | 'curseforge' | 'file', project, file, about: ModFile | null,
  *                     because: key of the mod that brought it | null, state: 'ok' | 'looking' | 'none' | 'failed', note,
  *                     asIs: from a pack: the file it names, even when the same mod is in it twice }
- *   list.describeAll({ onProgress(done, total), stop() }) -> false when it was stopped
+ *   list.describeAll({ onProgress(done, total), stop(), only(entry) }) -> false when it was stopped
  *   list.fetch(key) -> Blob, refused when it is not the file the site described
  *   list.waiting() -> [{ key, name, page, sha1, size }]   files only the user can get; list.offer(source) -> taken or not
  *   list.names() -> Map key -> the name to save the file under: each once, none that leaves the folder
@@ -43,6 +43,7 @@
     // ---------------------------------------------------------------- finding files
     const pick = (files) => root.Sites.best(files, setup.loader);
     async function look(e, my) {
+      if (!setup.loader) { Object.assign(e, { file: null, about: null, state: 'none', note: 'Plain Minecraft runs no mods: choose a loader' }); return; }
       e.state = 'looking'; e.note = '';
       changed();
       let file = null, trouble = null, asked = false;
@@ -236,6 +237,13 @@
         changed();
       },
 
+      clear() {
+        const gone = new Set(entries.map((e) => e.held).filter(Boolean));
+        entries = []; turn++;
+        gone.forEach(forget);
+        changed();
+      },
+
       async open(pack, decide, { onProgress = () => {}, stop = () => false } = {}) {
         const my = ++turn, Hash = root.Hash, inside = [], files = pack.files.filter((f) => f.side !== 'server');
         for (const j of pack.jars) {
@@ -269,8 +277,8 @@
         return { left: pack.files.filter((f) => f.side === 'server').map((f) => f.name) };
       },
 
-      async describeAll({ onProgress = () => {}, stop = () => false }) {
-        const todo = entries.filter((e) => e.file && !e.about && (isHeld(e) || e.file.url)), total = todo.length;
+      async describeAll({ onProgress = () => {}, stop = () => false, only = () => true }) {
+        const todo = entries.filter((e) => e.file && !e.about && (isHeld(e) || e.file.url) && only(e)), total = todo.length;
         let done = 0, next = 0;
         async function worker() {
           while (next < todo.length && !stop()) {

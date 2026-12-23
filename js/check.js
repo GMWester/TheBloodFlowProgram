@@ -5,6 +5,8 @@
  *   Check.run(setup, files) -> [Finding], the worst first
  *     setup = { game, normal (Versions.normal), loader, build | null, java }
  *     files = [{ key, about: ModFile (js/jar.js) | null, games, loaders }]   games: what the mod's page says
+ *   Check.partial(findings, unread = [{ name, slug }]) -> those that hold although some files were not looked into
+ *   Check.ancient(game)   whether it is 1.12.2 or older, when Forge read other descriptions
  *   Finding = { level: 'stop' (it will not start) | 'warn', kind, keys, text, how: 'declared' | 'files' | 'known', fix }
  *     kind: loader, game, java, build, missing, needs, twice, breaks, known, broken, nomod
  *     fix:  { action: 'other' } a file for this setup; { action: 'add', id, specs }; { action: 'version', key, id, specs };
@@ -19,6 +21,14 @@
   const flat = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
   const ancient = (game) => /^(1\.([0-9]|1[0-2])(\.|$|-)|[abc]\d|inf|rd|1\d?w)/.test(game); // up to 1.12.2
 
+  C.ancient = ancient;
+  C.partial = function (findings, unread) {
+    if (!unread.length) return findings;
+    const blind = unread.length > 10 || unread.some((u) => !u.slug && /\.jar$/i.test(u.name)); // then any of them may be what is missing
+    const known = root.Known.slugs, names = new Set(unread.flatMap((u) => [flat(u.name), flat(u.slug || '')]));
+    const connector = unread.some((u) => /connector/i.test(u.name + (u.slug || '')));
+    return findings.filter((f) => (f.kind === 'missing' ? !blind && !names.has(flat(f.fix.id)) && !names.has(flat(known[String(f.fix.id).toLowerCase()] || '')) : f.kind === 'loader' ? !blind && !connector : true));
+  };
   C.run = function (setup, files) {
     const R = root.Ranges, out = [], old = ancient(setup.game), read = files.filter((f) => f.about);
     const meets = (n, version) => (n.style === 'fabric' ? R.fabric(n.spec, version) : R.maven(n.spec, version));

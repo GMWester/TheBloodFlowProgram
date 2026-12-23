@@ -278,3 +278,19 @@ test('ids of old mods are compared without case', () => {
   const S = { game: '1.7.10', normal: '1.7.10', loader: 'forge', build: '10.13.4.1614', java: 8 }, j = { java: 8 };
   assert.deepEqual(run(S, mod('Thaumcraft', 'forge', j), mod('addon', 'forge', { ...j, needs: [m('thaumcraft', ''), m('forge', '[10.13.4.1448,)'), m('fml', '')] })), []);
 });
+
+test('up to 1.12.2 is old, everything later is not', () => {
+  for (const v of ['1.12.2', '1.7.10', '1.2.5', 'b1.7.3', 'a1.0.4', 'rd-132211', 'inf-20100618', '13w16a', '1.8-pre1', '1.0']) assert.ok(Check.ancient(v), v);
+  for (const v of ['1.13', '1.13.2', '1.20.1', '26.1.2', '24w14a', '1.14 Pre-Release 1', '20w45a']) assert.ok(!Check.ancient(v), v);
+});
+
+test('while some files could not be looked into, nothing is claimed that one of them may refute', () => {
+  const missing = (id) => ({ kind: 'missing', level: 'stop', fix: { action: 'add', id } }), loader = { kind: 'loader', level: 'warn', fix: null }, java = { kind: 'java', level: 'stop', fix: null };
+  const all = [missing('architectury'), missing('geckolib'), loader, java], kinds = (l) => l.map((f) => (f.fix ? f.fix.id : f.kind));
+  assert.deepEqual(kinds(Check.partial(all, [])), ['architectury', 'geckolib', 'loader', 'java']);
+  assert.deepEqual(kinds(Check.partial(all, [{ name: 'Architectury API', slug: 'architectury-api' }])), ['geckolib', 'loader', 'java'], 'the unread file is most likely that mod');
+  assert.deepEqual(kinds(Check.partial(all, [{ name: 'GeckoLib', slug: '' }])), ['architectury', 'loader', 'java']);
+  assert.deepEqual(kinds(Check.partial(all, [{ name: 'Sinytra Connector', slug: 'connector' }])), ['architectury', 'geckolib', 'java'], 'with it Forge runs Fabric mods');
+  assert.deepEqual(kinds(Check.partial(all, Array.from({ length: 12 }, (_, i) => ({ name: 'M' + i, slug: 'm' + i })))), ['java'], 'too much is unknown');
+  assert.deepEqual(kinds(Check.partial(all, [{ name: 'my-mods-file.jar', slug: '' }])), ['java'], 'a file without a page can be anything');
+});

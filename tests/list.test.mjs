@@ -417,3 +417,26 @@ test('another file for a mod: looked for again, or given', async () => {
   await w.list.swap(key, old, { name: 'a', kind: 'mod', loaders: [], mods: [{ id: 'a', version: '7' }], inside: [] });
   assert.deepEqual([w.at('a').file.name, w.at('a').about.mods[0].version, w.at('a').state], ['a-1.20.1.jar', '7', 'ok']);
 });
+
+test('looking into only some of the mods', async () => {
+  const w = await make({ a: {}, b: {} });
+  await w.list.add(w.project('a')); await w.list.add(w.project('b'));
+  const steps = [];
+  await w.list.describeAll({ only: (e) => e.name === 'b', onProgress: (n, of) => steps.push(`${n}/${of}`) });
+  assert.deepEqual([w.described, steps], [['b-1.21.1.jar'], ['1/1']]);
+});
+
+test('without a loader no site is asked: plain Minecraft runs no mods', async () => {
+  const w = await make({ a: {} });
+  await w.list.add(w.project('a'));
+  w.asked.length = 0;
+  await w.list.setSetup({ game: '1.21.1', loader: '' });
+  assert.deepEqual([w.asked, w.at('a').state, w.at('a').note], [[], 'none', 'Plain Minecraft runs no mods: choose a loader']);
+});
+
+test('emptying the list also gives back the room of its files', async () => {
+  const w = await make({ a: {} });
+  await w.list.add(w.project('a')); await w.list.addFile(loose('mine.jar', 'mine@1'));
+  w.list.clear();
+  assert.deepEqual([w.names(), Array.from(w.kept.keys())], [[], []]);
+});

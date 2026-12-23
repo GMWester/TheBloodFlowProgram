@@ -48,6 +48,16 @@ test('what the list already has counts: its job is done, and the others have to 
   assert.deepEqual(brief(itself), { take: [], there: ['Sodium'], left: [] }, 'a mod is not left out because of itself');
 });
 
+test('a mod in the list is known by its page too, whatever id its file has, and before the file was looked into', () => {
+  const other = hit('krypton-fnp'); other.about.mods[0].id = 'krypton_old_name';
+  const have = [{ key: 'modrinth:k', about: other.about, project: other.project, name: 'Krypton' }, { key: 'modrinth:s', about: null, project: hit('sodium').project, name: 'Sodium' }];
+  const r = Perf.set([hit('krypton-fnp'), hit('sodium'), hit('embeddium')], { check, have });
+  assert.deepEqual(brief(r), { take: [], there: ['Sodium', 'Krypton'], left: ['embeddium: Does the same as Sodium'] });
+  assert.equal(Perf.mark({ slug: 'embeddium', id: 'x' }, have), 'Does the same as Sodium');
+  const cf = [{ key: 'curseforge:1', about: null, project: { site: 'curseforge', id: '1', slug: 'x', also: hit('sodium').project }, name: 'Sodium' }];
+  assert.deepEqual(brief(Perf.set([hit('sodium')], { check, have: cf })).take, [], 'also when it is on both sites');
+});
+
 test('what a mod requires is no reason against it, the list brings it', () => {
   const lib = [{ id: 'cloth-config', spec: '*', style: 'fabric', optional: false, side: 'both' }];
   assert.deepEqual(brief(Perf.set([hit('moreculling', { needs: lib })], { check })).take, ['moreculling']);
