@@ -32,7 +32,7 @@ async function openOutside(...names) {
 }
 
 const b = await remote({
-  hostname: '127.0.0.1', port: 4444, logLevel: 'error',
+  hostname: '127.0.0.1', port: Number(process.env.WD_PORT || 4444), logLevel: 'error',
   capabilities: { 'tauri:options': { application: APP } },
 });
 /** The names the test module lists in this window. */

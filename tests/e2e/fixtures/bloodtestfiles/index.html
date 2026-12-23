@@ -7,12 +7,13 @@
   <script src="/_sdk/bloodflow.js"></script>
 </head>
 <body>
-  <!-- Test module (tests/e2e/windows-e2e.mjs): every file it is given, by name, in order. Licensed GPL-2.0-only. -->
+  <!-- Test module (tests/e2e/windows-e2e.mjs, start-e2e.sh): every file it is given, by name, in order, also in its storage. Licensed GPL-2.0-only. -->
   <ul id="got"></ul>
   <script>
     BloodFlow.ready().then(function () {
       BloodFlow.files.onOpen(function (docs) {
         (docs || []).forEach(function (d) { var li = document.createElement('li'); li.textContent = d.name; document.getElementById('got').appendChild(li); });
+        BloodFlow.storage.get('got', []).then(function (g) { return BloodFlow.storage.set('got', g.concat((docs || []).map(function (d) { return d.name; }))); });
       });
     });
   </script>

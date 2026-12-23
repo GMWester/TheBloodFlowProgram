@@ -5,15 +5,20 @@ Drives the real app (WebKitGTK) through [tauri-driver](https://v2.tauri.app/deve
 - widget board, module settings, desktop widget windows, OLED theme, compact navigation
 - single-instance `--module` launch, uninstall
 
-**Run it in a throwaway container or VM.** It uses your real BloodFlow data folder and creates desktop shortcuts. Start with an empty data folder (`~/.local/share/com.gmwester.bloodflow`).
+Every test gets a home folder, a display, a D-Bus session and a driver of its own, so nothing of yours is touched, and
+they run at the same time (about a minute; the folders stay in `$TMPDIR`).
 
 ```bash
-sudo apt-get install -y libwebkit2gtk-4.1-dev webkit2gtk-driver xvfb dbus-x11 imagemagick
+sudo apt-get install -y libwebkit2gtk-4.1-dev webkit2gtk-driver xvfb dbus-x11 imagemagick x11-utils
 cargo install tauri-driver --locked
 npm ci && npm i --no-save webdriverio@9
-bash tests/e2e/run-linux.sh
+bash tests/e2e/run-linux.sh                      # builds, then all tests
+bash tests/e2e/run-linux.sh --no-build start     # only some: main, windows, start
 ```
-`BLOODFLOW_E2E=main` runs only `linux-e2e.mjs`, `BLOODFLOW_E2E=windows` only `windows-e2e.mjs` (default: both, in that order).
+
+## Start test
+`start-e2e.sh` starts BloodFlow by opening a file, and again with another file 0.05 to 0.5 s later, while the first start is
+still going on: one window, every file once.
 
 ## Windows test (computers: a window for each file opened from outside)
 `windows-e2e.mjs` sets the module library to `tests/e2e/fixtures/registry.json` and installs BloodTestFiles (it opens

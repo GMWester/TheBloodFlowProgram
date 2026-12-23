@@ -1,21 +1,43 @@
 #!/bin/bash
-# Runs tests/e2e/linux-e2e.mjs against a debug build under a virtual display.
-# WARNING: uses (and fills) the real data folder ~/.local/share/com.gmwester.bloodflow
-# and creates shortcuts in ~/.local/share/applications. Run it in a throwaway VM/container.
-set -e
+# Runs the end-to-end tests against a debug build, all at the same time: each has a home folder, a display,
+# a D-Bus and a driver of its own, so nothing of the user's is touched (the folders stay in $TMPDIR).
+#   bash tests/e2e/run-linux.sh [--no-build] [main] [windows] [start]      (default: build, then all of them)
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-cd "$ROOT" && npx tauri build --debug --no-bundle --ci >/dev/null
-cd "$ROOT/tests/e2e"
-Xvfb :99 -screen 0 1400x900x24 >/dev/null 2>&1 &
-XVFB=$!
-export DISPLAY=:99
-eval "$(dbus-launch --sh-syntax)"
-tauri-driver --native-driver "$(command -v WebKitWebDriver)" >/dev/null 2>&1 &
-DRIVER=$!
-sleep 2
-# BLOODFLOW_E2E: all (default), main (linux-e2e.mjs only) or windows (windows-e2e.mjs only; it sets the
-# module library to tests/e2e/fixtures, so it runs after the main test)
-if [ "${BLOODFLOW_E2E:-all}" != "windows" ]; then node linux-e2e.mjs || STATUS=$?; fi
-if [ "${BLOODFLOW_E2E:-all}" != "main" ]; then node windows-e2e.mjs || STATUS=$?; fi
-kill $DRIVER $XVFB 2>/dev/null || true
-exit ${STATUS:-0}
+E2E="$ROOT/tests/e2e"
+BUILD=1
+[ "$1" = "--no-build" ] && { BUILD=0; shift; }
+TESTS=("$@"); [ ${#TESTS[@]} -eq 0 ] && TESTS=(main windows start)
+if [ $BUILD = 1 ]; then (cd "$ROOT" && npx tauri build --debug --no-bundle --ci > /dev/null) || exit 1; fi
+export DRIVER_BIN="$(command -v tauri-driver || echo "${CARGO_HOME:-$HOME/.cargo}/bin/tauri-driver")"
+export WEBDRIVER_BIN="$(command -v WebKitWebDriver)"
+
+with_driver() { # <test file> <number>
+  export RUN; RUN=$(mktemp -d "${TMPDIR:-/tmp}/bloodflow-e2e.XXXXXX")
+  export TEST="$E2E/$1" WD_PORT=$((4500 + 2 * $2)) HOME=$RUN/home DISPLAY=:$((170 + $2)) BLOODFLOW_SHOTS="$RUN/shots"
+  export XDG_DATA_HOME=$HOME/.local/share XDG_CONFIG_HOME=$HOME/.config
+  mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME" "$BLOODFLOW_SHOTS"
+  Xvfb "$DISPLAY" -screen 0 1400x900x24 > /dev/null 2>&1 & local x=$!
+  timeout "${E2E_TIMEOUT:-170}" dbus-run-session -- bash -c '
+    "$DRIVER_BIN" --port $WD_PORT --native-port $((WD_PORT + 1)) --native-driver "$WEBDRIVER_BIN" > "$RUN/driver.log" 2>&1 & D=$!
+    sleep 1.5; cd "$(dirname "$TEST")"; node "$TEST"; S=$?; kill $D; exit $S' > "$RUN/out.log" 2> "$RUN/err.log"
+  local status=$?
+  kill $x
+  grep -E "^(PASS|FAIL|ERROR)" "$RUN/out.log"
+  [ $status = 0 ] || { echo "$1 ended with $status ($RUN)"; tail -5 "$RUN/err.log"; }
+  return $status
+}
+
+pids=(); i=0
+for t in "${TESTS[@]}"; do
+  i=$((i + 1))
+  case $t in
+    main) with_driver linux-e2e.mjs $i & ;;
+    windows) with_driver windows-e2e.mjs $i & ;;
+    start) bash "$E2E/start-e2e.sh" 2> /dev/null & ;;
+    *) echo "unknown test: $t"; exit 2 ;;
+  esac
+  pids+=($!)
+done
+bad=0
+for p in "${pids[@]}"; do wait "$p" || bad=1; done
+exit $bad

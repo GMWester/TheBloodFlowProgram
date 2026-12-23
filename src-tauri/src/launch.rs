@@ -32,6 +32,48 @@ pub fn module_from_url(url: &str) -> Option<String> {
         .filter(|id| valid_id(id))
 }
 
+/// What comes in while BloodFlow is still starting: kept until `open`, handled at once after it.
+pub struct Waiting<T>(std::sync::Mutex<(bool, Vec<T>)>);
+
+impl<T> Default for Waiting<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg_attr(mobile, allow(dead_code))]
+impl<T> Waiting<T> {
+    pub const fn new() -> Self {
+        Self(std::sync::Mutex::new((false, Vec::new())))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, (bool, Vec<T>)> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The item back when it can be handled now; `None` when it waits.
+    pub fn offer(&self, item: T) -> Option<T> {
+        let mut w = self.lock();
+        if w.0 {
+            return Some(item);
+        }
+        w.1.push(item);
+        None
+    }
+
+    /// Whether something waits.
+    pub fn any(&self) -> bool {
+        !self.lock().1.is_empty()
+    }
+
+    /// The app is ready: everything that waited, in order.
+    pub fn open(&self) -> Vec<T> {
+        let mut w = self.lock();
+        w.0 = true;
+        std::mem::take(&mut w.1)
+    }
+}
+
 /// Remember a module to open and tell the UI (used when the app is already running).
 pub fn request_open<R: Runtime>(app: &AppHandle<R>, id: String) {
     if let Some(state) = app.try_state::<AppState>() {
@@ -92,6 +134,18 @@ mod tests {
         assert_eq!(module_from_args(["app", "bloodflow://module/bloodclock/"]), Some("bloodclock".into()));
         assert_eq!(module_from_args(["app", "--module", "../etc"]), None);
         assert_eq!(module_from_args(["app"]), None);
+    }
+
+    #[test]
+    fn second_launches_wait_until_the_app_is_ready() {
+        let w = Waiting::default();
+        assert_eq!(w.offer(1), None, "still starting: kept");
+        assert_eq!(w.offer(2), None);
+        assert!(w.any());
+        assert_eq!(w.open(), vec![1, 2], "ready: what waited, in order");
+        assert_eq!(w.offer(3), Some(3), "from now on at once");
+        assert!(!w.any());
+        assert_eq!(w.open(), Vec::<i32>::new());
     }
 
     #[test]

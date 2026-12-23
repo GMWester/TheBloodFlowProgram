@@ -210,6 +210,18 @@ pub(crate) fn after_build<R: Runtime>(window: &tauri::WebviewWindow<R>) {
 
 /// Create the main window, or show it again if it exists.
 pub(crate) fn ensure_main_window<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri::WebviewWindow<R>> {
+    // One at a time: it takes a moment until a new window is known, and two threads asking meanwhile
+    // would make two. Nobody waits for ever (a window made on another thread needs the main one).
+    static MAKING: Mutex<()> = Mutex::new(());
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let _one = loop {
+        match MAKING.try_lock() {
+            Ok(g) => break Some(g),
+            Err(std::sync::TryLockError::Poisoned(g)) => break Some(g.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) if std::time::Instant::now() > until => break None,
+            Err(std::sync::TryLockError::WouldBlock) => std::thread::sleep(std::time::Duration::from_millis(10)),
+        }
+    };
     if let Some(w) = app.get_webview_window("main") {
         return Ok(w);
     }
@@ -267,6 +279,75 @@ fn mobile_geolocation<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     }
 }
 
+/// What BloodFlow is asked to open. While it is still starting this waits (`EARLY`) until its state and
+/// its main window are there; files used to get lost, or open twice in two windows.
+enum Open {
+    Files(Vec<docs::OpenItem>),
+    #[cfg_attr(not(any(target_os = "macos", target_os = "ios", target_os = "android")), allow(dead_code))]
+    Module(String),
+    #[cfg(desktop)]
+    Menu(menus::MenuRequest),
+    /// A second start of BloodFlow: its arguments and the folder it was started in.
+    #[cfg(desktop)]
+    Again(Vec<String>, String),
+}
+
+static EARLY: launch::Waiting<Open> = launch::Waiting::new();
+
+fn open_now<R: Runtime>(app: &tauri::AppHandle<R>, what: Open) {
+    match what {
+        Open::Files(items) => docs::open_from_os(app, items),
+        Open::Module(id) => launch::request_open(app, id),
+        #[cfg(desktop)]
+        Open::Menu(r) => menus::request(app, r),
+        #[cfg(desktop)]
+        Open::Again(argv, cwd) => second_launch(app, argv, cwd),
+    }
+}
+
+/// Opens it now, or as soon as BloodFlow has started.
+fn open_when_ready<R: Runtime>(app: &tauri::AppHandle<R>, what: Open) {
+    if let Some(what) = EARLY.offer(what) {
+        open_now(app, what);
+    }
+}
+
+/// BloodFlow was started again while it runs: files, a menu entry, a module or just its window.
+#[cfg(desktop)]
+fn second_launch<R: Runtime>(app: &tauri::AppHandle<R>, argv: Vec<String>, cwd: String) {
+    // a right-click entry chosen while BloodFlow runs (Windows: one launch per item)
+    if let Some(r) = menus::parse_args(&argv, std::path::Path::new(&cwd)) {
+        menus::request(app, r);
+        return;
+    }
+    // Files double-clicked while BloodFlow is running arrive here.
+    let files: Vec<std::path::PathBuf> = argv
+        .iter()
+        .skip(1)
+        .filter(|a| !a.starts_with('-') && !a.contains("://"))
+        .map(|a| {
+            let p = std::path::PathBuf::from(a);
+            if p.is_relative() { std::path::Path::new(&cwd).join(p) } else { p }
+        })
+        .filter(|p| p.is_file())
+        .collect();
+    if !files.is_empty() {
+        docs::open_from_os(app, files.into_iter().map(docs::OpenItem::Path).collect());
+        return;
+    }
+    match launch::module_from_args(&argv) {
+        Some(id) => launch::request_open(app, id),
+        None if argv.iter().any(|a| a == "--background") => {}
+        None => {
+            if let Ok(w) = ensure_main_window(app) {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // `bloodflow --thumbnail <in> <out> <size>`: file manager thumbnails, no window.
@@ -290,37 +371,7 @@ pub fn run() {
     {
         // Must be the first plugin: a second launch hands its arguments to the running app.
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
-            // a right-click entry chosen while BloodFlow runs (Windows: one launch per item)
-            if let Some(r) = menus::parse_args(&argv, std::path::Path::new(&cwd)) {
-                menus::request(app, r);
-                return;
-            }
-            // Files double-clicked while BloodFlow is running arrive here.
-            let files: Vec<std::path::PathBuf> = argv
-                .iter()
-                .skip(1)
-                .filter(|a| !a.starts_with('-') && !a.contains("://"))
-                .map(|a| {
-                    let p = std::path::PathBuf::from(a);
-                    if p.is_relative() { std::path::Path::new(&cwd).join(p) } else { p }
-                })
-                .filter(|p| p.is_file())
-                .collect();
-            if !files.is_empty() {
-                docs::open_from_os(app, files.into_iter().map(docs::OpenItem::Path).collect());
-                return;
-            }
-            match launch::module_from_args(&argv) {
-                Some(id) => launch::request_open(app, id),
-                None if argv.iter().any(|a| a == "--background") => {}
-                None => {
-                    if let Ok(w) = ensure_main_window(app) {
-                        let _ = w.unminimize();
-                        let _ = w.show();
-                        let _ = w.set_focus();
-                    }
-                }
-            }
+            open_when_ready(app, Open::Again(argv, cwd));
         }));
         builder = builder
             .plugin(tauri_plugin_updater::Builder::new().build())
@@ -369,13 +420,6 @@ pub fn run() {
             #[cfg(desktop)]
             update::cleanup_after_update();
             app.manage(capture::CaptureState::default());
-            if !initial_files.is_empty() {
-                docs::open_from_os(app.handle(), initial_files.iter().cloned().map(docs::OpenItem::Path).collect());
-            }
-            #[cfg(desktop)]
-            if let Some(r) = initial_menu {
-                menus::request(app.handle(), r);
-            }
             #[cfg(desktop)]
             filetypes::sync(app.handle());
             #[cfg(desktop)]
@@ -391,7 +435,7 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 let widgets_open = widgets::restore(app.handle());
-                if background && widgets_open == 0 {
+                if background && widgets_open == 0 && !EARLY.any() {
                     // Nothing to show at sign-in.
                     app.handle().exit(0);
                     return Ok(());
@@ -404,6 +448,17 @@ pub fn run() {
             {
                 let _ = background;
                 ensure_main_window(app.handle())?;
+            }
+            // the window is there: files, a right-click entry, and what came in meanwhile
+            if !initial_files.is_empty() {
+                open_now(app.handle(), Open::Files(initial_files.iter().cloned().map(docs::OpenItem::Path).collect()));
+            }
+            #[cfg(desktop)]
+            if let Some(r) = initial_menu {
+                open_now(app.handle(), Open::Menu(r));
+            }
+            for what in EARLY.open() {
+                open_now(app.handle(), what);
             }
             Ok(())
         })
@@ -499,7 +554,7 @@ pub fn run() {
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
             if let tauri::RunEvent::Opened { urls } = &_event {
                 if let Some(id) = urls.iter().find_map(|u| launch::module_from_url(u.as_str())) {
-                    launch::request_open(_app, id);
+                    open_when_ready(_app, Open::Module(id));
                 }
                 let items: Vec<docs::OpenItem> = urls
                     .iter()
@@ -509,7 +564,7 @@ pub fn run() {
                         _ => None,
                     })
                     .collect();
-                docs::open_from_os(_app, items);
+                open_when_ready(_app, Open::Files(items));
             }
         });
 }

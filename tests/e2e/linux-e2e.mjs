@@ -16,7 +16,7 @@ const check = (name, ok, extra = '') => { results.push(`${ok ? 'PASS' : 'FAIL'} 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const b = await remote({
-  hostname: '127.0.0.1', port: 4444, logLevel: 'error',
+  hostname: '127.0.0.1', port: Number(process.env.WD_PORT || 4444), logLevel: 'error',
   capabilities: { 'tauri:options': { application: APP } },
 });
 try {
@@ -63,7 +63,9 @@ try {
   const bg = await b.execute(() => getComputedStyle(document.documentElement).getPropertyValue('--bf-bg'));
   await b.switchFrame(null);
   check('BloodCalc computes 2+3*4=14 inside module iframe', res === '14', `got ${res}`);
-  check('module gets SDK theme + font', bg.trim() === '#262626' && font.includes('Archivo'), `${bg} ${font}`);
+  // "Match system": light or dark as this computer is, and the same in the module as in the app
+  const ownBg = await b.execute(() => getComputedStyle(document.documentElement).getPropertyValue('--bg'));
+  check('module gets SDK theme + font', ['#262626', '#f2f2f3'].includes(bg.trim()) && bg.trim() === ownBg.trim() && font.includes('Archivo'), `${bg} (app ${ownBg}) ${font}`);
   await b.saveScreenshot(`${OUT}/04-calc.png`);
   await sleep(500);
   const calcData = JSON.parse(fs.readFileSync(`${DATA}/module-data/bloodcalc.json`, 'utf8'));
