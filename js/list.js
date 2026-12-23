@@ -79,6 +79,8 @@
       while (queue.length) {
         const e = queue.shift();
         for (const n of required(e)) for (const x of entries) if (!reached.has(x) && covers(x, n, e.file.site)) { reached.add(x); queue.push(x); x.because = e.key; }
+        // a loose jar names no projects: what came along with the mod it replaced stays
+        if (e.from === 'file') for (const x of entries) if (!reached.has(x) && x.because === e.key) { reached.add(x); queue.push(x); }
       }
       entries = entries.filter((e) => reached.has(e));
     }

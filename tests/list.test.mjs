@@ -10,9 +10,9 @@ const loose = (name, text) => ({ name, size: bytesOf(text).length, read: async (
 function shop(shelf, { gate } = {}) {
   const asked = [], site = (p) => p.site || 'modrinth';
   const project = (id) => { const p = shelf[id]; const o = { site: site(p), id, slug: id, name: p.name || id, author: 'me', summary: '', icon: '', downloads: 1, page: `https://x/${id}`, side: 'both', source: '' }; if (p.also) o.also = project(p.also); return o; };
-  const file = (id, q) => { const text = `${id}@${q.game} ${q.loader}`; return { site: site(shelf[id]), project: id, id: `f-${id}-${q.game}`, name: `${id}-${q.game}.jar`, version: '1', channel: 'release', time: 1, url: shelf[id].blocked ? null : `https://cdn/${encodeURIComponent(text)}`, size: bytesOf(text).length, sha1: sha(text), needs: (shelf[id].needs || []).map((n) => (n.startsWith('?') ? { project: n.slice(1), file: null, kind: 'optional' } : n.startsWith('#') ? { project: null, file: n.slice(1), kind: 'required' } : { project: n, file: null, kind: 'required' })), games: [q.game], loaders: [q.loader], page: '' }; };
+  const file = (id, q) => { const text = `${id}@${q.game} ${q.loader}`; return { site: site(shelf[id]), project: id, id: `f-${id}-${q.game}`, name: `${id}-${q.game}.jar`, version: '1', channel: 'release', time: 1, url: shelf[id].blocked ? null : `https://cdn/${encodeURIComponent(text)}`, size: bytesOf(text).length, sha1: sha(text), needs: ((shelf[id].needsOn || {})[`${q.game} ${q.loader}`] || shelf[id].needs || []).map((n) => (n.startsWith('?') ? { project: n.slice(1), file: null, kind: 'optional' } : n.startsWith('#') ? { project: null, file: n.slice(1), kind: 'required' } : { project: n, file: null, kind: 'required' })), games: [q.game], loaders: [q.loader], page: '' }; };
   const has = (id, q) => (shelf[id].games || ['1.21.1 fabric', '1.20.1 forge']).includes(`${q.game} ${q.loader}`);
-  const one = (s) => ({ on: () => true, async files(id, q) { asked.push(`${s} files ${id} ${q.game}`); if (gate) await gate(id, q); if (shelf[id].down) throw new Error('No connection to x'); return has(id, q) ? [file(id, q)] : []; }, async projects(ids) { asked.push(`${s} projects ${ids.join()}`); return ids.filter((i) => shelf[i] && site(shelf[i]) === s).map(project); }, async filesById(ids) { return ids.map((i) => file(i.split('-')[1], { game: '1.21.1', loader: 'fabric' })); },
+  const one = (s) => ({ on: () => true, async files(id, q) { asked.push(`${s} files ${id} ${q.game}`); if (gate) await gate(id, q); if (shelf[id].down) throw new Error('No connection to x'); return shelf[id].both ? [{ ...file(id, { game: q.game, loader: 'fabric' }), time: 9 }, file(id, q)] : has(id, q) ? [file(id, q)] : []; }, async projects(ids) { asked.push(`${s} projects ${ids.join()}`); return ids.filter((i) => shelf[i] && site(shelf[i]) === s).map(project); }, async filesById(ids) { return ids.map((i) => file(i.split('-')[1], { game: '1.21.1', loader: 'fabric' })); },
     async byHash(hashes) { const m = new Map(); for (const id in shelf) if (site(shelf[id]) === 'modrinth' || shelf[id].alsoOnModrinth) for (const g of ['1.21.1 fabric', '1.20.1 forge']) { const [game, loader] = g.split(' '), f = file(id, { game, loader }); if (hashes.includes(f.sha1)) m.set(f.sha1, { ...f, site: 'modrinth', url: f.url || `https://mr/${encodeURIComponent(`${id}@${g}`)}` }); } return m; }, async byFingerprint() { return new Map(); } });
   const sites = { modrinth: one('modrinth'), curseforge: one('curseforge') };
   sites.elsewhere = async (files) => { const m = new Map(), f = await sites.modrinth.byHash(files.map((x) => x.sha1)); for (const x of files) if (!x.url && f.get(x.sha1)) m.set(x, f.get(x.sha1).url); return m; };
@@ -81,6 +81,28 @@ test('another setup keeps every mod and looks for its file there', async () => {
   assert.deepEqual(w.list.entries().map((e) => e.state), ['ok', 'ok', 'ok']);
 });
 
+test('a library nothing needs in the new setup goes; a file that changed is read again', async () => {
+  const w = await make({ a: { needs: ['lib'], needsOn: { '1.20.1 forge': [] } }, lib: {} });
+  await w.list.add(w.project('a')); await w.list.describeAll({});
+  await w.list.setSetup(OLD);
+  assert.deepEqual(w.names(), ['a']);
+  assert.equal(w.at('a').about, null);
+  await w.list.describeAll({});
+  assert.deepEqual(w.described, ['a-1.21.1.jar', 'lib-1.21.1.jar', 'a-1.20.1.jar']);
+});
+
+test('a file made for the loader itself is taken before a newer one for a loader it also runs', async () => {
+  const w = await make({ a: { both: true } }, { setup: { game: '1.20.1', loader: 'quilt' } });
+  await w.list.add(w.project('a'));
+  assert.deepEqual(w.at('a').file.loaders, ['quilt']);
+});
+
+test('two mods added at the same moment bring what both need only once', async () => {
+  const w = await make({ a: { needs: ['lib'] }, b: { needs: ['lib'] }, lib: {} });
+  await Promise.all([w.list.add(w.project('a')), w.list.add(w.project('b'))]);
+  assert.deepEqual(w.names(), ['a', 'b', 'lib']);
+});
+
 test('an answer for the old setup that comes late never lands in the new one', async () => {
   let open; const late = new Promise((r) => { open = r; });
   const w = await make({ a: {} }, { gate: async (id, q) => { if (q.game === '1.21.1') await late; } });
@@ -124,6 +146,24 @@ test('the same mod a second time, from anywhere, takes the place of the first', 
   assert.deepEqual([w.list.entries().length, again.replaced], [1, null]);
   await w.list.add(w.project('a')); await w.list.describeAll({});
   assert.deepEqual([w.list.entries().length, w.list.entries()[0].from], [1, 'modrinth'], 'the later choice counts');
+});
+
+test('found out only when the files are read: the later choice still counts', async () => {
+  const w = await make({ a: {} });
+  await w.list.add(w.project('a')); await w.list.addFile(loose('a-custom.jar', 'a my own build'));
+  assert.equal(w.list.entries().length, 2);
+  await w.list.describeAll({});
+  assert.deepEqual(w.list.entries().map((e) => e.from), ['file']);
+});
+
+test('somebody\'s own build in place of a mod keeps the libraries that one brought', async () => {
+  const w = await make({ a: { needs: ['lib'] }, lib: {}, x: {} });
+  await w.list.add(w.project('a')); await w.list.add(w.project('x')); await w.list.describeAll({});
+  await w.list.addFile(loose('a-custom.jar', 'a my own build'));
+  await w.list.remove(w.at('x').key);
+  assert.deepEqual(w.names(), ['a', 'lib']);
+  await w.list.remove(w.at('a').key);
+  assert.deepEqual(w.names(), []);
 });
 
 test('a file that is no mod is refused with the reason', async () => {
