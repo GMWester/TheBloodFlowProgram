@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<metadata>
+  <groupId>net.fabricmc</groupId>
+  <artifactId>fabric-loader</artifactId>
+  <versioning>
+    <latest>0.20.1</latest>
+    <release>0.20.1</release>
+    <versions>
+      <version>0.1.0.48</version>
+      <version>0.14.25</version>
+      <version>0.15.11</version>
+      <version>0.16.10</version>
+      <version>0.19.5</version>
+      <version>0.20.0</version>
+      <version>0.20.1</version>
+    </versions>
+  </versioning>
+</metadata>

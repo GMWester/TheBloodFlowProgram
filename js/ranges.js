@@ -132,7 +132,6 @@
   /** '[1.0,2.0),[3.0,)' -> [{ from, fromIn, to, toIn }], null when any version will do */
   function brackets(spec) {
     const s = String(spec === undefined || spec === null ? '' : spec).trim();
-    if (!/^[[(]/.test(s)) return null;
     const out = [], re = /\s*([[(])([^\])]*)([\])])\s*(?:,|$)/y;
     while (re.lastIndex < s.length) {
       const m = re.exec(s);

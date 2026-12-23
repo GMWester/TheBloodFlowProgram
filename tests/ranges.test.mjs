@@ -48,6 +48,8 @@ test('Fabric: real ranges from real mods', () => {
 test('Fabric: a version that is no semantic version only fits a star and itself', () => {
   takes('fabric', 'mc1.20-build7', ['mc1.20-build7'], ['mc1.20-build8']);
   takes('fabric', '>=1.0', [], ['build-7', 'v1.2', '${version}']);
+  takes('fabric', '<=build-7', ['build-7'], []);
+  takes('fabric', '<build-7', [], ['build-7']);
   takes('fabric', '*', ['${version}'], []);
 });
 
