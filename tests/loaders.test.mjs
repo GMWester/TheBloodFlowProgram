@@ -64,6 +64,19 @@ test('one server that does not answer takes only its own loader away, and says s
   assert.equal(Loaders.best(Loaders.forVersion(at('1.20.1'), p).find((x) => x.id === 'forge')), '47.4.32', 'without the recommendations the newest');
 });
 
+test('a release comes before its own betas, and betas go by their number', async () => {
+  const xml = ['0.30.0-beta.9', '0.30.0', '0.30.0-beta.10', '0.29.3'].map((v) => `<version>${v}</version>`).join('');
+  const l = await Loaders.load({ ...net(), text: async (u) => (u.includes('quilt') ? xml : net().text(u)) }, memory());
+  assert.deepEqual(builds('1.20.1', 'quilt', l), ['0.30.0', '0.30.0-beta.10', '0.30.0-beta.9', '0.29.3']);
+});
+
+test('a page that is no list (a hotel\'s login, say) does not wipe out the kept one', async () => {
+  const store = memory(); await Loaders.load(net(), store);
+  const l = await Loaders.load({ text: async () => '<html>Welcome</html>', json: async () => ({}) }, store, { now: () => Date.now() + 1e9 });
+  assert.equal(builds('1.20.1', 'forge', l)[0], '47.4.32');
+  assert.deepEqual(l.missing, []);
+});
+
 test('without any network the kept lists are used; with nothing kept every loader of today is missing', async () => {
   const store = memory();
   await Loaders.load(net(), store);

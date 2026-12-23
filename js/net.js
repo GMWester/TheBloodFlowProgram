@@ -8,7 +8,8 @@
  *               json and text when there; whole(url, headers) -> Promise<Uint8Array> a file fetched by the
  *               app, for servers the page may not read; wait(ms) for tests
  *   net.json(url, { method, body, headers }), net.text(url, ...) -> Promise
- *   net.range(url, { headers }) -> Promise<{ size, read(from, to) -> Promise<Uint8Array> }>   reads only what is asked for
+ *   net.range(url, { headers, size }) -> Promise<{ size, read(from, to) -> Promise<Uint8Array> }>
+ *       reads only what is asked for; size as the site tells it, when it does
  *   Net.kept(store, key, load, maxAge, { now }) -> Promise<{ value, from: 'net' | 'kept', at, error }>
  *       the saved copy while it is younger than maxAge, and whenever loading fails (error says why);
  *       store = { get(key), set(key, value) }
@@ -75,10 +76,28 @@
       });
       return a;
     }
+    /** The end of the file (with the zip's list of contents) comes first. Exact places only: Modrinth's server
+     *  refuses to be asked for "the last n bytes". */
+    async function end(url, headers, size) {
+      if (size) {
+        const from = Math.max(0, size - TAIL);
+        try {
+          const got = await part(url, `bytes=${from}-${size - 1}`, headers);
+          if (got.size === got.from + got.bytes.length) return got;
+          size = got.size;
+        } catch (e) { if (e.status !== 416) throw e; size = 0; /* the file is smaller than we were told */ }
+      }
+      if (!size) {
+        const head = await part(url, `bytes=0-${TAIL - 1}`, headers);
+        if (head.size === head.from + head.bytes.length) return head;
+        size = head.size;
+      }
+      return part(url, `bytes=${Math.max(0, size - TAIL)}-${size - 1}`, headers);
+    }
     async function range(url, o) {
       const headers = (o && o.headers) || {};
       let have;
-      try { have = await part(url, 'bytes=-' + TAIL, headers); } catch (e) {
+      try { have = await end(url, headers, (o && o.size) || 0); } catch (e) {
         if (!e.offline || !opts.whole) throw e;
         let bytes;
         try { bytes = await slot(() => opts.whole(url, headers)); } catch (err) { throw err instanceof NetError ? err : offline(url); }

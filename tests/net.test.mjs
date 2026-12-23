@@ -43,19 +43,35 @@ test('at most six requests run at once, and every one is answered', async () => 
   assert.equal(all.filter((r) => r.status === 'fulfilled').length, 39);
 });
 
+/** A file server as Modrinth's is: exact ranges only, "the last n bytes" is answered with error 501. */
+const fileServer = (whole, asked = []) => async (u, o) => {
+  const r = o.headers.Range; asked.push(r); const m = /^bytes=(\d+)-(\d+)$/.exec(r);
+  if (!m) return answer('', { status: 501 });
+  const from = +m[1], to = Math.min(whole.length, +m[2] + 1);
+  if (from >= whole.length) return answer('', { status: 416 });
+  return answer(whole.slice(from, to), { status: 206, headers: { 'content-range': `bytes ${from}-${to - 1}/${whole.length}` } });
+};
+
 test('a part of a file is read without the rest, and the end only once', async () => {
   const whole = Uint8Array.from({ length: 300000 }, (_, i) => i % 251), asked = [];
-  const ranged = async (u, o) => {
-    asked.push(o.headers.Range); const m = /bytes=(\d*)-(\d*)/.exec(o.headers.Range);
-    const from = m[1] === '' ? Math.max(0, whole.length - +m[2]) : +m[1], to = m[1] === '' || m[2] === '' ? whole.length : Math.min(whole.length, +m[2] + 1);
-    return answer(whole.slice(from, to), { status: 206, headers: { 'content-range': `bytes ${from}-${to - 1}/${whole.length}` } });
-  };
-  const src = await Net.create({ wait, fetch: ranged }).range('https://a/big.jar', { headers: { 'x-api-key': 'k' } });
+  const src = await Net.create({ wait, fetch: fileServer(whole, asked) }).range('https://a/big.jar', { size: 300000, headers: { 'x-api-key': 'k' } });
   assert.equal(src.size, 300000);
   assert.deepEqual(await src.read(299000, 299010), whole.slice(299000, 299010));
   assert.deepEqual(await src.read(1000, 1010), whole.slice(1000, 1010));
-  assert.deepEqual(asked, ['bytes=-65536', 'bytes=1000-1009']);
+  assert.deepEqual(asked, ['bytes=234464-299999', 'bytes=1000-1009']);
   assert.deepEqual(await src.read(230000, 240000), whole.slice(230000, 240000), 'across the edge of what is there');
+});
+
+test('a file of unknown or wrongly told size: the first answer says how big it is', async () => {
+  const whole = Uint8Array.from({ length: 200000 }, (_, i) => i % 241);
+  for (const [what, size, want] of [['unknown', undefined, ['bytes=0-65535', 'bytes=134464-199999']], ['too small', 1000, ['bytes=0-999', 'bytes=134464-199999']], ['too big', 900000, ['bytes=834464-899999', 'bytes=0-65535', 'bytes=134464-199999']]]) {
+    const asked = [], src = await Net.create({ wait, fetch: fileServer(whole, asked) }).range('https://a/b.jar', { size });
+    assert.equal(src.size, 200000, what);
+    assert.deepEqual(await src.read(199990, 200000), whole.slice(199990), what);
+    assert.deepEqual(asked, want, what);
+  }
+  const asked = [], tiny = await Net.create({ wait, fetch: fileServer(whole.slice(0, 500), asked) }).range('https://a/t.jar');
+  assert.deepEqual([tiny.size, await tiny.read(0, 500), asked], [500, whole.slice(0, 500), ['bytes=0-65535']]);
 });
 
 test('a server without ranges, and a file smaller than the end asked for', async () => {
