@@ -6,11 +6,13 @@
  *   Known.byPackage = { package: id }                 files without a description of their own that are known by their classes
  *   Known.roles = [{ role, what, mods: [{ slug, project (Modrinth's id), id (the mod's), until }] }]
  *                     one mod for each job, the best first; until: the last version it is of use in
+ *   Known.slugs = { id: address on Modrinth }        mods that others require and whose address is not like their id
  *   Known.connector = { Fabric id: Forge id }         names Sinytra Connector translates (ids with _ for -)
  */
 (function (root) {
   'use strict';
   root.Known = {
+    slugs: { fabric: 'fabric-api', 'cloth-config2': 'cloth-config', cloth_config: 'cloth-config', architectury: 'architectury-api', yet_another_config_lib_v3: 'yacl', 'yet-another-config-lib': 'yacl', bookshelf: 'bookshelf-lib', geckolib3: 'geckolib', supermartijn642configlib: 'supermartijn642s-config-lib', supermartijn642corelib: 'supermartijn642s-core-lib', 'balm-fabric': 'balm', owo: 'owo-lib', roughlyenoughitems: 'rei', athena: 'athena-ctm', structure_gel: 'structure-gel-api', octolib: 'shatterbyte-lib', voicechat: 'simple-voice-chat', fusion: 'fusion-connected-textures', prism: 'prism-lib', tacz: 'timeless-and-classics-zero', tconstruct: 'tinkers-construct', advanced_runtime_resource_pack: 'arrp', phantom: 'phantom-loader', ritchiesprojectilelib: 'rpl', azimuth: 'azimuth-api', forgeconfigapiport: 'forge-config-api-port', biomesoplenty: 'biomes-o-plenty', farmersdelight: 'farmers-delight', sodiumdynamiclights: 'sodium-dynamic-lights', isleofberk: 'isle-of-berk' },
     connector: { cloth_config2: 'cloth_config', playeranimator: 'player_animator' },
     byPackage: { 'net/optifine': 'optifine', optifine: 'optifine' },
     conflicts: [

@@ -9,6 +9,8 @@
  *   list.open(pack (js/packs.js), decide(abouts of the jars in it) -> setup, { onProgress(done, total), stop() }) ->
  *       { left: [names of mods only for servers] } | null when stopped   the list becomes the pack, with the very files it names
  *   list.add(project), list.addFile({ name, size, read }) -> { entry, replaced: name | null }, list.remove(key)
+ *   list.addFiles([source], { onProgress, stop }) -> { added: [Entry], replaced: [names], refused: [{ name, why }] }
+ *   list.renew(key) -> Entry   looks for its newest file for the setup; list.swap(key, file, about)   takes that file
  *   list.entries() -> [Entry] = { key, name, from: 'modrinth' | 'curseforge' | 'file', project, file, about: ModFile | null,
  *                     because: key of the mod that brought it | null, state: 'ok' | 'looking' | 'none' | 'failed', note,
  *                     asIs: from a pack: the file it names, even when the same mod is in it twice }
@@ -161,25 +163,68 @@
       },
 
       async addFile(source) {
-        const sha1 = await root.Hash.sha1Of(source), there = entries.find((e) => e.file && e.file.sha1 === sha1);
-        const about = there && there.about ? there.about : await describe(source, source.name);
-        if (about.kind === 'other' || about.kind === 'broken') throw new Error(about.why || 'This is no mod');
-        const bytes = await source.read(0, source.size);
-        await keep.put(held(sha1), bytes);
-        if (there) { there.held = sha1; there.about = about; changed(); return { entry: there, replaced: null }; }
-        let file = null, project = null;
+        const r = await list.addFiles([source]);
+        if (r.refused.length) throw new Error(r.refused[0].why);
+        return { entry: r.added[0], replaced: r.replaced[0] || null };
+      },
+
+      async addFiles(sources, { onProgress = () => {}, stop = () => false } = {}) {
+        const out = { added: [], replaced: [], refused: [] }, fresh = [], my = turn, cf = sites.curseforge.on();
+        let done = 0;
+        for (const source of sources) {
+          if (stop()) break;
+          try {
+            const sha1 = await root.Hash.sha1Of(source), there = entries.find((e) => e.file && e.file.sha1 === sha1);
+            const about = there && there.about ? there.about : await describe(source, source.name);
+            if (about.kind === 'other' || about.kind === 'broken') throw new Error(about.why || 'This is no mod');
+            if (!fresh.some((f) => f.sha1 === sha1)) {
+              const bytes = await source.read(0, source.size);
+              await keep.put(held(sha1), bytes);
+              if (there) { Object.assign(there, { held: sha1, about }); out.added.push(there); } else fresh.push({ name: source.name, size: source.size, sha1, about, number: cf ? root.Sites.fingerprint(bytes) : 0 });
+            }
+          } catch (x) { out.refused.push({ name: source.name, why: x.message }); }
+          onProgress(++done, sources.length);
+        }
+        const files = new Map(), projects = new Map();
         try {
-          file = (await sites.modrinth.byHash([sha1])).get(sha1) || null;
-          if (!file && sites.curseforge.on()) { const n = root.Sites.fingerprint(bytes); file = (await sites.curseforge.byFingerprint([n])).get(n) || null; }
-          if (file) project = (await sites[file.site].projects([file.project]))[0] || null;
-        } catch (x) { /* without a network it is simply the user's own file */ }
-        const my = turn;
-        const e = Object.assign(project ? Object.assign(of(project, null), { file, about, state: 'ok' }) : own({ name: source.name, size: source.size, sha1 }, about), { held: sha1 });
-        entries.push(e);
-        const old = settle(e);
+          if (fresh.length) for (const [sha1, file] of await sites.modrinth.byHash(fresh.map((f) => f.sha1))) files.set(sha1, file);
+          const rest = cf ? fresh.filter((f) => !files.has(f.sha1)) : [];
+          if (rest.length) { const by = await sites.curseforge.byFingerprint(rest.map((f) => f.number)); for (const f of rest) if (by.get(f.number)) files.set(f.sha1, by.get(f.number)); }
+          for (const site of ['modrinth', 'curseforge']) {
+            const ids = Array.from(new Set(Array.from(files.values()).filter((f) => f.site === site).map((f) => f.project)));
+            if (ids.length) for (const p of await sites[site].projects(ids)) projects.set(`${site}:${p.id}`, p);
+          }
+        } catch (x) { /* without a network they are simply the user's own files */ }
+        for (const f of fresh) {
+          const file = files.get(f.sha1), project = file && projects.get(`${file.site}:${file.project}`);
+          const e = Object.assign(project ? Object.assign(of(project, null), { file, about: f.about, state: 'ok' }) : own(f, f.about), { held: f.sha1 });
+          entries.push(e);
+          const old = settle(e);
+          if (old) { out.replaced.push(old.name); out.added = out.added.filter((x) => x !== old); }
+          out.added.push(e);
+        }
         changed();
-        await bring(e, my);
-        return { entry: e, replaced: old ? old.name : null };
+        for (const e of out.added) if (my === turn) await bring(e, my);
+        return out;
+      },
+
+      async renew(key) {
+        const e = entries.find((x) => x.key === key), my = turn;
+        if (!e || !e.project) throw new Error('This is a file of your own: only you can bring another one');
+        Object.assign(e, { asIs: false, wants: '' });
+        await look(e, my);
+        if (my === turn) await bring(e, my);
+        tidy();
+        changed();
+        return e;
+      },
+      async swap(key, file, about) {
+        const e = entries.find((x) => x.key === key);
+        if (!e) return;
+        Object.assign(e, { file, about, asIs: false, wants: '', state: 'ok', note: '' });
+        await bring(e, turn);
+        tidy();
+        changed();
       },
 
       remove(key) {

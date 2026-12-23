@@ -6,6 +6,7 @@
  *   Packs.read(zip, fileName) -> Promise<{ kind: 'mrpack' | 'curseforge' | 'instance' | 'folder', name,
  *       game, loader, build (null when the pack does not say), files, jars: [{ name, path }], reports: [{ name, path }], read(jar or report) -> bytes }>
  *     files = [{ path, name, url, sha1, sha512, size, side: 'both' | 'client' | 'server', project, file }]   mods to download
+ *   Packs.ofFiles(name, [source]) -> the same for a folder of files     Packs.served(file) -> whether Modrinth serves it
  *   Packs.guess([ModFile], releases (newest first)) -> { game, loader }   what most of the mods are made for
  *   Packs.make({ name, game, loader, build, entries: [{ name, url, sha1, sha512, size, side, data }] }) -> Promise<Blob>, a .mrpack;
  *       what Modrinth does not serve is packed in (data: Uint8Array | Blob)
@@ -77,6 +78,14 @@
     return p;
   };
 
+  P.ofFiles = function (name, sources) {
+    const jars = sources.filter((s) => /\.(jar|litemod)$/i.test(s.name)).map((s) => ({ name: s.name, path: s.name, source: s }));
+    if (!jars.length) throw new Error('There are no mods in this folder');
+    return { kind: 'folder', name, game: null, loader: null, build: null, files: [], jars, reports: [], read: (x) => x.source.read(0, x.source.size) };
+  };
+
+  P.served = (f) => !!f && MODRINTH.test(str(f.url)) && !!(f.sha1 && f.sha512 && f.size);
+
   P.guess = function (abouts, releases) {
     const R = root.Ranges, mods = abouts.filter((a) => a && a.mods && a.mods.length), votes = {};
     for (const a of mods) for (const l of a.loaders) votes[l] = (votes[l] || 0) + 1;
@@ -95,13 +104,12 @@
     const text = (v) => new TextEncoder().encode(JSON.stringify(v, null, 2)), dependencies = { minecraft: o.game };
     const key = Object.keys(INDEX).find((k) => INDEX[k] === o.loader);
     if (key && o.build) dependencies[key] = o.build;
-    const served = (e) => MODRINTH.test(str(e.url)) && e.sha1 && e.sha512 && e.size;
-    const files = o.entries.filter(served).map((e) => ({
+    const files = o.entries.filter(P.served).map((e) => ({
       path: 'mods/' + e.name, hashes: { sha1: e.sha1, sha512: e.sha512 }, downloads: [e.url], fileSize: e.size,
       env: { client: e.side === 'server' ? 'unsupported' : 'required', server: e.side === 'client' ? 'unsupported' : 'required' },
     }));
     return root.Zip.make([{ path: 'modrinth.index.json', data: text({ formatVersion: 1, game: 'minecraft', versionId: '1', name: o.name, files, dependencies }) }]
-      .concat(o.entries.filter((e) => !served(e)).map((e) => ({ path: 'overrides/mods/' + e.name, data: e.data }))));
+      .concat(o.entries.filter((e) => !P.served(e)).map((e) => ({ path: 'overrides/mods/' + e.name, data: e.data }))));
   };
 
   root.Packs = P;

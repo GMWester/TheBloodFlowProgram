@@ -89,3 +89,12 @@ test('numbers that are missing in a CurseForge pack, and a Prism instance with a
   assert.deepEqual((await read({ 'manifest.json': { minecraft: { version: '1.20.1', modLoaders: [] }, files: [null, { projectID: 1 }, { fileID: 2 }, { projectID: 3, fileID: 4 }] } })).files.map((f) => f.project), ['3']);
   assert.deepEqual((await read({ 'mmc-pack.json': { components: [] }, 'minecraft/mods/a.jar': J, 'patches/x.jar': J, 'b.jar': J })).jars.map((x) => x.name), ['a.jar']);
 });
+
+test('a folder of jars is a pack too', async () => {
+  const src = (name, text) => ({ name, size: text.length, read: async (a, b) => new TextEncoder().encode(text).slice(a, b) });
+  const p = Packs.ofFiles('mods', [src('a.jar', 'AAA'), src('x.txt', 'no'), src('b.litemod', 'B'), src('c.jar.disabled', 'no'), src('latest.log', 'log')]);
+  assert.deepEqual([p.kind, p.name, p.game, p.loader, p.build, p.files], ['folder', 'mods', null, null, null, []]);
+  assert.deepEqual(p.jars.map((x) => x.name), ['a.jar', 'b.litemod']);
+  assert.equal(new TextDecoder().decode(await p.read(p.jars[0])), 'AAA');
+  assert.throws(() => Packs.ofFiles('empty', [src('x.txt', 'no')]), /no mods/);
+});

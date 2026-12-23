@@ -142,7 +142,7 @@ test('something required is there in the wrong version', () => {
   const r = run(FORGE, mod('create', 'forge', { needs: [m('flywheel', '[1.0.0,2.0)')] }), mod('flywheel', 'forge', { version: '0.6.11' }));
   assert.deepEqual(short(r), ['stop needs create+flywheel declared']);
   assert.match(r[0].text, /Create needs Flywheel 1\.0\.0 or newer, but older than 2\.0.*0\.6\.11/);
-  assert.deepEqual(r[0].fix, { action: 'version', key: 'k:flywheel', specs: [{ spec: '[1.0.0,2.0)', style: 'maven' }] });
+  assert.deepEqual(r[0].fix, { action: 'version', key: 'k:flywheel', id: 'flywheel', specs: [{ spec: '[1.0.0,2.0)', style: 'maven' }] });
   assert.deepEqual(run(FORGE, mod('a', 'forge', { needs: [m('b', '[2,)')] }), mod('b', 'forge', { version: '' })), [], 'no version given: nothing is claimed');
   assert.deepEqual(run(FABRIC, mod('a', 'fabric', { needs: [f('b', '>=2')], inside: [mod('b', 'fabric', { version: '2.5' }).about] }), mod('b', 'fabric', { version: '1' })).filter((x) => x.kind === 'needs'), [], 'the newer one inside is taken');
 });

@@ -7,7 +7,7 @@
  *     files = [{ key, about: ModFile (js/jar.js) | null, games, loaders }]   games: what the mod's page says
  *   Finding = { level: 'stop' (it will not start) | 'warn', kind, keys, text, how: 'declared' | 'files' | 'known', fix }
  *     kind: loader, game, java, build, missing, needs, twice, breaks, known, broken, nomod
- *     fix:  { action: 'other' } a file for this setup; { action: 'add', id, specs }; { action: 'version', key, specs };
+ *     fix:  { action: 'other' } a file for this setup; { action: 'add', id, specs }; { action: 'version', key, id, specs };
  *           { action: 'remove', key }; { action: 'java', java }; { action: 'build', specs }; null
  */
 (function (root) {
@@ -160,7 +160,7 @@
         const t = there.find((x) => x.top) || there[0];
         if (t.file === file || said.has(file.key + '>' + t.file.key)) continue;
         said.add(file.key + '>' + t.file.key);
-        find('stop', 'needs', [file.key, t.file.key], `${who} needs ${t.name}${say(n)}; the list has ${t.version}`, 'declared', { action: 'version', key: t.file.key, specs: [{ spec: n.spec, style: n.style }] });
+        find('stop', 'needs', [file.key, t.file.key], `${who} needs ${t.name}${say(n)}; the list has ${t.version}`, 'declared', { action: 'version', key: t.file.key, id, specs: [{ spec: n.spec, style: n.style }] });
       }
       // what a Forge mod is written in: the numbers of javafml are Forge's own
       if (top && forgeLike && about.language && mod.old !== true && mod.loader !== 'fabric') {

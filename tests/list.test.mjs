@@ -382,3 +382,38 @@ test('names for saving: each once, and none that leaves the folder', async () =>
   assert.deepEqual(Array.from(w.list.names().values()), ['a.jar', 'A (2).jar', 'b.jar', 'c_.jar', 'mod.jar', 'd.jar', '_con.jar', 'a (2) (2).jar']);
   assert.deepEqual(Array.from(w.list.names().keys()), w.list.entries().map((e) => e.key));
 });
+
+// ---------------------------------------------------------------- many files at once, and other files for a mod
+test('many jars at once: the site is asked once for all of them, and what is no mod is named', async () => {
+  const w = await make({ a: { needs: ['lib'] }, b: {}, lib: {} }), steps = [];
+  w.asked.length = 0;
+  const describe = w.describe;
+  const list = ModList.create({ sites: w.sites, store: w.store, keep: w.keep, download: w.download, describe: async (s, n) => (n === 'bad.jar' ? { name: n, kind: 'other', why: 'no mod in it', mods: [], loaders: [], inside: [] } : describe(s, n)) });
+  await list.setSetup(NEW);
+  w.asked.length = 0;
+  const r = await list.addFiles([loose('1.jar', 'a@1.21.1 fabric'), loose('bad.jar', 'x'), loose('2.jar', 'b@1.21.1 fabric'), loose('mine.jar', 'mine@1'), loose('same.jar', 'mine@1')], { onProgress: (n, of) => steps.push(`${n}/${of}`) });
+  assert.deepEqual([r.added.map((e) => e.name), r.replaced, r.refused], [['a', 'b', 'mine'], [], [{ name: 'bad.jar', why: 'no mod in it' }]]);
+  assert.deepEqual(list.entries().map((e) => e.name).sort(), ['a', 'b', 'lib', 'mine']);
+  assert.deepEqual(w.asked.slice(0, 1), ['modrinth projects a,b'], 'one question for all');
+  assert.equal(steps[steps.length - 1], '5/5');
+});
+
+test('of the same mod twice among the files the later one stays, and that is said', async () => {
+  const w = await make({}), r = await w.list.addFiles([loose('m-1.jar', 'mine@1'), loose('m-2.jar', 'mine@2')]);
+  assert.deepEqual([w.names(), r.replaced, w.at('mine').file.name], [['mine'], ['mine'], 'm-2.jar']);
+});
+
+test('adding many files can be stopped', async () => {
+  const w = await make({}); let n = 0;
+  await w.list.addFiles([loose('1.jar', 'one@1'), loose('2.jar', 'two@1'), loose('3.jar', 'three@1')], { stop: () => n++ >= 2 });
+  assert.deepEqual(w.names(), ['one', 'two']);
+});
+
+test('another file for a mod: looked for again, or given', async () => {
+  const w = await make({ a: { needs: ['b'] }, b: {} }), [old] = await w.sites.modrinth.files('a', OLD);
+  await w.list.open(pack([old]), decide);
+  const [key] = w.list.entries().map((e) => e.key), e = await w.list.renew(key);
+  assert.deepEqual([e.file.name, e.asIs, w.names()], ['a-1.21.1.jar', false, ['a', 'b']], 'now the newest for this setup, with what it requires');
+  await w.list.swap(key, old, { name: 'a', kind: 'mod', loaders: [], mods: [{ id: 'a', version: '7' }], inside: [] });
+  assert.deepEqual([w.at('a').file.name, w.at('a').about.mods[0].version, w.at('a').state], ['a-1.20.1.jar', '7', 'ok']);
+});
