@@ -8,7 +8,8 @@
  *   ModFile = { name, size, kind: 'mod' | 'library' | 'other' | 'broken', why, loaders, java, mods, inside: [ModFile],
  *               language, languageSpec (what a Forge mod is written for), brings (a language itself),
  *               core (an old core mod), mixins: [names], packages: [as short as can be] }
- *   Mod  = { id, name, version, loader, side: 'both' | 'client' | 'server', needs: [Need], breaks: [Need], provides: [{ id, version }] }
+ *   Mod  = { id, name, version, loader, side: 'both' | 'client' | 'server', needs: [Need], breaks: [Need], provides: [{ id, version }],
+ *            old (Forge only: what Forge up to 1.12.2 reads, or from 1.13 on) }
  *   Need = { id, spec, style: 'fabric' | 'maven', optional, side } or, in breaks, { id, spec, style, soft, reason }
  */
 (function (root) {
@@ -193,6 +194,7 @@
       let of = loader;
       // 1.20.2 to 1.20.4: NeoForge still used Forge's file name
       if (loader === 'forge' && !has('META-INF/neoforge.mods.toml') && mods.some((m) => m.needs.some((n) => n.id === 'neoforge')) && !mods.some((m) => m.needs.some((n) => n.id === 'forge'))) { of = 'neoforge'; mods = mods.map((m) => Object.assign(m, { loader: of })); }
+      if (of === 'forge') for (const m of mods) m.old = false;
       f.mods.push(...mods); f.loaders.push(of);
       f.language = str(t.modLoader); f.languageSpec = str(t.loaderVersion);
       f.mixins.push(...list(t.mixins).map((x) => str(x && x.config)).filter(Boolean));
@@ -202,7 +204,7 @@
     f.brings = mf.FMLModType === 'LANGPROVIDER' || z.entries.some((e) => /^META-INF\/services\/(net\.minecraftforge\.forgespi|net\.neoforged\.neoforgespi)\.language\./.test(e.path));
 
     const classes = z.entries.filter((e) => !e.dir && e.path.endsWith('.class') && !e.path.startsWith('META-INF/') && !/(module|package)-info\.class$/.test(e.path));
-    if (!f.mods.length && !has('fabric.mod.json') && !has('quilt.mod.json')) {
+    if (has('mcmod.info') || (!f.mods.length && !has('fabric.mod.json') && !has('quilt.mod.json'))) {
       const infoText = has('mcmod.info') ? await text('mcmod.info') : null, infos = infoList(json(infoText));
       if (infoText !== null && !infos.length && !json(infoText)) lost('mcmod.info');
       let found = [];
@@ -211,9 +213,13 @@
         const all = source.size <= WHOLE ? await root.Zip.open(root.Zip.source(await source.read(0, source.size))) : z;
         found = await oldForge(all);
       }
-      if (found.length) { f.mods = found.map((x) => oldMod(x.a, infos.find((m) => m.modid === x.a.values.modid) || (found.length === 1 ? infos[0] : null))); f.java = found[0].major - 44; }
-      else f.mods = infos.map((m) => oldMod({}, m));
-      if (f.mods.length) f.loaders.push('forge');
+      const before = found.length ? found.map((x) => oldMod(x.a, infos.find((m) => m.modid === x.a.values.modid) || (found.length === 1 ? infos[0] : null))) : infos.map((m) => oldMod({}, m));
+      if (before.length) {
+        if (found.length && !f.mods.length) f.java = found[0].major - 44;
+        for (const m of before) m.old = true;
+        f.mods.push(...before);
+        if (!f.loaders.includes('forge')) f.loaders.push('forge');
+      }
       if (has('litemod.json')) { const j = json(await text('litemod.json')) || {}, n = str(j.name) || name.replace(/\.litemod$/i, ''); f.mods.push({ id: n.toLowerCase().replace(/\s+/g, ''), name: n, version: str(j.version), loader: 'liteloader', side: 'client', needs: [], breaks: [], provides: [] }); f.loaders.push('liteloader'); }
       if (has('riftmod.json')) { const j = json(await text('riftmod.json')); if (j && j.id) { f.mods.push({ id: str(j.id), name: str(j.name) || str(j.id), version: str(j.version), loader: 'rift', side: 'both', needs: [], breaks: [], provides: [] }); f.loaders.push('rift'); } else lost('riftmod.json'); }
       if (!f.mods.length) for (const e of classes) { const m = /^(mod_[^/$]+)\.class$/.exec(e.path); if (m) { f.mods.push({ id: m[1], name: m[1].slice(4), version: '', loader: 'modloader', side: 'both', needs: [], breaks: [], provides: [] }); if (!f.loaders.length) f.loaders.push('modloader'); } }
@@ -221,10 +227,10 @@
 
     f.packages = packages(classes);
     if (!f.java) {
-      // the newest of a few: the class that starts the mod, and the smallest of each of the three biggest packages
-      const groups = f.packages.map((p) => classes.filter((e) => e.path.startsWith(p + '/'))).sort((a, b) => b.length - a.length).slice(0, 3);
-      const some = [z.find(entry)].concat(groups.map((g) => g.reduce((a, b) => (b.packed < a.packed ? b : a)))).filter(Boolean);
-      for (const e of some) try { const c = root.ClassFile.read(await z.read(e)); if (c) f.java = Math.max(f.java, c.major - 44); } catch (x) { /* not known then */ }
+      // the class that starts the mod (others may be there for newer Javas), else the smallest of the biggest package
+      const own = f.packages.map((p) => classes.filter((e) => e.path.startsWith(p + '/'))).sort((a, b) => b.length - a.length)[0] || classes;
+      const e = z.find(entry) || (own.length ? own.reduce((a, b) => (b.packed < a.packed ? b : a)) : null);
+      if (e) try { const c = root.ClassFile.read(await z.read(e)); if (c) f.java = Math.max(0, c.major - 44); } catch (x) { /* not known then */ }
     }
     if (opts.depth < 4) f.inside = await inside(z, Array.from(new Set(jars.filter(Boolean))), opts);
 

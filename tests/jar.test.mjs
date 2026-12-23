@@ -100,6 +100,12 @@ test('old Forge mods: mcmod.info, and what the class itself says', async () => {
   assert.deepEqual([veryOld.kind, veryOld.loaders, veryOld.mods.map((x) => [x.id, x.version, x.side])], ['mod', ['forge'], [['old', '', 'client']]]);
 });
 
+test('a file for old and new Forge keeps both descriptions apart', async () => {
+  const f = await of({ 'META-INF/mods.toml': 'loaderVersion="[28,)"\n[[mods]]\nmodId="c"\nversion="1"', 'mcmod.info': [{ modid: 'c', version: '1' }], 'a/C.class': classFile({ annotations: [{ type: 'net/minecraftforge/fml/common/Mod', values: { modid: 'c', dependencies: 'required:baubles' } }] }) });
+  assert.deepEqual([f.loaders, f.mods.map((m) => [m.id, m.old, m.needs.length])], [['forge'], [['c', false, 0], ['c', true, 1]]]);
+  assert.equal((await of({ 'mcmod.info': [{ modid: 'c' }] })).mods[0].old, true);
+});
+
 test('without looking deep only the descriptions are read, not every class', async () => {
   const files = { 'big.bin': new Uint8Array(crypto.randomBytes(1e6)), 'mcmod.info': [{ modid: 'x', version: '1' }] }; for (let i = 0; i < 50; i++) files[`a/C${i}.class`] = classFile({ name: `a/C${i}` });
   const src = counted(jar(files, { store: true })), f = await Jar.describe(src, 'x.jar', { deep: false });
@@ -134,6 +140,11 @@ test('the Java a mod needs is that of its own classes, not of a library packed w
   const files = { 'META-INF/neoforge.mods.toml': '[[mods]]\nmodId="cobblemon"', 'com/bedrockk/molang/A.class': classFile({ major: 55 }), 'com/cobblemon/mod/Tiny.class': classFile({ major: 65 }) };
   for (let i = 0; i < 9; i++) files[`com/cobblemon/mod/C${i}.class`] = classFile({ name: `com/cobblemon/mod/C${i}`, major: 65, methods: 3 });
   assert.equal((await of(files)).java, 21);
+});
+
+test('a mod with classes for many Javas needs that of the class it starts with', async () => {
+  const files = { 'fabric.mod.json': { schemaVersion: 1, id: 'j', version: '1', entrypoints: { preLaunch: ['x.Pre'], main: [{ adapter: 'kotlin', value: 'x.y.Main::init' }] } }, 'x/y/Main.class': classFile({ major: 52, methods: 4 }), 'x/y/For21.class': classFile({ major: 65 }), 'x/y/For24.class': classFile({ major: 68 }) };
+  assert.equal((await of(files)).java, 8);
 });
 
 test('who brings a language', async () => {
