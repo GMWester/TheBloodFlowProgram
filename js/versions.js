@@ -63,7 +63,7 @@
     if (SPECIAL[id]) return SPECIAL[id];
     if (/^\d+(\.\d+)+$/.test(id)) return id;
     if ((m = /^(\d+(?:\.\d+)+)-snapshot-(\d+)$/.exec(id))) return m[1] + '-alpha.' + m[2];
-    if ((m = /^(\d+(?:\.\d+)+)(?:-rc-?| Release Candidate )(\d+)$/i.exec(id))) return m[1] + '-rc.' + m[2];
+    if ((m = /^(\d+(?:\.\d+)+)(?:-rc-?| Release Candidate )(\d+)$/i.exec(id))) return m[1] + '-rc.' + (m[1] === '1.16' ? 8 + Number(m[2]) : m[2]);
     if ((m = /^(\d+(?:\.\d+)+)(?:-pre-?| Pre-release )(\d+)$/i.exec(id))) return m[1] + (upTo116(m[1]) ? '-rc.' : '-beta.') + m[2];
     if ((m = /^(\d+)w0?(\d+)([a-z])$/.exec(id))) {
       const to = target(id, list);

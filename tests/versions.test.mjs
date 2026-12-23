@@ -29,6 +29,11 @@ test('versions are written as Fabric writes them for comparing', () => {
   for (const [id, want] of Object.entries(as)) assert.equal(Versions.normal(id, list), want, id);
 });
 
+test('previews of 1.16 and older count as release candidates, 1.16\'s own candidates after its eight previews', () => {
+  const as = { '1.16-pre1': '1.16-rc.1', '1.16-pre8': '1.16-rc.8', '1.16-rc1': '1.16-rc.9', '1.16.5-rc1': '1.16.5-rc.1', '1.17-pre1': '1.17-beta.1', '1.17-rc2': '1.17-rc.2' };
+  for (const [id, want] of Object.entries(as)) assert.equal(Versions.normal(id, list), want, id);
+});
+
 test('the April Fools versions have the fixed names Fabric gives them', () => {
   const as = { '25w14craftmine': '1.21.6-alpha.25.14.craftmine', '24w14potato': '1.20.5-alpha.24.12.potato', '23w13a_or_b': '1.20-alpha.23.13.ab',
     '22w13oneblockatatime': '1.19-alpha.22.13.oneblockatatime', '20w14infinite': '1.16-alpha.20.13.inf', '3D Shareware v1.34': '1.14-alpha.19.13.shareware' };
