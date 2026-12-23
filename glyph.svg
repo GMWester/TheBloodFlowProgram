@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- a small world of blocks: a low one in front, a tall one behind -->
+  <g stroke="#000" stroke-width="4" stroke-linejoin="round">
+    <path d="M50 6 L74 18 L50 30 L26 18 Z" fill="#ff6b00"/>
+    <path d="M26 18 L50 30 L50 58 L26 46 Z" fill="#ff2100"/>
+    <path d="M74 18 L50 30 L50 58 L74 46 Z" fill="#000"/>
+    <path d="M26 46 L50 58 L26 70 L4 58 Z" fill="#ff6b00"/>
+    <path d="M4 58 L26 70 L26 90 L4 78 Z" fill="#ff2100"/>
+    <path d="M50 58 L26 70 L26 90 L50 78 Z" fill="#000"/>
+    <path d="M74 46 L96 58 L74 70 L50 58 Z" fill="#ff6b00"/>
+    <path d="M50 58 L74 70 L74 90 L50 78 Z" fill="#ff2100"/>
+    <path d="M96 58 L74 70 L74 90 L96 78 Z" fill="#000"/>
+  </g>
+</svg>

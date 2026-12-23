@@ -1,0 +1,18 @@
+{
+  "id": "bloodcraft",
+  "name": "BloodCraft",
+  "version": "1.0.0",
+  "description": "Puts a Minecraft setup together: any version, any mod loader, mods from Modrinth, CurseForge, your own files or a modpack. Finds the performance mods and JVM flags for it, and the mods that do not fit together.",
+  "entry": "index.html",
+  "icon": "icon.svg",
+  "author": "GMWester",
+  "license": "GPL-2.0-only",
+  "minAppVersion": "1.2.1",
+  "permissions": ["files", "network"],
+  "platforms": ["all"],
+  "widgets": [],
+  "settings": [
+    { "key": "curseforgeKey", "type": "text", "label": "CurseForge key", "description": "CurseForge answers apps only with a key of your own (console.curseforge.com, API keys). It stays on this device and is sent to CurseForge only.", "placeholder": "Paste your key", "maxLength": 200, "default": "" }
+  ],
+  "opens": { "role": "editor", "extensions": ["mrpack", "jar", "zip", "txt", "log"] }
+}
