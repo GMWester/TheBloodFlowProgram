@@ -16,6 +16,7 @@
   const NAMES = { fabric: 'Fabric', quilt: 'Quilt', forge: 'Forge', neoforge: 'NeoForge', liteloader: 'LiteLoader', rift: 'Rift', modloader: "Risugami's ModLoader", 'legacy-fabric': 'Legacy Fabric', babric: 'Babric', ornithe: 'Ornithe', nilloader: 'NilLoader' };
   const LANGUAGES = ['', 'javafml', 'lowcodefml', 'minecraft'];
   const list = (names) => (names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]);
+  const flat = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
   const ancient = (game) => /^(1\.([0-9]|1[0-2])(\.|$|-)|[abc]\d|inf|rd|1\d?w)/.test(game); // up to 1.12.2
 
   C.run = function (setup, files) {
@@ -57,6 +58,7 @@
       each(a, (x) => { languages = languages || x.brings; });
       if (a.mods.length && !active(a).length) {
         const other = { action: 'other', key: f.key };
+        if (old && a.core) continue; // it says who it is in its code only
         if (seen(a).length) find('warn', 'game', [f.key], `${a.mods[0].name} is made for ${old ? 'Minecraft 1.13 or newer' : 'Minecraft up to 1.12.2'}; ${loaderName} leaves it out`, 'declared', other);
         else find('warn', 'loader', [f.key], `${a.mods[0].name} is made for ${list(Array.from(new Set(a.mods.map((m) => NAMES[m.loader] || m.loader))))}; ${loaderName} leaves it out`, 'declared', other);
         continue;
@@ -76,9 +78,7 @@
     if (setup.loader === 'quilt') own.quilt_loader = build; else if (!forgeLike) own.fabricloader = own['fabric-loader'] = build;
     if (setup.loader === 'forge') own.forge = own.minecraftforge = build;
     if (setup.loader === 'neoforge') { own.neoforge = build; if (setup.game === '1.20.1') own.forge = build; }
-    if (forgeLike && !connector) { delete own.fabricloader; delete own['fabric-loader']; }
     const fabricPart = (id) => /^fabric(-api|-[a-z0-9-]+-v\d+|_api|_[a-z0-9_]+_v\d+)?$/.test(id) || id === 'fabric-api-base';
-    const LOADER_IDS = ['forge', 'neoforge', 'fabricloader', 'quilt_loader'];
 
     // ---------------------------------------------------------------- jars inside Fabric mods: which of them fit
     const idsOf = (m) => [{ id: m.id, version: m.version }].concat(m.provides);
@@ -140,10 +140,11 @@
           continue;
         }
         if (!there) {
-          if (n.optional || LOADER_IDS.includes(id) || (connector && fabricPart(id))) continue;
+          if (n.optional || (connector && fabricPart(id))) continue;
           // it is packed inside a mod, but cannot be loaded: then what that jar lacks is the trouble
           const packed = lost.filter((x) => idsOf(x.mod).some((y) => norm(y.id) === norm(id) && (!y.version || meets(n, y.version))));
           if (packed.length) { judge(packed[0]); continue; }
+          if (old && read.some((x) => (x.about.core || x.about.kind === 'library') && flat(x.about.name).startsWith(flat(id)))) continue;
           const what = !forgeLike && fabricPart(id) ? 'fabric-api' : id;
           if (!missing.has(what)) missing.set(what, { id: what === id ? String(n.id) : what, by: new Map(), specs: [] });
           const x = missing.get(what);
@@ -181,25 +182,25 @@
       if (!there.length && own[id]) { if (meets(b, own[id])) find(level, 'build', [file.key], `${mod.name} does not work with ${loaderName} ${own[id]}.${why}`, 'declared', { action: 'build', specs: [] }); continue; }
       for (const t of there) {
         const k = pair(file.key, t.file.key);
-        if (fought.has(k) || (t.version && !meets(b, t.version))) continue;
+        if (fought.has(k) || !(t.version ? meets(b, t.version) : R.say(b.spec, b.style) === 'any version')) continue;
         fought.add(k);
         find(level, 'breaks', [file.key, t.file.key], `${mod.name} does not work together with ${t.name}${t.version ? ' ' + t.version : ''}.${why}`, 'declared', { action: 'choose' });
       }
     }
     for (const c of root.Known.conflicts) {
       const there = c.mods.map((id) => (present.get(norm(id)) || []).find((t) => t.top)).filter(Boolean).filter((t, i, all) => all.findIndex((x) => x.file === t.file) === i);
-      if (there.length < 2 || there.every((t, i) => there.every((u, j) => i === j || fought.has(pair(t.file.key, u.file.key))))) continue;
+      if (there.every((t, i) => there.every((u, j) => i === j || fought.has(pair(t.file.key, u.file.key))))) continue;
       find(c.stop ? 'stop' : 'warn', 'known', there.map((t) => t.file.key), `${list(there.map((t) => t.name))}: ${c.text}`, 'known', { action: 'choose' });
     }
 
     // ---------------------------------------------------------------- the same mod twice
-    const first = new Map();
+    const first = new Map(), doubled = new Set();
     for (const { file, mod, top } of live) {
       if (!top) continue;
       const k = norm(mod.id), twin = first.get(k);
       if (!twin) { first.set(k, { file, mod }); continue; }
-      if (twin.file === file || twin.said === file) continue;
-      twin.said = file;
+      if (twin.file === file || doubled.has(pair(twin.file.key, file.key))) continue;
+      doubled.add(pair(twin.file.key, file.key));
       const c = mod.loader === 'fabric' || mod.loader === 'quilt' ? R.compareFabric(twin.mod.version, mod.version) : R.compareMaven(twin.mod.version, mod.version);
       find(old ? 'stop' : 'warn', 'twice', [twin.file.key, file.key], `${mod.name} is there twice: ${twin.mod.version || twin.file.about.name} and ${mod.version || file.about.name}`, 'files', { action: 'remove', key: c > 0 ? file.key : twin.file.key });
     }

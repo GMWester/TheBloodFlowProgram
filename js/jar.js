@@ -3,8 +3,9 @@
  * Reads the descriptions of Fabric, Quilt, Forge (old and new), NeoForge, LiteLoader, Rift and
  * ModLoader, also of the jars inside a jar. Uses js/zip.js, js/toml.js, js/classfile.js. GPL-2.0-only.
  *
- *   Jar.describe(source, name, { deep }) -> Promise<ModFile>; never rejects
- *     deep (on unless false): look into the classes of old Forge mods, which say only there what they need
+ *   Jar.describe(source, name, { old, deep }) -> Promise<ModFile>; never rejects
+ *     old (on unless false): also look for what Forge up to 1.12.2 reads, which is in the classes
+ *     deep (on unless false): in all of them, else only in those that by their names may be the main one
  *   ModFile = { name, size, kind: 'mod' | 'library' | 'other' | 'broken', why, loaders, java, mods, inside: [ModFile],
  *               language, languageSpec (what a Forge mod is written for), brings (a language itself),
  *               core (an old core mod), shallow (what it needs and its exact version are not known), mixins: [names], packages: [as short as can be] }
@@ -167,7 +168,7 @@
   }
 
   J.describe = async function (source, name, opts) {
-    opts = Object.assign({ deep: true, depth: 0 }, opts);
+    opts = Object.assign({ old: true, deep: true, depth: 0 }, opts);
     const f = { name, size: source.size, kind: 'library', why: '', loaders: [], java: 0, mods: [], inside: [], language: '', languageSpec: '', brings: false, core: false, shallow: false, mixins: [], packages: [] };
     let z;
     try { z = await root.Zip.open(source); } catch (e) { return Object.assign(f, { kind: 'broken', why: str(e && e.message) }); }
@@ -210,15 +211,17 @@
     f.brings = mf.FMLModType === 'LANGPROVIDER' || z.entries.some((e) => /^META-INF\/services\/(net\.minecraftforge\.forgespi|net\.neoforged\.neoforgespi)\.language\./.test(e.path));
 
     const classes = z.entries.filter((e) => !e.dir && e.path.endsWith('.class') && !e.path.startsWith('META-INF/') && !/(module|package)-info\.class$/.test(e.path));
-    if (has('mcmod.info') || (!f.mods.length && !has('fabric.mod.json') && !has('quilt.mod.json'))) {
+    const other = has('fabric.mod.json') || has('quilt.mod.json');
+    if (has('mcmod.info') || (!other && (opts.old || !f.mods.length))) {
       const infoText = has('mcmod.info') ? await text('mcmod.info') : null, infos = infoList(json(infoText));
       if (infoText !== null && !infos.length && !json(infoText)) lost('mcmod.info');
       let found = [];
-      if (opts.deep && classes.length) {
+      const ids = infos.concat(f.mods.map((m) => ({ modid: m.id, name: m.name })));
+      if (!opts.old || other) { /* its mcmod.info is enough to tell that it is old */ } else if (opts.deep && classes.length) {
         // every class is looked at: the whole file at once is quicker than thousands of small reads
         const all = source.size <= WHOLE ? await root.Zip.open(root.Zip.source(await source.read(0, source.size))) : z;
         found = await oldForge(all, classes);
-      } else if (infos.length) { for (const e of mainOnes(classes, infos)) { found = await oldForge(z, [e]); if (found.length) break; } }
+      } else if (ids.length) { for (const e of mainOnes(classes, ids)) { found = await oldForge(z, [e]); if (found.length) break; } }
       f.shallow = !opts.deep && infos.length > 0 && !found.length;
       const before = found.length ? found.map((x) => oldMod(x.a, infos.find((m) => m.modid === x.a.values.modid) || (found.length === 1 ? infos[0] : null))) : infos.map((m) => oldMod({}, m));
       if (before.length) {

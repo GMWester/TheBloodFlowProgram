@@ -106,6 +106,16 @@ test('a file for old and new Forge keeps both descriptions apart', async () => {
   assert.equal((await of({ 'mcmod.info': [{ modid: 'c' }] })).mods[0].old, true);
 });
 
+test('what old Forge reads is looked for in the classes only when the setup is that old', async () => {
+  const files = { 'META-INF/mods.toml': '[[mods]]\nmodId="obfuscate"\nversion="0.4"', 'com/x/Obfuscate.class': classFile({ annotations: [{ type: 'net/minecraftforge/fml/common/Mod', values: { modid: 'obfuscate', version: '0.4.2' } }] }) };
+  assert.deepEqual((await of(files)).mods.map((m) => [m.version, m.old]), [['0.4', false], ['0.4.2', true]]);
+  assert.deepEqual((await of(files, 'o.jar', { deep: false })).mods.map((m) => [m.version, m.old]), [['0.4', false], ['0.4.2', true]], 'found by its name');
+  assert.deepEqual((await of(files, 'o.jar', { old: false })).mods.map((m) => [m.version, m.old]), [['0.4', false]]);
+  const lib = counted(jar({ 'big.bin': new Uint8Array(crypto.randomBytes(1e6)), 'org/lib/A.class': classFile() }));
+  assert.equal((await Jar.describe(lib, 'lib.jar', { old: false })).kind, 'library');
+  assert.ok(lib.bytes < 2e5, `${lib.bytes} bytes for a library`);
+});
+
 test('without looking deep only the descriptions are read, not every class', async () => {
   const files = { 'big.bin': new Uint8Array(crypto.randomBytes(1e6)), 'mcmod.info': [{ modid: 'x', version: '1' }] }; for (let i = 0; i < 50; i++) files[`a/C${i}.class`] = classFile({ name: `a/C${i}` });
   const src = counted(jar(files, { store: true })), f = await Jar.describe(src, 'x.jar', { deep: false });

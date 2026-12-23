@@ -66,6 +66,7 @@ test('Java too old, by what the mod says or by its classes', () => {
 });
 
 test('the loader too old', () => {
+  assert.deepEqual(short(run({ ...FORGE, loader: 'neoforge', build: '47.1.106' }, mod('a', 'forge', { needs: [m('forge', '[47.2,)')] }))), ['stop build a declared'], 'NeoForge 1.20.1 counts as Forge with its own number');
   assert.deepEqual(short(run(FABRIC, mod('a', 'fabric', { needs: [f('fabricloader', '>=0.17')] }))), ['stop build a declared']);
   const r = run({ ...FORGE, build: '47.1.0' }, mod('a', 'forge', { needs: [m('forge', '[47.1.3,)')] }), mod('b', 'forge', { languageSpec: '[48,)' }));
   assert.deepEqual(short(r), ['stop build a declared', 'stop build b declared']);
@@ -147,6 +148,18 @@ test('needs only for servers do not count for playing', () => {
   assert.deepEqual(short(run(FORGE, mod('a', 'forge', { needs: [m('b', '', { side: 'client' })] }))), ['stop missing a declared']);
 });
 
+test('a conflict is claimed only when the version is known, or any version will do', () => {
+  const b = (version) => mod('b', 'fabric', { version }), a = (spec) => mod('a', 'fabric', { breaks: [{ id: 'b', spec, style: 'fabric' }] });
+  assert.deepEqual(run(FABRIC, a('<2'), b('')), []);
+  assert.deepEqual(short(run(FABRIC, a('*'), b(''))), ['stop breaks a+b declared']);
+});
+
+test('a jar inside Fabric mods is not left out for a server\'s needs or a mild conflict', () => {
+  const lib = (more) => mod('lib', 'fabric', more).about, a = (inside) => [mod('a', 'fabric', { needs: [f('lib', '*')], inside: [inside] }), mod('b', 'fabric')];
+  assert.deepEqual(run(FABRIC, ...a(lib({ needs: [f('gone', '*', { side: 'server' })] }))), []);
+  assert.deepEqual(run(FABRIC, ...a(lib({ breaks: [{ id: 'b', spec: '*', style: 'fabric', soft: true }] }))), []);
+});
+
 test('declared conflicts: once for two mods, hard ones stop, soft ones warn', () => {
   const r = run(NEO, mod('sodium', 'neoforge', { version: '0.8', breaks: [{ id: 'embeddium', spec: '[0.0.1,)', style: 'maven', reason: 'Remove Embeddium.' }] }), mod('embeddium', 'neoforge', { version: '1.0', breaks: [{ id: 'sodium', spec: '', style: 'maven' }] }));
   assert.deepEqual(short(r), ['stop breaks sodium+embeddium declared']);
@@ -181,6 +194,7 @@ test('Fabric leaves a mod out when another one takes its place', () => {
   assert.match(r[0].text, /Indium.*Sodium/);
   assert.deepEqual(r[0].fix, { action: 'remove', key: 'k:indium' });
   assert.deepEqual(short(run(FABRIC, indium)), ['stop game indium declared', 'stop missing indium declared'], 'alone it does not work');
+  assert.deepEqual(run(FABRIC, mod('x', 'fabric'), mod('y', 'fabric', { provides: [{ id: 'x', version: '1' }] })), [], 'both fit: nothing to say');
   const old = mod('x', 'fabric', { version: '1', needs: [f('minecraft', '1.20')] }), now = { ...mod('x', 'fabric', { version: '2' }), key: 'k:x2' };
   assert.deepEqual([short(run(FABRIC, old, now)), run(FABRIC, old, now)[0].fix.key], [['warn twice x+x2 files'], 'k:x']);
 });
@@ -195,6 +209,8 @@ test('the same mod twice', () => {
   assert.deepEqual(short(r), ['warn twice jei+jei2 files']);
   assert.match(r[0].text, /15\.2.*15\.3/);
   assert.deepEqual(r[0].fix, { action: 'remove', key: 'k:jei' }, 'the older one goes');
+  const both = (key) => { const x = { ...mod('embeddium', 'forge'), key }; x.about = { ...x.about, mods: [x.about.mods[0], { ...x.about.mods[0], id: 'rubidium', name: 'Rubidium' }] }; return x; };
+  assert.equal(run(FORGE, both('k:1'), both('k:2')).length, 1, 'two mods in each file are still one finding');
   assert.deepEqual(short(run({ ...FORGE, game: '1.12.2', normal: '1.12.2', build: '14.23.5.2860', java: 8 }, ...two().map((x) => ({ ...x, about: { ...x.about, java: 8 } })))), ['stop twice jei+jei2 files'], 'old Forge stops');
 });
 
@@ -204,6 +220,7 @@ test('a language nobody brings', () => {
   assert.deepEqual([short(r), r[0].fix.id], [['stop missing k declared'], 'kotlinforforge']);
   assert.deepEqual(run(FORGE, k, kff), []);
   assert.deepEqual(run(FORGE, k, mod('z', 'forge', { inside: [kff.about] })), []);
+  assert.deepEqual(run(FORGE, kff, k, mod('z', 'forge')), [], 'wherever it stands in the list');
 });
 
 test('files that are broken or no mods', () => {
@@ -229,8 +246,22 @@ test('the worst comes first, and the order does not depend on that of the files'
   assert.deepEqual(a.map((x) => x.split(' ')[1]), b.map((x) => x.split(' ')[1]));
 });
 
+test('within one level the kinds have a fixed order', () => {
+  const r = run(FABRIC, mod('a', 'fabric', { needs: [f('gone', '*')] }), mod('b', 'fabric', { needs: [f('minecraft', '1.0')] }), mod('c', 'fabric', { needs: [f('java', '>=99')] }));
+  assert.deepEqual(r.map((x) => x.kind), ['game', 'java', 'missing']);
+});
+
 test('files not read yet are left out rather than guessed about', () => {
   assert.deepEqual(run(FABRIC, { key: 'k:a', games: [], loaders: [], about: null }), []);
+});
+
+test('old core mods say who they are only in their code: a file of that name is enough', () => {
+  const OLD = { game: '1.12.2', normal: '1.12.2', loader: 'forge', build: '14.23.5.2860', java: 8 }, gun = mod('gun', 'forge', { java: 8, needs: [m('obfuscate', '[0.4,)')] });
+  const core = mod('obfuscate', 'forge', { java: 8, core: true }); core.about.name = 'obfuscate-0.4.2-1.12.2.jar'; core.about.mods[0].old = false;
+  assert.deepEqual(run(OLD, gun, core), [], 'one that also has a description for new Forge');
+  const bare = { ...core, about: { ...core.about, mods: [], loaders: [], kind: 'library' } };
+  assert.deepEqual(run(OLD, gun, bare), [], 'one without any');
+  assert.deepEqual(short(run(OLD, gun, { ...bare, about: { ...bare.about, name: 'something.jar' } })), ['stop missing gun declared']);
 });
 
 test('ids of old mods are compared without case', () => {
