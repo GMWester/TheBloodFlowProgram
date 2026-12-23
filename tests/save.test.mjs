@@ -28,6 +28,9 @@ test('when a file cannot be written the rest is not tried: the folder is full or
   const l = listOf(Array.from({ length: 12 }, (_, i) => E('m' + i)), { slow: true });
   await assert.rejects(Save.each(l, async () => { throw new Error('No space left'); }), /No space left/);
   assert.ok(l.fetched.length <= 4, `${l.fetched.length} fetched`);
+  const one = listOf(Array.from({ length: 12 }, (_, i) => E('m' + i)), { slow: true });
+  await assert.rejects(Save.each(one, async (name) => { if (name === 'm0.jar') throw new Error('The folder is gone'); }), /folder is gone/);
+  assert.ok(one.fetched.length <= 8, `${one.fetched.length} fetched, also when only one could not be written`);
 });
 
 test('as a zip: all jars side by side', async () => {
