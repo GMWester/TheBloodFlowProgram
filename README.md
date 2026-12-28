@@ -17,7 +17,7 @@ running inside BloodFlow.
 every day. When it changed, the job builds it, wraps it for BloodFlow and publishes a new BloodConvert
 version, so the Library offers the update (or installs it, with automatic module updates).
 
-This build: version 2.0.5, from p2r3/convert commit [`4d86414`](https://github.com/p2r3/convert/commit/4d86414078d3a0c74397df826ed999eb24f4c921) (2026-12-26).
+This build: version 2.0.6, from p2r3/convert commit [`d967a01`](https://github.com/p2r3/convert/commit/d967a018ebece361a2385aaa6fd89f772a3cdc07) (2026-12-28).
 
 ## Differences from convert.to.it
 
