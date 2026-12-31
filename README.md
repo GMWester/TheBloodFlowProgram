@@ -7,7 +7,7 @@ contains it, and BloodReEncoder bundles these files as `lib/ffmpeg/`.
 - `ffmpeg-core.js`: ES module (Emscripten, `MODULARIZE`, `callMain`, `FS`), `ffmpeg-core.d.ts` its types
 - `ffmpeg-core.wasm.gz`: the WebAssembly, gzipped (sha256 `91f4db5850031e99812d9a33565ca22874353ce39a6e809064ef0aa2719972af`)
 
-Built by run 52319271630 of the bloodconvert-sync workflow (https://github.com/GMWester/TheBloodFlowProgram/actions/runs/52319271630)
+Built by run 52973130244 of the bloodconvert-sync workflow (https://github.com/GMWester/TheBloodFlowProgram/actions/runs/52973130244)
 from p2r3/convert's FFmpeg recipe with BloodFlow's changes (`tools/bloodconvert/` on `main`:
 FFmpeg n5.1.9, no threads, x264, libvpx, libaom, dav1d, libwebp, LAME, Opus, Vorbis, Theora,
 Speex, iLBC, codec2, GSM, zlib; x265 and the AMR encoders left out). Licence: GPL-2.0-or-later
