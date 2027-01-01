@@ -1,0 +1,1 @@
+import{n as e}from"./Formats-DKrlnUEo.js";import{t}from"./common-C24tXrBg.js";var n=class{name=`lrc`;supportedFormats=[e.LRC.builder(`lrc`).from(),e.TEXT.builder(`txt`).lossless().to()];ready=!1;async init(){this.ready=!0}async doConvert(e,n,r){return e.map(e=>({...e,name:t(e.name,r.extension)}))}};export{n as default};
